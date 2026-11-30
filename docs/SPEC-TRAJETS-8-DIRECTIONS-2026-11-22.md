@@ -160,12 +160,14 @@ Discussion avec Tristan pendant la pause du projet (reprise prévue en 2027). Au
 - **Deux familles de trajets.** Les *trajets de village* (récoltes, missions internes) relèvent de l'affichage : leur itinéraire précis n'a pas d'importance pour le métier. Les *trajets économiques* relient deux villages distincts (combat, convois de marché, expéditions de science, missions géologiques) : le serveur valide qu'un chemin existe, et l'itinéraire est déterministe pour pouvoir être détecté et intercepté ([étude karma](ETUDE-KARMA-VOISINAGE.md), §3 bis et §4 quater).
 - **Plus de vérification d'accessibilité pour les récoltes.** Qu'un crédit arrive 30 s avant ou après le trajet apparent du villageois est sans importance.
 - **La voirie est décorative** : routes, braseros et matériaux de chaussée sont un plaisir de construction pour le jeu en solo.
+- **Durée d'une mission de village souple** : environ une seconde par case en moyenne. Les routes ne la modifient pas : les villageois « préfèrent » les emprunter, mais c'est visuel et limité au client. Le facteur 0,7 de la décision 8 ne s'applique donc plus aux trajets de village.
 - **Pathfinding des trajets économiques calculé une fois**, à la préparation du trajet.
 - **Zones d'exclusion** : des secteurs dessinés sur la carte que les trajets économiques du joueur évitent. C'est une préférence d'itinéraire, pas une règle de territoire imposée aux autres.
 
 **Proposé, non tranché** :
 
-- Durée d'une mission de village fixée par le serveur selon une convention simple (par exemple la distance de l'hôtel de ville à la cible), sans recherche de chemin. Conséquence : le facteur 0,7 des cases de route ne joue plus sur ces durées, ce qui modifie la décision 8 pour les trajets de village (Claude ; découle de « voirie décorative », mais Tristan ne l'a pas tranché en ces termes).
+- Convention exacte de la durée (Claude) : distance de l'hôtel de ville à la cible, sans recherche de chemin, une seconde par case ; la mesure de distance reste à fixer.
+- Routes « tracées par le jeu » calculées par le client à partir de l'état du village (par exemple de l'hôtel de ville vers chaque bâtiment), de façon déterministe pour que tous les spectateurs voient les mêmes (Claude) : c'est ce qui remplacerait les sentiers de désir et le réseau « tous buts » comme source des routes automatiques.
 - Chemins d'affichage des missions de village calculés par le client (Tristan). La recherche à la case de R1 vit dans `packages/contracts` (`village-search.ts`), donc le client peut la réutiliser.
 - Départ visuel depuis un villageois libre (maison, promenade) plutôt que depuis l'hôtel de ville ; retour à l'hôtel de ville pour le dépôt ; l'animation se cale sur la durée fixée par le serveur (Claude, jugé intéressant par Tristan).
 - Panneau de préférences (Tristan) : routes tracées par le jeu ou dessinées à la main (réglage du village, vu par tous) ; affichage en temps réel, jour ou nuit (réglage du spectateur, remplace le curseur du HUD en vue libre).
@@ -173,13 +175,13 @@ Discussion avec Tristan pendant la pause du projet (reprise prévue en 2027). Au
 
 **Ouvert** :
 
-1. Sort des sentiers de désir, validés le 23 novembre et comptés par le serveur à partir des chemins admis : abandon, tracé par le client, ou calcul serveur hors des commandes. Le réglage « routes tracées par le jeu ou à la main » en ferait une option.
-2. Classement des missions qui sortent de la région sans relier deux villages : pierre lointaine, relevés de science locale.
+1. Sentiers de désir (validés le 23 novembre, comptés par le serveur à partir des chemins admis) : Tristan les juge « plus si pertinents » après cette réorientation. Orientation : abandon, à confirmer avec la source des routes automatiques (proposition ci-dessus). Les villages de l'alpha affichent aujourd'hui les routes de l'ancien réseau : leur disparition ou leur remplacement se verra.
+2. Gisements de pierre : Tristan souhaite que **tous** soient exploitables. Refus actuels (`stone-extractions.ts`, `refusal`) : hors de portée et non reconnu (`DEPOSIT_OUT_OF_RANGE`), dans une clairière protégée (`DEPOSIT_PROTECTED`), case intérieure d'un affleurement (`DEPOSIT_INTERIOR`), destination inaccessible (`DESTINATION_UNREACHABLE`). Le dernier tombe avec la fin de la vérification d'accessibilité ; à préciser pour les trois autres. Reste aussi à classer les missions qui sortent de la région sans relier deux villages (pierre lointaine, relevés de science locale) : trajet de village ou trajet économique.
 3. Devenir de `ENGAGED_PASSAGE` (refus de construire sur un trajet engagé) et des chemins persistés des missions de village (`path_cells`), si le serveur ne calcule plus ces chemins.
 
 **Lecture des tranches du §8 à cette lumière** (inférence, à vérifier contre le code à la reprise) :
 
-- **R3b** (présentation sans réseau) reste valable et porte toujours le gain de charge. Sa contrainte d'ordre (semer les sentiers de l'alpha avant le retrait) dépend du point ouvert 1.
+- **R3b** (présentation sans réseau) reste valable et porte toujours le gain de charge. Sa contrainte d'ordre (semer les sentiers de l'alpha avant le retrait) tombe si les sentiers sont abandonnés (point ouvert 1).
 - **R3a** (pierre lointaine sur la recherche unique) perd son objet si le serveur ne cherche plus de chemin pour les missions de village ; dépend du point ouvert 2.
 - **R3c** (suppressions) s'élargit : côté serveur, la recherche de village, son maillage en mémoire et le worker de trajets des commandes n'auraient plus d'appelant.
 - **R3d** (commerce et expéditions sur une recherche unique) devient le cœur du calcul serveur.
