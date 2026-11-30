@@ -157,3 +157,23 @@ Mesure (Bressuire, onglet de l'agent ; ton onglet du jeu, ouvert en même temps,
 | Chargement (6 bosquets), médiane / pire | environ 35 / 50 à 55 ms | 2,4 à 7,2 / 10 à 16,5 ms |
 | Première rotation (23 bosquets), médiane / pire | — | 3,3 / 9,7 ms |
 | Phase « Terrain · création des meshes » en rotation, maximum par fenêtre de 2 s | 16 à 29 ms | 4,2 à 11 ms |
+
+## Écran de chargement : répartition par étape (30 novembre)
+
+Mesure seule, rien de modifié. Bressuire, dev local en mode développement (Vite sans paquet, React de développement), trois chargements à la suite, onglet visible et au premier plan, de nuit. Méthode : lecture de `canvas.dataset.initialLoad` toutes les 30 ms et des entrées `long-animation-frame` avec leurs scripts ; requêtes de démarrage rejouées seules depuis la page.
+
+| Étape | 1er | 2e | 3e |
+|---|---|---|---|
+| Avant que la scène existe | 15,2 s | 15,2 s | 15,4 s |
+| Terrain (82 tuiles) | 7,0 s | 4,2 s | 5,4 s |
+| Routes | 4,6 s | 2,7 s | 3,5 s |
+| Première image | 10,6 s | 5,9 s | 5,4 s |
+| Écran levé à | 37,9 s | 28,3 s | 30,2 s |
+
+Les étapes « paysage » et « bâtiments » sont passées sous la résolution de la sonde. Budget d'AGENTS.md : 15 s, caches chauds.
+
+- **Avant la scène** (constant) : environ 5 s de chargement du code (plus de 250 fichiers en dev, donc propre à cet environnement ; non mesuré sur staging ni sur l'alpha) ; environ 5 s de requêtes de démarrage et de travail non attribué (bootstrap 0,8 à 1,2 s pour 226 Ko, présentation 0,3 à 1,5 s pour 526 Ko, lot de quatre tuiles de terrain 1,7 s) ; puis un gel de 4,3 à 5 s en une seule image, la première mise à jour de la scène avec l'état du village (`VillageScene.tsx`, rappel d'animation qui appelle `update`).
+- **Première image** : l'écran attend `scene.isReady()` pendant que la scène tourne à une ou deux images par seconde derrière le cache opaque (images de 0,4 à 1,4 s).
+- **Routes** : deux gels de 1 à 3 s. Des raccords pavés apparaissent encore après la levée de l'écran (constaté par Tristan, confirmé par deux captures à 8 s d'intervalle) : les routes préparées puis périmées par une publication sont redessinées après le chargement (`#initialRoutesStale`).
+
+Lecture : les deux postes à traiter en premier sont le gel à la création de la scène, qui grandit avec le village (un petit village de staging est prêt en 1,4 à 1,6 s), et l'attente de la première image. Les routes pèsent environ 10 % du total. Les proportions sont fiables ; les valeurs absolues dépendent de la machine et du mode développement, et sont à remesurer sur staging avant d'agir.
