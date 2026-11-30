@@ -150,3 +150,36 @@ Lecture du code, rien de modifié.
 | **R3b** | Retrait du drapeau, `pathSource` toujours `desire`, présentation sans réseau ni `village_travel_networks`, `travelRoutes` vide puis retiré du contrat | Alpha semée (ordre A) |
 | **R3c** | Suppression de `buildTravelNetwork`, `refineTravelRoute`, `networkCache`, `passageCaches`, `commandTravelNetwork`, `desire-start.ts` et de leurs tests ; fixture sans réseau | R3a, R3b |
 | **R3d** | Commerce et expéditions sur la recherche unique | À rejuger : leurs durées changent pour les joueurs |
+
+## 9. Réorientation du 30 novembre : trajets de village et trajets économiques
+
+Discussion avec Tristan pendant la pause du projet (reprise prévue en 2027). Aucun code modifié, rien de mesuré. Cette section **suspend l'ordre du §8** : R3 est à redessiner avant d'être codée. Elle ne remplace pas une spec.
+
+**Validé (Tristan, 30 novembre)** :
+
+- **Deux familles de trajets.** Les *trajets de village* (récoltes, missions internes) relèvent de l'affichage : leur itinéraire précis n'a pas d'importance pour le métier. Les *trajets économiques* relient deux villages distincts (combat, convois de marché, expéditions de science, missions géologiques) : le serveur valide qu'un chemin existe, et l'itinéraire est déterministe pour pouvoir être détecté et intercepté ([étude karma](ETUDE-KARMA-VOISINAGE.md), §3 bis et §4 quater).
+- **Plus de vérification d'accessibilité pour les récoltes.** Qu'un crédit arrive 30 s avant ou après le trajet apparent du villageois est sans importance.
+- **La voirie est décorative** : routes, braseros et matériaux de chaussée sont un plaisir de construction pour le jeu en solo.
+- **Pathfinding des trajets économiques calculé une fois**, à la préparation du trajet.
+- **Zones d'exclusion** : des secteurs dessinés sur la carte que les trajets économiques du joueur évitent. C'est une préférence d'itinéraire, pas une règle de territoire imposée aux autres.
+
+**Proposé, non tranché** :
+
+- Durée d'une mission de village fixée par le serveur selon une convention simple (par exemple la distance de l'hôtel de ville à la cible), sans recherche de chemin. Conséquence : le facteur 0,7 des cases de route ne joue plus sur ces durées, ce qui modifie la décision 8 pour les trajets de village (Claude ; découle de « voirie décorative », mais Tristan ne l'a pas tranché en ces termes).
+- Chemins d'affichage des missions de village calculés par le client (Tristan). La recherche à la case de R1 vit dans `packages/contracts` (`village-search.ts`), donc le client peut la réutiliser.
+- Départ visuel depuis un villageois libre (maison, promenade) plutôt que depuis l'hôtel de ville ; retour à l'hôtel de ville pour le dépôt ; l'animation se cale sur la durée fixée par le serveur (Claude, jugé intéressant par Tristan).
+- Panneau de préférences (Tristan) : routes tracées par le jeu ou dessinées à la main (réglage du village, vu par tous) ; affichage en temps réel, jour ou nuit (réglage du spectateur, remplace le curseur du HUD en vue libre).
+- Carte d'itinéraire pour les trajets économiques (Tristan) : trois trajets proposés entre deux villages, points de passage modifiables par le joueur, tracé recalculé et validé par le serveur.
+
+**Ouvert** :
+
+1. Sort des sentiers de désir, validés le 23 novembre et comptés par le serveur à partir des chemins admis : abandon, tracé par le client, ou calcul serveur hors des commandes. Le réglage « routes tracées par le jeu ou à la main » en ferait une option.
+2. Classement des missions qui sortent de la région sans relier deux villages : pierre lointaine, relevés de science locale.
+3. Devenir de `ENGAGED_PASSAGE` (refus de construire sur un trajet engagé) et des chemins persistés des missions de village (`path_cells`), si le serveur ne calcule plus ces chemins.
+
+**Lecture des tranches du §8 à cette lumière** (inférence, à vérifier contre le code à la reprise) :
+
+- **R3b** (présentation sans réseau) reste valable et porte toujours le gain de charge. Sa contrainte d'ordre (semer les sentiers de l'alpha avant le retrait) dépend du point ouvert 1.
+- **R3a** (pierre lointaine sur la recherche unique) perd son objet si le serveur ne cherche plus de chemin pour les missions de village ; dépend du point ouvert 2.
+- **R3c** (suppressions) s'élargit : côté serveur, la recherche de village, son maillage en mémoire et le worker de trajets des commandes n'auraient plus d'appelant.
+- **R3d** (commerce et expéditions sur une recherche unique) devient le cœur du calcul serveur.
