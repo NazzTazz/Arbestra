@@ -156,6 +156,7 @@ Pour faire mesurer le jeu par un tiers sur sa machine, sans extension ni script 
 | Le calcul d'un trajet | `packages/contracts/src/route-planner.ts`, `travel-paths.ts` ; côté serveur `modules/navigation/` |
 | Une erreur métier renvoyée au joueur | rechercher son code (`'EXPLOITATION_EMPTY'`…) : il est unique |
 | Le contrat d'une réponse | `packages/contracts/src/<domaine>.ts`, schéma `…Schema` |
+| Les requêtes SQL | pas de fichier central : chaque module de `apps/api/src/modules/` écrit les siennes avec Kysely (`db.selectFrom('populationCohorts')…`, ou un gabarit `sql` pour le SQL brut) ; types des tables dans `database/schema.ts`. Pour une table, rechercher son nom en camelCase entre apostrophes : `population_cohorts` en base s'écrit `'populationCohorts'` dans le code |
 | Pourquoi une requête est lente en prod | activer `arbestra:timing`, lire `arb_*`, `arbsql_n` dans `Server-Timing` ; [operations.md](architecture/operations.md) |
 | Pourquoi le rendu saccade en prod | activer `arbestra:dev`, overlay (temps GPU, phases), section Rendu pour couper une couche et comparer |
 | Les nouveautés racontées au joueur (modale de l'Oracle) | `packages/contracts/src/release-notes.ts` (contenu), `releases.ts` (logique) ; [SPEC-NOUVEAUTES-ORACLE.md](SPEC-NOUVEAUTES-ORACLE.md) |
