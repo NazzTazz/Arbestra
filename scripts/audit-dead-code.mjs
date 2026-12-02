@@ -1,13 +1,15 @@
 // Dead-code inventory. Read-only: parses the tracked sources with the repository's TypeScript,
 // follows static imports, re-exports, `import()` and `new URL(..., import.meta.url)`, then lists
-// the files nothing reaches and the exports nothing imports.
+// the files nothing reaches and the exports nothing imports. Style sheets count as files: one that
+// no module, page or other sheet imports is listed too.
 //
 //   node scripts/audit-dead-code.mjs            summary and the short lists
 //   node scripts/audit-dead-code.mjs --all      also the long lists (needless `export`, test-only)
 //
 // A finding is a candidate, not a verdict. Known blind spots: a path built at run time, a file
-// read as text, a name reached through an object (`module[name]`), a CSS class. Check each
-// candidate with a search of its name (code, docs, ops) before removing it.
+// read as text, a name reached through an object (`module[name]`), a component property that no
+// caller passes any more, a CSS class. Check each candidate with a search of its name (code, docs,
+// ops) before removing it.
 import ts from 'typescript';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -23,6 +25,8 @@ const isCode = (f) => /\.(ts|tsx|mts|mjs|js|jsx)$/.test(f) && !f.endsWith('.d.ts
 const files = tracked.filter(
   (f) => isCode(f) && !f.startsWith('docs/') && !f.includes('/public/') && !f.startsWith('blender-elements/'),
 );
+const isStyle = (f) => f.endsWith('.css');
+const styles = tracked.filter((f) => isStyle(f) && f.startsWith('apps/') && !f.includes('/public/'));
 const isTest = (f) =>
   /\.(test|spec)\.(ts|tsx)$/.test(f) ||
   /\.fixture\.ts$/.test(f) ||
@@ -43,7 +47,7 @@ function tryFile(base) {
     base + '/index.ts',
     base + '/index.tsx',
   ])
-    if (trackedSet.has(c) && isCode(c)) return c;
+    if (trackedSet.has(c) && (isCode(c) || isStyle(c))) return c;
   return null;
 }
 function resolve(from, spec) {
@@ -147,6 +151,16 @@ for (const f of files) {
   mods.set(f, m);
 }
 
+for (const f of styles) {
+  const text = readFileSync(f, 'utf8');
+  const imports = [];
+  for (const hit of text.matchAll(/@import\s+(?:url\()?['"]([^'"]+)['"]/g)) {
+    const to = resolve(f, hit[1]);
+    if (to) imports.push({ to, names: '*' });
+  }
+  mods.set(f, { imports, exports: new Map(), reexports: [], idents: new Map(), lines: text.split('\n').length });
+}
+
 // ---- roots --------------------------------------------------------------------------------
 // prod: what a deployment runs. tool: commands an operator or a developer runs by hand, benches,
 // configuration. test: test files and their fixtures.
@@ -158,7 +172,7 @@ const builtPages = new Set([
   'apps/admin-web/index.html',
 ]);
 for (const page of tracked.filter((f) => f.startsWith('apps/') && f.endsWith('.html')))
-  for (const hit of readFileSync(page, 'utf8').matchAll(/<script[^>]*src="([^"]+)"/g)) {
+  for (const hit of readFileSync(page, 'utf8').matchAll(/<(?:script[^>]*src|link[^>]*href)="([^"]+)"/g)) {
     const to = resolve(page, hit[1]);
     if (to) (builtPages.has(page) ? roots.prod : roots.tool).add(to);
   }
@@ -228,7 +242,7 @@ for (const [f, m] of mods)
 // ---- report -------------------------------------------------------------------------------
 const orphans = [];
 const testOnly = [];
-for (const f of files) {
+for (const f of [...files, ...styles]) {
   if (roots.test.has(f) || roots.tool.has(f) || roots.prod.has(f)) continue;
   const s = scope(f);
   if (s === 'none') orphans.push(f);
@@ -262,7 +276,7 @@ const print = (title, list) => {
   for (const item of list) console.log('  ' + item);
 };
 console.log(
-  `${files.length} fichiers lus ; atteints par la production ${reached.prod.size}, par les outils ${reached.tool.size}, par les tests ${reached.test.size}`,
+  `${files.length} fichiers de code et ${styles.length} feuilles de style lus ; atteints par la production ${reached.prod.size}, par les outils ${reached.tool.size}, par les tests ${reached.test.size}`,
 );
 print(`Fichiers que rien n'atteint (${lines(orphans)} lignes)`, orphans);
 print(`Fichiers atteints seulement par des tests (${lines(testOnly)} lignes)`, testOnly);
