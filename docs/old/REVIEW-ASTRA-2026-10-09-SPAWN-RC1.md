@@ -22,7 +22,7 @@ La priorité est de réduire les calculs géographiques/spatiaux répétés, pui
 
 ### P1 — Le disque ne suit pas le déplacement continu du pointeur
 
-Lecture de [SpawnMap.tsx](../../apps/world-web/src/spawn-map/SpawnMap.tsx), effet dépendant de `cursorX` / `cursorY` : chaque changement incrémente la séquence, exécute `setDisk(null)`, puis arme un timeout de 120 ms annulé au changement suivant. L'overlay reçoit sa position de `disk.point`, donc du résultat terminé, et non directement du pointeur.
+Lecture de `SpawnMap.tsx` (supprimé le 3 décembre 2026), effet dépendant de `cursorX` / `cursorY` : chaque changement incrémente la séquence, exécute `setDisk(null)`, puis arme un timeout de 120 ms annulé au changement suivant. L'overlay reçoit sa position de `disk.point`, donc du résultat terminé, et non directement du pointeur.
 
 Conséquence déduite du code : tant que le joueur traverse des cases à moins de 120 ms d'intervalle, le timeout est repoussé et le disque est retiré. Après arrêt, il faut encore attendre le diagnostic et le rendu. Mesure du diagnostic pur sur quatre inspections successives : 3 287 ms à froid, 1 135 puis 1 150 ms sur les cases voisines, 956 ms au retour au point initial. Ce sont des durées Node de calcul, pas des latences de bout en bout dans le navigateur.
 
@@ -38,7 +38,7 @@ Une géographie approuvée et immuable permet de réutiliser une représentation
 
 ### P2 — La mesure actuelle du diagnostic ne prouve pas la réactivité du disque
 
-Dans le handler du worker de [SpawnMap.tsx](../../apps/world-web/src/spawn-map/SpawnMap.tsx), `data-diagnostic-ms` est mis à jour pour les canaux `disk` et `selection`, même si la séquence du résultat est périmée. Il manque le temps de debounce, la file d'attente, le transfert, React et la mise à jour Babylon.
+Dans le handler du worker de `SpawnMap.tsx` (supprimé le 3 décembre 2026), `data-diagnostic-ms` est mis à jour pour les canaux `disk` et `selection`, même si la séquence du résultat est périmée. Il manque le temps de debounce, la file d'attente, le transfert, React et la mise à jour Babylon.
 
 De plus, [PreviewScene.tsx](../../apps/world-web/src/world-generator/PreviewScene.tsx), `updateMapOverlay()` / `overlayPosition()`, refait du sampling géographique et reconstruit les meshes de l'overlay sur le thread principal. Son coût n'a pas été mesuré dans cette revue. Les bons chiffres d'une réponse worker ne suffisent donc pas à conclure à un survol fluide. Séparer les canaux et mesurer pointeur → résultat courant → rendu avant de fixer un budget UX.
 
