@@ -17,6 +17,7 @@ Documents clos, conservés pour l'historique (rapports d'incident, contre-recett
 - [HANDOFF-TERRA-2026-09-05-population-et-recolte](HANDOFF-TERRA-2026-09-05-population-et-recolte.md) : passation population et récolte, livrée.
 - [ARBESTRA_CONTEXT_FOR_ASTRA](ARBESTRA_CONTEXT_FOR_ASTRA.md) : note de contexte du 5 septembre, déclarée historique par elle-même.
 - [UI-MOCKUP-2026-09-05-habitants-et-recolte](UI-MOCKUP-2026-09-05-habitants-et-recolte.md) : maquette du HUD habitants, remplacée par les HUD livrés.
+- [INDEX-ARCHITECTURE-2026-11-04](INDEX-ARCHITECTURE-2026-11-04.md) : ancien index d'architecture (paragraphes datés de septembre à novembre), remplacé le 2 décembre par un [index court](../architecture/README.md).
 
 ## Revues
 
