@@ -177,3 +177,60 @@ Les étapes « paysage » et « bâtiments » sont passées sous la résolution 
 - **Routes** : deux gels de 1 à 3 s. Des raccords pavés apparaissent encore après la levée de l'écran (constaté par Tristan, confirmé par deux captures à 8 s d'intervalle) : les routes préparées puis périmées par une publication sont redessinées après le chargement (`#initialRoutesStale`).
 
 Lecture : les deux postes à traiter en premier sont le gel à la création de la scène, qui grandit avec le village (un petit village de staging est prêt en 1,4 à 1,6 s), et l'attente de la première image. Les routes pèsent environ 10 % du total. Les proportions sont fiables ; les valeurs absolues dépendent de la machine et du mode développement, et sont à remesurer sur staging avant d'agir.
+
+## Écran de chargement : diagnostic du 2 décembre
+
+Lecture seule, aucun code modifié. Bressuire, même portable (i7-1065G7, MX230), fenêtre Chrome de 960 × 870 visible et au premier plan, de nuit. Le jeu est chargé dans un cadre de même origine ; la page hôte lit `canvas.dataset.initialLoad` toutes les 4 ms et, selon l'essai, échantillonne la pile d'appels (`new Profiler`, un échantillon toutes les 16 ms) ou relève les compteurs du processeur de Windows chaque seconde. Version de production : `vite build` puis `vite preview`, même base, même API.
+
+### Durées relevées
+
+| Essai | Écran levé à |
+|---|---|
+| Dev, avec profileur, trois essais | 17,1 s, 17,0 s, 17,4 s |
+| Dev, quatre essais à 6 s d'intervalle, sans puis avec profileur | 13,8 s, 16,0 s, 25,0 s, 17,6 s |
+| Dev, après cinq minutes de repos complet | 18,8 s |
+| Dev, avec la boucle de référence lancée chaque seconde | 23,2 s |
+| Dev, un essai isolé | 5,6 s (non reproduit, voir limites) |
+| Production, première visite de l'origine | 13,4 s |
+| Production, caches chauds | 9,8 s |
+
+Le budget d'AGENTS.md (15 s, caches chauds) est tenu par la version de production sur cette machine, pas par le dev. Le mode développement coûte 2 à 5 s de chargement du code, absents du paquet de production. Le profileur ne change pas l'ordre de grandeur.
+
+### Le processeur tourne au tiers de sa vitesse dès que le jeu charge
+
+Deux mesures indépendantes, concordantes sur trois essais :
+
+- compteur Windows « pourcentage de performances du processeur » : 93 à 201 % au repos, 34 à 61 % pendant le chargement, 51 à 71 % en jeu ; la chute survient 2 à 3 s après le lancement, le retour 2 à 3 s après l'arrêt du jeu ;
+- boucle de calcul de référence dans la page (10 millions de racines carrées) : 22 à 41 ms au repos, 82 à 150 ms pendant le chargement, 68 à 79 ms en jeu.
+
+Pendant le chargement, Chrome occupe 2 à 6 cœurs logiques sur 8 et la machine 40 à 100 % ; Node et PostgreSQL restent sous 50 % d'un cœur. La chute et le retour sont trop rapides pour être un échauffement (hypothèse d'abord avancée, retirée). La cause n'est pas lue : elle demande un outil avec droits d'administrateur. Indice non concluant : le compteur « limite de performances » reste à 85 % avec le plan d'alimentation « Dell ». Conséquence pratique : toute durée mesurée sur ce portable est celle d'un processeur bridé d'un facteur 3 environ. Les 28 à 38 s du 30 novembre viennent de la même machine ; l'écart avec les 17 à 25 s d'aujourd'hui n'est pas expliqué (taille de fenêtre non notée le 30 novembre).
+
+### Où part le temps de calcul
+
+Profils du dev (9 à 10 s de JavaScript sur le fil principal et 6 à 7 s d'attente avant la levée), recoupés par celui de la production :
+
+- **Première mise à jour de la scène avec l'état du village, 2,1 s en une image.** 0,63 s pour créer les plaques de sélection des emplacements libres (`createAvailableSitePlate`, un `CreateBox` par emplacement) ; 0,59 s pour les villageois (0,33 s de figures clonées pièce par pièce, 0,25 s de promenades) ; 0,37 s pour la scierie procédurale ; 0,11 s pour le marché de l'hôtel de ville. Le constructeur de la scène ajoute 0,47 s.
+- **Bâtiments précalculés, 1,3 à 2,4 s** : `LoadAssetContainerAsync` puis `instantiateModelsToScene` pour chaque bâtiment.
+- **Dernière ligne droite (étapes « routes » puis « première image »), 6 à 7,5 s en dev, 4,8 à 6,6 s en production, soit la moitié du chargement.** La scène tourne derrière le cache opaque et, à chaque image, appelle `scene.isReady()` : 1,6 à 2,1 s cumulées (il reparcourt les 3 879 maillages et recalcule les définitions de leurs matériaux ; en jeu, une fois tout compilé, un appel coûte encore 13 à 28 ms). S'y ajoutent 1,0 à 1,5 s de `scene.render()` que personne ne voit, 0,6 à 0,8 s de préparation du code des shaders, 0,3 à 0,4 s de préparation des routes, faite deux fois quand le sol change entre-temps, et 1 à 2 s d'attente.
+- Compilation des shaders : 28 variantes du matériau standard, demandées par paquets. Dans l'essai rapide elles sont prêtes 0,6 à 0,7 s après leur demande ; la durée n'a pas été relevée dans un essai lent, où le processus graphique de Chrome est ralenti lui aussi.
+
+### Ce que contient la scène
+
+3 879 maillages, 258 actifs dans la vue, 1 808 géométries, 275 matériaux (aucun figé), 37 programmes. **1 426 maillages sont des plaques de sélection invisibles**, une par emplacement constructible, chacune avec sa géométrie : 37 % des maillages et 79 % des géométries. Mesure alternée en jeu (avec, sans, avec, 4 s chacune) : sans les plaques, `_evaluateActiveMeshes` passe de 12,1 à 10,2 ms par image (16 % de moins), `scene.render()` de 22,5 à 21,9 ms. En jeu, `scene.render()` occupe 22 à 32 ms de JavaScript par image (26 à 40 images par seconde), dont la moitié dans `_evaluateActiveMeshes`.
+
+### Pistes, par gain attendu (proposées, non tranchées)
+
+1. Derrière le cache, ne plus appeler `scene.isReady()` à chaque image et ne plus rendre la scène complète : une vérification espacée ou limitée aux maillages actifs vise jusqu'à 2,5 à 3,5 s sur ce portable, dans la limite du temps réel de compilation.
+2. Plaques de sélection : les créer à l'entrée du mode Constructions, ou en un seul maillage. Gain : 0,6 s sur le gel initial, 1 426 maillages et géométries en moins, environ 2 ms par image.
+3. Bâtiments précalculés : 1,3 à 2,4 s, à regarder du côté d'un conteneur partagé par modèle.
+4. Villageois : 0,3 s de clonage pièce par pièce, 0,25 s de promenades calculées avant que l'écran soit levé.
+5. Routes préparées deux fois : 0,1 à 0,3 s.
+6. Hors code : identifier ce qui bride le processeur sur ce portable. Aucun des gains ci-dessus n'approche ce facteur 3.
+
+### Limites
+
+- Une seule machine, un seul village, fenêtre plus petite que le 30 novembre. Rien n'est mesuré sur staging ni sur l'alpha.
+- Un essai à 5,6 s n'est pas expliqué : rejoué à l'identique il donne 19,0 s, et le repos ne suffit pas (18,8 s). Le rapport de 3,4 correspond à celui des fréquences du processeur, mais les compteurs ne tournaient pas pendant cet essai.
+- Les gains chiffrés sont des durées lues dans les profils, à vitesse bridée ; ils ne s'additionnent pas forcément et restent à confirmer par une mesure avant et après.
+- Les attentes sans calcul (6 à 7 s en dev) ne sont pas attribuées finement.
+- Un essai est écarté (33,5 s) : mon premier relevé du processeur, trop lourd, occupait lui-même un cœur.
