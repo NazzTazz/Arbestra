@@ -191,6 +191,7 @@ Lecture seule, aucun code modifié. Bressuire, même portable (i7-1065G7, MX230)
 | Dev, après cinq minutes de repos complet | 18,8 s |
 | Dev, avec la boucle de référence lancée chaque seconde | 23,2 s |
 | Dev, un essai isolé | 5,6 s (non reproduit, voir limites) |
+| Dev, fenêtre agrandie à tout l'écran (1 920 × 863 utiles, rendu en 1 600 × 719), trois essais à 6 s d'intervalle | 12,9 s, 12,0 s, 17,3 s |
 | Production, première visite de l'origine | 13,4 s |
 | Production, caches chauds | 9,8 s |
 
@@ -203,7 +204,7 @@ Deux mesures indépendantes, concordantes sur trois essais :
 - compteur Windows « pourcentage de performances du processeur » : 93 à 201 % au repos, 34 à 61 % pendant le chargement, 51 à 71 % en jeu ; la chute survient 2 à 3 s après le lancement, le retour 2 à 3 s après l'arrêt du jeu ;
 - boucle de calcul de référence dans la page (10 millions de racines carrées) : 22 à 41 ms au repos, 82 à 150 ms pendant le chargement, 68 à 79 ms en jeu.
 
-Pendant le chargement, Chrome occupe 2 à 6 cœurs logiques sur 8 et la machine 40 à 100 % ; Node et PostgreSQL restent sous 50 % d'un cœur. La chute et le retour sont trop rapides pour être un échauffement (hypothèse d'abord avancée, retirée). La cause n'est pas lue : elle demande un outil avec droits d'administrateur. Indice non concluant : le compteur « limite de performances » reste à 85 % avec le plan d'alimentation « Dell ». Conséquence pratique : toute durée mesurée sur ce portable est celle d'un processeur bridé d'un facteur 3 environ. Les 28 à 38 s du 30 novembre viennent de la même machine ; l'écart avec les 17 à 25 s d'aujourd'hui n'est pas expliqué (taille de fenêtre non notée le 30 novembre).
+Pendant le chargement, Chrome occupe 2 à 6 cœurs logiques sur 8 et la machine 40 à 100 % ; Node et PostgreSQL restent sous 50 % d'un cœur. La chute et le retour sont trop rapides pour être un échauffement (hypothèse d'abord avancée, retirée). La cause n'est pas lue : elle demande un outil avec droits d'administrateur. Indice non concluant : le compteur « limite de performances » reste à 85 % avec le plan d'alimentation « Dell ». Conséquence pratique : toute durée mesurée sur ce portable est celle d'un processeur bridé d'un facteur 3 environ. Les 28 à 38 s du 30 novembre viennent de la même machine ; l'écart avec les 12 à 25 s d'aujourd'hui n'est pas expliqué. La taille de la fenêtre n'y est pour rien : les trois essais en fenêtre agrandie (processeur bridé de la même façon, 35 à 55 %) sont parmi les plus rapides. Différences connues du 30 novembre, non testées : l'outil de mesure prenait des captures et suivait les requêtes réseau pendant le chargement, et l'état de l'API et du village n'était pas le même.
 
 ### Où part le temps de calcul
 
@@ -229,7 +230,7 @@ Profils du dev (9 à 10 s de JavaScript sur le fil principal et 6 à 7 s d'atten
 
 ### Limites
 
-- Une seule machine, un seul village, fenêtre plus petite que le 30 novembre. Rien n'est mesuré sur staging ni sur l'alpha.
+- Une seule machine, un seul village. Rien n'est mesuré sur staging ni sur l'alpha. D'un essai à l'autre, à conditions égales, la durée varie de 12 à 25 s.
 - Un essai à 5,6 s n'est pas expliqué : rejoué à l'identique il donne 19,0 s, et le repos ne suffit pas (18,8 s). Le rapport de 3,4 correspond à celui des fréquences du processeur, mais les compteurs ne tournaient pas pendant cet essai.
 - Les gains chiffrés sont des durées lues dans les profils, à vitesse bridée ; ils ne s'additionnent pas forcément et restent à confirmer par une mesure avant et après.
 - Les attentes sans calcul (6 à 7 s en dev) ne sont pas attribuées finement.
