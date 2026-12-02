@@ -1,4 +1,4 @@
-import { COSMOLOGY, TAU, combinedPeriod, cyclePhase, illumination, measureRegime, type DayRegime } from './cosmology';
+import { COSMOLOGY, TAU, cyclePhase, illumination, measureRegime, type DayRegime } from './cosmology';
 
 export const SOLAR_CYCLE_MS = 12 * 60 * 60 * 1000;
 const ordinal = (n: number) => (n === 1 ? '1er' : n === 2 ? '2nd' : `${n}e`);
@@ -44,4 +44,3 @@ export class SolarClock {
 export function solarElapsed(serverMs: number): number {
   return (((serverMs - COSMOLOGY.epochMs) % SOLAR_CYCLE_MS) + SOLAR_CYCLE_MS) % SOLAR_CYCLE_MS;
 }
-export const PRODUCTION_COMBINED_MS = combinedPeriod();

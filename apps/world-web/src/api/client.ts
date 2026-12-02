@@ -61,7 +61,6 @@ import type {
   TerrainVegetationOverview,
   TerrainVillageOverview,
 } from '@arbestra/contracts';
-import type { ProcessingPreview } from '@arbestra/contracts';
 import type { TradePage, TradePreview } from '@arbestra/contracts';
 const tradeUrl = (slug: string, villageId: string) =>
   `/api/worlds/${encodeURIComponent(slug)}/villages/${encodeURIComponent(villageId)}/market`;
@@ -87,25 +86,6 @@ export async function previewTrade(slug: string, villageId: string, offerId: str
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ offerId }),
     }),
-  );
-}
-export async function previewProcessing(
-  slug: string,
-  villageId: string,
-  buildingId: string,
-  workerCount: number,
-  orderId?: string,
-): Promise<ProcessingPreview> {
-  return parseResponse(
-    await fetch(
-      `/api/worlds/${encodeURIComponent(slug)}/villages/${encodeURIComponent(villageId)}/processing/preview`,
-      {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ buildingId, workerCount, ...(orderId ? { orderId } : {}) }),
-      },
-    ),
   );
 }
 import type { ExploitationRequest, ExploitationPreview } from '@arbestra/contracts';

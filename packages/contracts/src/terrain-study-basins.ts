@@ -38,9 +38,6 @@ function roundedPath(input: [number, number][]): [number, number][] {
   }
   return points;
 }
-export function studyBasinPath(g: WorldGeography) {
-  return roundedPath(g.study?.basins?.path ?? []);
-}
 export function studyBasinPaths(g: WorldGeography) {
   const b = g.study!.basins!;
   return [

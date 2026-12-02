@@ -4,7 +4,6 @@ import {
   emptyInfrastructure,
   type BuildingAccessState,
   type InfrastructurePlan,
-  type GeneratedLandscape,
   type SpawnTerrace,
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
@@ -295,4 +294,3 @@ export async function loadNavigationContext(
       };
     });
 }
-export type NavigationArtifact = GeneratedLandscape;

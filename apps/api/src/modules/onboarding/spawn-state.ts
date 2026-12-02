@@ -4,9 +4,6 @@ import type { Database } from '../../database/schema.js';
 
 /** Private server snapshot. Never serialize routes or resource reservations into
  * the arrival map. No economy reconciliation, locking or writes. */
-export async function spawnProtectedSurfaces(db: Kysely<Database>, worldId: string): Promise<SpawnSurface[]> {
-  return (await spawnSpatialState(db, worldId)).protectedSurfaces;
-}
 export async function spawnSpatialState(db: Kysely<Database>, worldId: string) {
   const result: SpawnSurface[] = [];
   const walkBlockedSurfaces: SpawnSurface[] = [];

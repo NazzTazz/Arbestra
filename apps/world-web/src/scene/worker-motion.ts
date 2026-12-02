@@ -107,7 +107,6 @@ export function costProfile(path: readonly WorkerPoint[], factor: WalkFactor): C
   return profile;
 }
 export const profileCost = (profile: CostProfile) => profile.costs[profile.costs.length - 1]!;
-export const profileLength = (profile: CostProfile) => profile.distances[profile.distances.length - 1]!;
 /** Distance along the path once `cost` has been walked. O(log n). */
 export function distanceAtCost(profile: CostProfile, cost: number): number {
   const { costs, distances } = profile;

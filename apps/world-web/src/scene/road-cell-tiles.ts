@@ -140,11 +140,6 @@ export function roadTileGeometryOf(shape: RoadTileShape, surface: RoadCellSurfac
 }
 export const roadTileBuilt = (shape: RoadTileShape, surface: RoadCellSurface, sidewalks: boolean) =>
   geometries.has(`${shape}:${surface}:${sidewalks ? 1 : 0}`);
-/** Drops the cached tile geometries (tests). */
-export const clearRoadTileGeometries = () => {
-  geometries.clear();
-  turned.clear();
-};
 
 export interface TileMesh {
   positions: number[];

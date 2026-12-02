@@ -278,9 +278,6 @@ export async function rc1FeatureGeometry(
     );
   });
 }
-export function rc1CellHeight(terraces: readonly SpawnTerrace[], x: number, y: number, fallback: number): number {
-  return terraces.find((t) => t.cellX === x && t.cellY === y)?.height ?? fallback;
-}
 
 /** A selected feature needs only the four corners under each visible tree or
  * rock. Do not prepare the world's navigation/ground cache for this delta. */
