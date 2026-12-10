@@ -1,7 +1,7 @@
 # Rendu P5 — moins d'objets triés par image
 
 - **Date / base relue** : 10 décembre 2026, branche `wip/v2-commandes-bornees` à `d3424da` (déployée sur staging, `staging-2026.12.10.1`).
-- **Statut** : implémentée le 10 décembre, **à valider** : mesure staging et recette du §6 restantes (§8).
+- **Statut** : implémentée le 10 décembre (`6461a3a`), revue faite, **à valider** : mesure partielle, épisodes d'images longues non expliqués sur staging, recette restante (§9).
 - **Périmètre** : client `apps/world-web` seulement. Aucun changement serveur, contrat, migration ou donnée.
 - **Demande** : Tristan, 10 décembre : « une petite tranche pour réduire le nombre d'objets triés par image ».
 - **Décisions ouvertes** : aucune ne bloque. Deux propositions sont hors tranche (§7).
@@ -86,3 +86,29 @@ Tests déterministes, moteur `NullEngine`, exécutés par la CI.
 - **§3.2, écart assumé** : le test de champ ne se fait pas dans `update()` mais dans un observateur `onBeforeActiveMeshesEvaluationObservable` de `RegionalVillages`, avec `scene.frustumPlanes` de l'image en cours (après la mise à jour de la caméra, avant la collecte des candidats). Aucun retard d'une image, donc pas de village qui surgit au rebasage ou lors d'un mouvement rapide. Sphère : emprises des blocs (côté max, décalage de l'extérieur compris), sol de chaque bloc, `VILLAGE_BUILDING_HEIGHT = 40` unités au-dessus, `VILLAGE_FRUSTUM_MARGIN = 10` unités. Recalculée seulement dans le passage existant des positions (nouvel échantillon, rebasage, sol).
 - **Tests** : `available-site-plate.test.ts` (§5.1) et `regional-villages.test.ts` (§5.2, §5.3 : 30 images, aucun `setEnabled`, aucun `getChildMeshes`, exactement un test par village et par image via le compteur `frustumTests`). Échec constaté par mutations isolées : plaque jamais désactivée, observateur retiré, `setEnabled` sans garde, `visible(true)` sans le champ.
 - **Restent** : mesure staging et recette du §6.
+
+## 9. Revue et mesure du relecteur (10 décembre, soir)
+
+**Revue du commit `6461a3a`** : aucune réserve bloquante. Vérifié en plus du rapport de l'implémenteur : ordre d'exécution dans Babylon 8.56.2 (plans de champ calculés, puis observateur, puis collecte des candidats), test de sphère identique à celui de Babylon, aucune autre écriture de l'état activé des plaques ou des villages voisins dans la scène. Dimensions des 24 modèles lointains précalculés : le plus haut fait 7,4 unités, aucun ne dépasse son emprise ; la réserve de 40 unités est large, sans risque de disparition en bord d'écran. Non mesurés : les modèles construits à la volée (scierie, jardin). Tests ciblés relancés : 4 fichiers, 11 tests verts. Déployé sur staging (`staging-2026.12.10.2`, suite complète verte sur la CI).
+
+**Ce qui est établi** (Catmark, onglet visible, vue par défaut après chargement, mesures alternées alpha puis staging à quelques minutes d'écart) :
+
+| Par image | Alpha `52c6092` | Staging `6461a3a` |
+|---|---|---|
+| Sélection des meshes, paire 1 | 18,8 à 21,4 ms | 15,3 à 17,8 ms |
+| Sélection des meshes, paire 2 | 16,2 à 17,2 ms | 13,6 à 14,3 ms |
+| Callback complet, paire 2 | 35,2 à 37,1 ms | 31,8 à 33,1 ms |
+| GPU, paire 2 | 15,0 à 16,0 ms | 29,7 à 30,2 ms |
+| Villages voisins activés | 1 406 sur 1 406 | aucun dans les vues relevées |
+
+La sélection coûte 16 à 18 % de moins sur staging que sur l'alpha au même moment, alors qu'elle était au même niveau avant la tranche (§2, autre position de caméra). Ordre de grandeur : 3 ms par image.
+
+**Ce qui n'est pas établi** :
+
+- Aucun gain de cadence n'est démontré. Dans la vue par défaut le GPU de staging est à 30 ms, deux fois celui de l'alpha : c'est lui qui borne l'image, pas le processeur (§7, hausse du GPU).
+- Des épisodes d'images très longues à l'arrêt sont apparus sur staging pendant la séance : une image de 1,2 s dans un relevé, puis 6 à 7 images par seconde pendant plus d'une minute (images de 500 ms dont 35 ms de script), avant un retour à 36,7 images par seconde sur la même page. Les relevés alpha voisins n'en montrent pas (26 à 28 images par seconde, pire image 83 ms). Cause non identifiée : le poste ralentissait globalement à ce moment (l'alpha aussi était 20 % plus lente dans la paire 1), et il n'existe aucun relevé de staging avant la tranche au même délai après chargement. **Une régression due à la tranche n'est pas exclue.**
+- Le déplacement n'est pas comparable : 13 à 14 images par seconde sur deux passages pris pendant ces épisodes, contre 18,7 avant la tranche.
+
+**Pour trancher** : relevé de cadence toutes les 30 s pendant 4 minutes après chargement, sur staging à `d3424da` puis à `6461a3a`, poste au repos ; profil JavaScript pendant un épisode si l'un d'eux se reproduit (l'API de profilage est ouverte sur les hôtes de monde).
+
+**Statut** : à valider. Ne pas porter sur l'alpha en l'état.
