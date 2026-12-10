@@ -7,7 +7,10 @@ import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
 import { AssetContainer } from '@babylonjs/core/assetContainer';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { encodeBuildingAsset } from './building-asset-format';
+import { selectEnabledCandidates } from './enabled-candidates';
 import type { TerrainVillageOverview } from '@arbestra/contracts';
 
 it('retains foreign geometry across unchanged samples and rebases, and releases removed villages', () => {
@@ -205,5 +208,96 @@ it('renders distinct anonymous volumes without picking or hiding them with the o
     view.dispose();
     scene.dispose();
     engine.dispose();
+  }
+});
+
+/** A camera looking at the origin, one village in frame and one 500 units to its left. */
+function framedNeighbours() {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    camera = new FreeCamera('camera', new Vector3(0, 30, -60), scene);
+  camera.setTarget(Vector3.Zero());
+  selectEnabledCandidates(scene);
+  const view = new RegionalVillages(scene),
+    space = new WorldSpace(2048, 1024, { cellX: 0, cellY: 0 });
+  const blocks = Array.from({ length: 6 }, (_, x) => ({ x: x * 2, y: 0, width: 2, depth: 1 }));
+  view.set({
+    world: { id: 'test', widthCells: 2048, heightCells: 1024, chunkSize: 32, generationVersion: 3 },
+    sampledAt: 'now',
+    truncated: false,
+    villages: [
+      { id: 'own', anchorCellX: 0, anchorCellY: 8, blocks },
+      { id: 'framed', anchorCellX: 0, anchorCellY: 0, blocks },
+      { id: 'aside', anchorCellX: 2048 - 200, anchorCellY: 0, blocks },
+    ],
+  });
+  view.update(space, 'own');
+  const candidates = () => {
+    const c = scene.getActiveMeshCandidates();
+    return new Set(Array.from({ length: c.length }, (_, i) => c.data[i]!.name.split('-')[2]));
+  };
+  const dispose = () => {
+    view.dispose();
+    scene.dispose();
+    engine.dispose();
+  };
+  return { scene, camera, view, space, candidates, dispose };
+}
+
+it('disables neighbouring villages outside the camera frustum, and the world view wins over the frustum (P5 §3.2)', () => {
+  const { scene, camera, view, candidates, dispose } = framedNeighbours();
+  try {
+    const framed = view.meshes.get('framed')!,
+      aside = view.meshes.get('aside')!;
+    expect(aside.position.x).toBe(-500);
+    scene.render();
+    expect(framed.isEnabled()).toBe(true);
+    expect(aside.isEnabled(false)).toBe(false);
+    expect(candidates()).toEqual(new Set(['framed']));
+    // Babylon itself draws the framed village: its silhouettes are active meshes.
+    expect(scene.getActiveMeshes().length).toBeGreaterThan(0);
+    // Turned towards it, the village, its buildings and their silhouettes are candidates again.
+    camera.setTarget(new Vector3(-500, 0, 0));
+    scene.render();
+    expect(candidates()).toEqual(new Set(['aside']));
+    const c = scene.getActiveMeshCandidates(),
+      names = Array.from({ length: c.length }, (_, i) => c.data[i]!.name);
+    expect(names).toEqual(expect.arrayContaining([aside.name, ...aside.getChildMeshes().map((m) => m.name)]));
+    expect(names).toHaveLength(1 + aside.getChildMeshes().length);
+    // The world view disables them all, even inside the frustum.
+    view.visible(false);
+    scene.render();
+    expect(aside.isEnabled()).toBe(false);
+    expect(candidates().size).toBe(0);
+    // Back from the world view, only what the frustum admits is enabled, before any frame.
+    view.visible(true);
+    expect(aside.isEnabled()).toBe(true);
+    expect(framed.isEnabled(false)).toBe(false);
+    scene.render();
+    expect(candidates()).toEqual(new Set(['aside']));
+  } finally {
+    dispose();
+  }
+});
+
+it('tests each neighbouring village once per frame and toggles nothing while camera and data stay put (P5 §5.3)', () => {
+  const { scene, view, space, dispose } = framedNeighbours();
+  try {
+    scene.render();
+    const roots = [...view.meshes.values()],
+      toggles = roots.map((root) => vi.spyOn(root, 'setEnabled')),
+      walks = roots.map((root) => vi.spyOn(root, 'getChildMeshes')),
+      tests = view.frustumTests;
+    for (let frame = 0; frame < 30; frame++) {
+      view.update(space, 'own');
+      scene.render();
+    }
+    expect(toggles.every((spy) => spy.mock.calls.length === 0)).toBe(true);
+    expect(walks.every((spy) => spy.mock.calls.length === 0)).toBe(true);
+    expect(view.frustumTests - tests).toBe(30 * roots.length);
+    expect(roots.map((root) => root.isEnabled(false))).toEqual([true, false]);
+  } finally {
+    vi.restoreAllMocks();
+    dispose();
   }
 });

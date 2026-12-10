@@ -1,7 +1,7 @@
 # Rendu P5 — moins d'objets triés par image
 
 - **Date / base relue** : 10 décembre 2026, branche `wip/v2-commandes-bornees` à `d3424da` (déployée sur staging, `staging-2026.12.10.1`).
-- **Statut** : prête à implémenter.
+- **Statut** : implémentée le 10 décembre, **à valider** : mesure staging et recette du §6 restantes (§8).
 - **Périmètre** : client `apps/world-web` seulement. Aucun changement serveur, contrat, migration ou donnée.
 - **Demande** : Tristan, 10 décembre : « une petite tranche pour réduire le nombre d'objets triés par image ».
 - **Décisions ouvertes** : aucune ne bloque. Deux propositions sont hors tranche (§7).
@@ -79,3 +79,10 @@ Tests déterministes, moteur `NullEngine`, exécutés par la CI.
 - **Attache différée des modèles lointains** tant que leur village est désactivé. Hypothèse non mesurée : les attaches (deux par image, avec regel de toute la hiérarchie du village à chacune) pèsent sur les images longues qui suivent le chargement.
 - **Un seul mesh par bâtiment et par niveau de détail**, plaques créées à la demande, nœuds vides en `TransformNode` : gains plus larges, refactors plus lourds.
 - **Hausse du GPU** entre alpha et staging (14 → 19 à 20 ms). D'après Tristan : braseros automatiques plus nombreux et rentrés vers l'intérieur des parcelles (ils coupent les coins des jardins). Non mesuré.
+
+## 8. Mise en œuvre (10 décembre)
+
+- **§3.1** : `showAvailableSitePlate` (`scene/available-site-plate.ts`) pose visibilité de la plaque et de sa bordure, et l'état activé, à la création et dans la boucle de synchronisation de `BabylonVillageScene`. Lecteurs relus : prédicats de picking (tous exigent `isEnabled() && isVisible`), `selectSite`/`#selectableMeshes` (carte, pas d'état activé), marqueur de sélection (lit la position), boucle de visibilité, rebasage et sol des bâtiments (positions et matrices, valables sur un mesh désactivé). Le script manuel `tests/browser/onboarding.mjs` compte les `siteId` activés : les emplacements libres n'y comptent plus hors mode Constructions, les bâtiments suffisent à son seuil.
+- **§3.2, écart assumé** : le test de champ ne se fait pas dans `update()` mais dans un observateur `onBeforeActiveMeshesEvaluationObservable` de `RegionalVillages`, avec `scene.frustumPlanes` de l'image en cours (après la mise à jour de la caméra, avant la collecte des candidats). Aucun retard d'une image, donc pas de village qui surgit au rebasage ou lors d'un mouvement rapide. Sphère : emprises des blocs (côté max, décalage de l'extérieur compris), sol de chaque bloc, `VILLAGE_BUILDING_HEIGHT = 40` unités au-dessus, `VILLAGE_FRUSTUM_MARGIN = 10` unités. Recalculée seulement dans le passage existant des positions (nouvel échantillon, rebasage, sol).
+- **Tests** : `available-site-plate.test.ts` (§5.1) et `regional-villages.test.ts` (§5.2, §5.3 : 30 images, aucun `setEnabled`, aucun `getChildMeshes`, exactement un test par village et par image via le compteur `frustumTests`). Échec constaté par mutations isolées : plaque jamais désactivée, observateur retiré, `setEnabled` sans garde, `visible(true)` sans le champ.
+- **Restent** : mesure staging et recette du §6.

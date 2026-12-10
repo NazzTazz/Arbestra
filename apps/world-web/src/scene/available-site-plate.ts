@@ -28,8 +28,22 @@ export function createAvailableSitePlate(
   marker.material = material;
   // Picking/preview plates belong only to construction. The LOD fade must
   // neither reveal them outside that mode nor replace their base opacity.
-  marker.isVisible = visible;
+  showAvailableSitePlate(marker, visible);
   marker.metadata = { baseVisibility: 0 };
   marker.visibility = 0;
   return marker;
+}
+
+/**
+ * Shows or hides a free site's plate and its highlight border. A hidden plate is
+ * also disabled, so selectEnabledCandidates (enabled-candidates.ts) leaves it out
+ * of the meshes Babylon evaluates every frame: 1 426 plates were 37 % of the
+ * Bressuire meshes (docs/SPEC-RENDU-P5-OBJETS-TRIES-2026-12-10.md §3.1). Every
+ * picking predicate already requires isEnabled() && isVisible: what can be
+ * picked, hovered or highlighted does not change.
+ */
+export function showAvailableSitePlate(plate: Mesh, shown: boolean): void {
+  plate.isVisible = shown;
+  for (const border of plate.getChildMeshes()) border.isVisible = shown;
+  if (plate.isEnabled(false) !== shown) plate.setEnabled(shown);
 }

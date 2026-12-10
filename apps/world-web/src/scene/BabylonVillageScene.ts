@@ -187,7 +187,7 @@ import { InitialVillageLoad, type InitialLoadProgress, villagersAnimated } from 
 import { DEMOLITION_PULSE_MS, DemolitionTint } from './demolition-tint';
 import { InspectHalo, natureFoot } from './inspect-halo';
 import { EditSettle } from './edit-settle';
-import { createAvailableSitePlate } from './available-site-plate';
+import { createAvailableSitePlate, showAvailableSitePlate } from './available-site-plate';
 /** Roads, paths and the regional sheet follow the ground this long after the last terraforming prediction (§7.14). */
 const EDIT_SETTLE_MS = 300;
 /** Rendering P2 (audit of 11 November): render with MOTION_SCALING times fewer
@@ -2389,9 +2389,9 @@ export class BabylonVillageScene {
         // Rebasing the local frame moves a campus; it does not change its geometry.
         if (site.building?.type === 'university') mesh.position.copyFrom(this.#universityCentre(site));
         if (!site.building && !site.footprint) {
-          mesh.isVisible = this.#constructionMode && site.canBuild;
+          // Enabled only while shown: outside construction the plate costs no per-frame evaluation.
+          showAvailableSitePlate(mesh, this.#constructionMode && site.canBuild);
           mesh.material = this.#siteMaterial;
-          for (const border of mesh.getChildMeshes()) border.isVisible = mesh.isVisible;
         }
         for (const selectable of [mesh, ...mesh.getChildMeshes()]) {
           selectable.metadata = { ...selectable.metadata, siteId: site.id };
