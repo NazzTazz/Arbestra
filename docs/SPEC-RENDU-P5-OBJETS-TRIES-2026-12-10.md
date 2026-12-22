@@ -1,7 +1,7 @@
 # Rendu P5 — moins d'objets triés par image
 
 - **Date / base relue** : 10 décembre 2026, branche `wip/v2-commandes-bornees` à `d3424da` (déployée sur staging, `staging-2026.12.10.1`).
-- **Statut** : implémentée le 10 décembre (`6461a3a`), revue faite, **à valider** : mesure partielle, épisodes d'images longues non expliqués sur staging, recette restante (§9).
+- **Statut** : implémentée le 10 décembre (`6461a3a`), revue faite, **à valider** : relevé de cadence du 22 décembre fait (§10 : gain mesuré, épisodes d'images longues présents sur les deux versions) ; reste la recette visuelle de Tristan (§6).
 - **Périmètre** : client `apps/world-web` seulement. Aucun changement serveur, contrat, migration ou donnée.
 - **Demande** : Tristan, 10 décembre : « une petite tranche pour réduire le nombre d'objets triés par image ».
 - **Décisions ouvertes** : aucune ne bloque. Deux propositions sont hors tranche (§7).
@@ -112,3 +112,47 @@ La sélection coûte 16 à 18 % de moins sur staging que sur l'alpha au même mo
 **Pour trancher** : relevé de cadence toutes les 30 s pendant 4 minutes après chargement, sur staging à `d3424da` puis à `6461a3a`, poste au repos ; profil JavaScript pendant un épisode si l'un d'eux se reproduit (l'API de profilage est ouverte sur les hôtes de monde).
 
 **Statut** : à valider. Ne pas porter sur l'alpha en l'état.
+
+## 10. Relevé de cadence qui départage (22 décembre, nuit)
+
+Demandé par Tristan. Protocole du §9 « Pour trancher », étendu : staging redéployé à `d3424da` (`staging-2026.12.22.1`), puis remis à `6461a3a` (`staging-2026.12.22.2`), avec des passes sur `6461a3a` avant et après. Catmark (298 bâtiments, 7 villages voisins), même portable, fenêtre de 1 920 × 863, onglet visible, vue par défaut, personne au clavier. Chaque passe : rechargement, puis relevé par tranches de 30 s pendant 4 minutes après « village prêt ».
+
+Sondes : dans la page, intervalles entre images, durée du callback d'animation par image (`requestAnimationFrame` enveloppé) et Long Animation Frames ; à côté, compteurs Windows toutes les 2 s (« pourcentage de performances du processeur », charge, et pour les dernières passes cœurs utilisés par Chrome et par le plus gros autre processus). L'overlay de statistiques du jeu est resté éteint : le GPU n'est pas mesuré ici.
+
+### Régime établi (tranches de 30 s à 240 s, hors épisodes)
+
+| Passe | Version | Cadence | Callback par image (médiane) | Vitesse du processeur |
+|---|---|---|---|---|
+| B1 | `d3424da` | 26,5 à 27,7 i/s | 35,1 à 35,4 ms | 90 à 92 % |
+| B2 | `d3424da` | 25,0 à 27,6 i/s | 35,3 à 38,0 ms | 89 à 95 % |
+| A5 | `6461a3a` | 29,8 à 31,4 i/s | 27,4 à 32,0 ms | 85 à 91 % |
+| A6 | `6461a3a` | 29,5 à 32,0 i/s | 28,6 à 32,4 ms | 86 à 91 % |
+| A4 (sonde légère) | `6461a3a` | 31,4 à 32,0 i/s | 23,0 à 26,0 ms | 95 à 102 % |
+| A1 (sonde légère, callback non relevé) | `6461a3a` | 31,6 à 32,9 i/s | — | 88 à 97 % |
+
+À sondes égales (B1, B2, A5, A6), le callback par image passe de 35 à 36 ms à 31 à 32 ms en médiane, soit 3 à 5 ms de moins, et la cadence à l'arrêt de 26,5 à 27,5 à environ 30,5 images par seconde. Le callback tourne autour de 33,3 ms, la durée de deux rafraîchissements d'écran : quelques millisecondes font basculer une image de 33 à 50 ms, d'où la sensibilité de la cadence.
+
+### Épisodes d'images longues
+
+Ils apparaissent **sur les deux versions** :
+
+- `6461a3a`, passe A2 : 13 à 18 images par seconde pendant les 90 premières secondes, puis 30 à 31. Sur la même période le compteur de vitesse du processeur est à 55 à 59 % et la charge à 52 à 57 % ; ensuite 83 à 88 % et 33 à 35 %.
+- `6461a3a`, passe A4 : 31,5 images par seconde pendant 3 minutes, puis 22,5 (callback médian de 24 à 42 ms). Compteur de vitesse de 100 à 64 %, charge de 21 à 54 %.
+- `d3424da`, passe B1 : 22 images par seconde entre 30 et 90 s. Sur la même minute, `svchost` puis `explorer` consomment jusqu'à 1,3 puis 3 cœurs, Chrome reste à 1,8 cœur, compteur de vitesse à 78 à 80 %.
+
+Chaque épisode coïncide avec une baisse du compteur de vitesse du processeur et une hausse de la charge de la machine. Pour B1 les processus en cause sont relevés et ce n'est pas Chrome ; pour A2 et A4 la sonde ne distinguait pas encore les processus, le consommateur n'est pas identifié. Pendant les épisodes, les images longues sont du temps de script (passe A3 : 95 s de script pour 97 s d'images longues).
+
+**Une image longue isolée revient toutes les 100 s environ** (vers 95 à 102 s, puis 195 à 206 s après « prêt »), sur les deux versions : 404 et 695 ms (B1), 556 et 262 ms (B2), 281 et 294 ms (A5), 502 et 381 ms (A6). Avec la sonde légère (A1, A4) rien ne dépasse 100 ms à ces instants ; il n'y a pas de passe `d3424da` avec la sonde légère. Profil d'une de ces images sur `d3424da` (431 ms) : 22 échantillons sur 25 sans pile JavaScript alors que le callback d'animation est en cours, donc ni du calcul du jeu ni de Babylon en JavaScript (ramasse-miettes ou appel natif bloquant) ; non identifié.
+
+### Conclusion
+
+- Les épisodes vus le 10 décembre ne sont pas une régression de la tranche : la version d'avant en montre aussi, et ils suivent l'état de la machine.
+- La tranche apporte un gain mesuré à l'arrêt : 3 à 5 ms de callback par image, environ 3 à 4 images par seconde à Catmark sur ce portable.
+- La réserve « ne pas porter sur l'alpha en l'état » du §9 reposait sur le soupçon de régression : levée proposée. Reste la recette visuelle de Tristan (§6).
+
+### Limites
+
+- Une seule machine, un seul village, à l'arrêt seulement : le déplacement n'est pas remesuré, le GPU non plus (§7, hausse du GPU entre alpha et staging toujours ouverte).
+- Deux passes par version à sondes égales. La passe à sonde légère (A4) est plus rapide de 5 à 8 ms de callback que A5 et A6, avec un processeur plus rapide au même moment (95 à 102 %) : la part de la sonde par processus dans cet écart n'est pas isolée.
+- Passe A3 écartée : une première sonde par processus (`Get-Process` toutes les 2 s) occupait 0,6 cœur et tenait la cadence à 22 images par seconde.
+- Hors sujet de la tranche, relevé au passage : village prêt en 23 à 39 s sur staging (budget 15 s) et, sur les deux versions, des images de plus de 100 ms après « prêt » (les 5 premières secondes, puis l'image isolée ci-dessus). Voir l'[audit du rendu](AUDIT-RENDU-MOUVEMENT-2026-11-11.md), écran de chargement.
