@@ -4,6 +4,7 @@ import {
   type SyncV2Batch,
   type SyncV2State,
 } from '@arbestra/contracts';
+import { serverClock } from './server-clock.js';
 import { SyncV2Transport } from './sync-v2-transport.js';
 
 // Same shape as `TimedVillageState` (client.ts), declared here so that the compiled load-test
@@ -59,7 +60,7 @@ async function readSyncV2Village(worldSlug: string, keep: boolean): Promise<Time
     if (!presentation || !current || !state) throw Error('Projection V2 incomplète.');
     if (keep) handoff = { transport, presentation, latest: () => latest ?? current };
     else transport.close();
-    return { state, serverOffsetMs: Date.parse(current.observedAt) - Date.now() };
+    return { state, serverOffsetMs: serverClock.offsetMs };
   } catch (error) {
     transport.close();
     throw error;

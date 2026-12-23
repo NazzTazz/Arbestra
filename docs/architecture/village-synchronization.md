@@ -66,7 +66,7 @@ Les commandes conservent leur transaction et leur borne économique après verro
 
 Toute ouverture SSE, y compris une reprise, commence par **un nouveau snapshot cohérent**. Le paramètre `revision` fournit le contexte du client ; il n'existe pas de replay de payload conservé. `Last-Event-ID` est un identifiant de réception, jamais la preuve d'une application réussie. Une écriture validée entre le snapshot HTTP et l'ouverture SSE apparaît dans ce snapshot de jonction ; une écriture concurrente à ce dernier apparaît au prochain contrôle de révision. Une nouvelle resynchronisation utilise exactement la même jonction.
 
-`serverTime` peut avancer sans nouvelle écriture persistante. À révision égale, une projection complète plus récente est admise ; une projection plus ancienne ou identique est ignorée. Les compteurs et animations continuent à évoluer localement entre les projections, sans décider de crédits économiques.
+`serverTime` peut avancer sans nouvelle écriture persistante. À révision égale, une projection complète plus récente est admise ; une projection plus ancienne ou identique est ignorée. Les compteurs et animations continuent à évoluer localement entre les projections, sans décider de crédits économiques. L'écart entre l'heure du serveur et celle du poste est mesuré à l'arrivée de chaque message V2 (`server-clock.ts`), jamais au réaffichage du village : le dernier message peut alors avoir 30 s.
 
 ## Trames et application atomique
 

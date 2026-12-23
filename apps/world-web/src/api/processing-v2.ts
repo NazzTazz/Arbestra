@@ -26,6 +26,7 @@ import type { TimedVillageState } from './client';
 import { SyncV2HttpError, SyncV2Transport } from './sync-v2-transport';
 import { SyncV2SessionExpired } from './sync-v2-session';
 import { SpacedRetry } from './reconnect';
+import { serverClock } from './server-clock';
 import { adoptInitialSyncV2, SYNC_V2_VILLAGE_INCLUDE } from './sync-v2-initial';
 import { hudFromVillage, type HudSettlement } from '../ui/hud-intents';
 
@@ -305,7 +306,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
       if (!projected) return;
       if (watchDesireChunks(latest.state, projected)) void current.resubscribe();
       projection = { source: latest, state: projected };
-      accept.current({ state: projected, serverOffsetMs: Date.parse(latest.observedAt) - Date.now() });
+      accept.current({ state: projected, serverOffsetMs: serverClock.offsetMs });
       setVillageReady(true);
     };
     const fullPresentation = async (): Promise<ResolvedVillagePresentation> => {

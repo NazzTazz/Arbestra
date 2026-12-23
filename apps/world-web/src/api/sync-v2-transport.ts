@@ -46,6 +46,7 @@ import {
   syncV2HttpError,
   terrainEditRefusals,
 } from './sync-v2-session.js';
+import { serverClock } from './server-clock.js';
 export { SyncV2HttpError };
 
 let nextGeneration = 0;
@@ -254,7 +255,10 @@ export class SyncV2Transport {
         scopes: new Map(),
         subscribedScopes: new Set(input.groups.map((group) => `${group.stream.kind}:${group.stream.key}`)),
       },
-      (state, observedAt, batch) => this.options.publish(state, observedAt, batch),
+      (state, observedAt, batch) => {
+        serverClock.observe(observedAt);
+        this.options.publish(state, observedAt, batch);
+      },
       this.request,
     );
     this.session = session;

@@ -10,7 +10,8 @@ import {
   type SyncV2State,
 } from '@arbestra/contracts';
 import { SyncV2Transport } from './sync-v2-transport';
-import { SYNC_V2_VILLAGE_INCLUDE } from './sync-v2-initial';
+import { serverClock } from './server-clock';
+import { readSyncV2VillageOnce, SYNC_V2_VILLAGE_INCLUDE } from './sync-v2-initial';
 import { offerIndexRevision, offersOnlyBatch } from './processing-v2';
 import { SYNC_V2_SILENCE_MS, SyncV2SessionExpired } from './sync-v2-session';
 const worldId = '11111111-1111-4111-8111-111111111111',
@@ -262,6 +263,30 @@ it('opens a world-level bootstrap with the village of the snapshot and hands the
     expect(second).toHaveLength(1);
   } finally {
     transport.close();
+  }
+});
+it('reads the clock of the server as a message arrives, not when a slow read of the presentation ends', async () => {
+  vi.useFakeTimers({ now: Date.parse('2030-01-01T00:00:00Z') });
+  const observed = vi.spyOn(serverClock, 'observe'),
+    presentation = vi.fn(async () => {
+      vi.advanceTimersByTime(22_000);
+      return json({}, 503);
+    });
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.includes('/presentation')) return presentation();
+    const batch = bootstrap(Number(new Headers(init?.headers).get('x-arbestra-generation')));
+    // This computer is 18 s slow.
+    return json({ ...batch, observedAt: new Date(Date.now() + 18_000).toISOString() });
+  });
+  try {
+    await expect(readSyncV2VillageOnce('aube')).rejects.toThrow();
+    expect(presentation).toHaveBeenCalled();
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(serverClock.offsetMs).toBe(18_000);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    observed.mockRestore();
   }
 });
 it('follows the shared offer index: bootstrap with offers, then a stream delta moves its revision alone', async () => {
