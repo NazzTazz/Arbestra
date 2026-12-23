@@ -547,7 +547,7 @@ function closest(crew: Crew, floor: number, walk: Route | null = null, leave = 0
 }
 /** The first choice that keeps people apart, or else the one that keeps them furthest. */
 function* clearest<T>(choices: readonly T[], gap: (choice: T, floor: number) => number): Generator<void, T> {
-  let best = choices[0]!,
+  let best: T = choices[0]!,
     widest = -1;
   for (const choice of choices) {
     const least = gap(choice, widest);
