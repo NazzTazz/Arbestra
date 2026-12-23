@@ -77,7 +77,8 @@ function shareTextures(original: Material, copy: Material): void {
 
 /** One static campus batch per material. Transforms become relative to its logical root. */
 export function batchDistantBuilding(root: Mesh): void {
-  const children = root.getChildMeshes(),
+  // Sails turn about their own hub: a mesh apart, already one draw.
+  const children = root.getChildMeshes(false, (node) => (node as Mesh).metadata?.buildingAttachment !== 'sails'),
     inverse = root.computeWorldMatrix(true).clone().invert();
   const groups = new Map<string, Mesh[]>();
   for (const child of children) {

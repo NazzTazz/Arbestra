@@ -198,3 +198,27 @@ it('keeps a live material on a batch whose factory frees its own when its sub-me
     engine.dispose();
   }
 });
+
+it('leaves the sails of a mill out of its batches, about their own hub', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine);
+  try {
+    const root = new Mesh('mill', scene),
+      wood = new StandardMaterial('wood', scene);
+    const [tower, roof, sails] = ['tower', 'roof', 'sails'].map((name) => {
+      const mesh = MeshBuilder.CreateBox(name, { size: 1 }, scene);
+      mesh.parent = root;
+      mesh.material = wood;
+      return mesh;
+    });
+    sails!.position.set(0, 2.5, -0.5);
+    sails!.metadata = { buildingAttachment: 'sails' };
+    batchDistantBuilding(root);
+    expect([tower!.isDisposed(), roof!.isDisposed(), sails!.isDisposed()]).toEqual([true, true, false]);
+    expect(sails!.position.asArray()).toEqual([0, 2.5, -0.5]);
+    expect(root.getChildMeshes()).toHaveLength(2);
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});

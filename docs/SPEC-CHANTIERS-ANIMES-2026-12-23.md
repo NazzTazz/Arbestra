@@ -1,7 +1,7 @@
-# Chantiers animés — les maisons se construisent pièce par pièce
+# Chantiers animés — maisons et scierie se construisent pièce par pièce
 
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
-- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md).
+- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie : livrée sur dev, à valider** (§9).
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.
 - **Demande** : Tristan, 23 décembre : « franchement très réussi, ça me va. lance l'implémentation ingame, avec adaptation de l'emplacement des stocks de matériaux en fonction des cases disponibles dans les villages. on ne mobilise pas d'habitants. »
 - **Remplace**, pour les maisons seulement, la règle « une seule étape `travaux`, mesh fixe » de [SPEC-FACTORY-BATIMENTS](SPEC-FACTORY-BATIMENTS.md).
@@ -21,7 +21,7 @@ Le chantier suit les dates du serveur : un rechargement reprend au même point, 
 - les chantiers n'ont qu'un niveau de détail : ils sont peu nombreux et leur géométrie est celle d'une maison finie ;
 - au plus 6 équipes animées à la fois, les plus proches de la vue ; au-delà, la maison monte sans bâtisseurs.
 
-**Hors tranche** : hôtel de ville, tailleur de pierre, université, scierie, jardin ; ombres portées ; toute durée ou règle de construction.
+**Hors tranche** : hôtel de ville, tailleur de pierre, université, jardin (scierie : §9) ; ombres portées ; toute durée ou règle de construction.
 
 ## 3. Faits relevés
 
@@ -34,7 +34,8 @@ Le chantier suit les dates du serveur : un rechargement reprend au même point, 
 ## 4. Architecture
 
 ```
-construction-plan.ts    compilateur (hors ligne)  ordre de pose, échafaudage, trajets
+construction-plan.ts    compilateur (hors ligne)  équipe, échafaudage, trajets ; ordre de pose des maisons
+construction-sawmill.ts compilateur (hors ligne)  ordre de pose et de démontage de la scierie
 construction-bake.ts    compilateur (hors ligne)  modèle + dates → fichier `<code>-<niveau>-chantier`
 construction-format.ts  contrat partagé (écrit)   types, encodage des trajets, horloge nominale
 construction-shader.ts  scène                     place ou cache chaque pièce dans la carte graphique
@@ -170,3 +171,49 @@ Aucun écart net. Le tout premier chargement, juste après un redémarrage de l'
 **Durée des travaux en dev** : `CONSTRUCTION_DURATION_MS=3000` dans `.env` joue tout le chantier en 3 s, vingt fois trop vite. Lancer l'API avec cette variable vide pour juger l'animation.
 
 **Non vérifié à l'écran** : dessin unique des équipes en plein jour (la version précédente l'a été), démolition d'une maison en chantier, visite du village d'un autre joueur, terrain en forte pente. Limites connues : une pièce pas encore posée reste cliquable à sa place finale ; un arbre abattu à côté ne déplace pas un stock.
+
+## 9. Scierie et moulin au vent
+
+**Demandé** par Tristan le 23 décembre, après sa recette de la nouvelle scierie : « lance le chantier animé de la scierie. j'aimerais aussi que le niveau 3, le moulin tourne en fonction de la force du vent ».
+
+**Chantier.** Durées du serveur inchangées : 60, 120 et 240 s.
+
+| Niveau | Déroulé |
+| --- | --- |
+| 1 | terre battue, fosse, chèvre à trois perches, tas de bois, scie |
+| 2 | la fosse est démontée ; socles, poteaux, charpente et toit de la halle, puis bardage, scie et piles |
+| 3 | la halle est démontée depuis son échafaudage ; murs de pierre, tour, chapeau, jupe, puis les quatre ailes hissées entières, par paires opposées ; la cour se garnit en dernier |
+
+- Un niveau en remplace un autre en entier : rien n'est commun, sauf la terre battue, qui reste. Les pierres et les poutres viennent des mêmes stocks que pour les maisons.
+- `construction-plan.ts` porte l'équipe commune (`Crew`) ; l'ordre des maisons et celui de la scierie sont deux classes au-dessus. Les six chantiers de maisons recompilés avec ce découpage sont identiques aux fichiers validés, identifiants aléatoires mis à part : ces fichiers n'ont pas changé.
+- Les trois modèles `works` et leurs variantes lointaines (9 fichiers) laissent la place à 3 fichiers `sawmill-<niveau>-chantier` de 138, 327 et 427 Ko. En vue Régions, une scierie en travaux montre déjà son modèle fini.
+- La scierie occupe toute sa case (±1,25). Bâtisseurs et échafaudage vont jusqu'à 1,66 : libre contre une maison, mais **contre une autre scierie ils traversent sa pile de planches**. Limite connue, à juger à la recette.
+
+**Vent.** Le jeu n'en avait pas. `windAt` (`weather.ts`) en calcule un, de 0 à 1, à partir de la météo déjà affichée : une brise portée avec les nuages, renforcée par eux et surtout par la pluie. C'est un **affichage seul** : aucun effet sur la production, rien au serveur ; deux joueurs qui regardent le même endroit au même moment ont le même vent. Les ailes sont un mesh à part (`windmill-sails.ts`) : à l'arrêt sous 0,08, un tour en 4 s par vent maximal, avec 4 s d'inertie ; elles tournent que la scierie produise ou non. Réglage à la main : curseur « Vent » du laboratoire cosmologique, dans le tiroir DEV.
+
+**Horloge corrigée au passage.** L'écart entre l'heure du serveur et celle du poste était recalculé à chaque réaffichage du village sur le **dernier message reçu**, qui pouvait avoir 30 s (lecture différée de la présentation). L'heure du village reculait d'autant : chantiers et trajets en retard, puis fin d'un coup. Constaté à l'écran : une vingtaine de secondes de retard sur un chantier de 240 s. L'écart est désormais mesuré à l'arrivée de chaque message, et la mesure la plus haute est gardée, puisqu'un message arrive toujours après l'instant qu'il porte (`server-clock.ts`).
+
+**Preuves** (23 décembre, dev local, Bressuire).
+
+- Compilateur : aucun contact entre un bâtisseur et une pièce présente ; débordement 1,657 m au plus ; toute pièce est datée, l'ancien niveau est entièrement démonté.
+- Raccord : dernière image du chantier et modèle fini comparés pixel par pixel aux trois niveaux, 0 écart (témoin : 0).
+- En jeu, par les vraies commandes, dans Chrome sur le portable : construction, passages au niveau 2 et au niveau 3 ; scieries tournées ; aucune image vide à l'achèvement. Après la correction de l'horloge, les niveaux 1 et 2 finissent à l'heure, et l'écart reste entre 17,8 et 17,9 s (vrai écart de ce portable : 18 s).
+- Vent, vitesse des ailes : 0 par calme naturel, 0,46 rad/s à 0,3, 1,38 rad/s au maximum ; les trois niveaux de détail au même angle.
+- Corrigé grâce à ces essais : à la verticale, une aile entrait de 3 cm dans le toit bas (ailes avancées de 6 cm) ; une partie des ailes était datée avec la cour.
+
+**Mesure avant (`1f5af17`) et après**, clients compilés en production, même portable en Wi-Fi, de nuit, vue reculée avec deux moulins et le chantier 2 → 3 en cours, 28 s par passage, dans l'ordre avant, après, avant, après :
+
+| | Avant | Après |
+| --- | --- | --- |
+| Village prêt, premier chargement | 10,6 s | 10,9 s |
+| Village prêt, caches chauds | 4,9 et 5,2 s | 5,2 et 4,3 s |
+| Images de plus de 200 ms pendant ce chargement | 3 et 3 | 4 et 4 |
+| Cadence | 59,2 et 59,5 i/s | 58,7 et 59,6 i/s |
+| Processeur par image, médiane | 12,0 et 11,6 ms | 12,3 et 13,6 ms |
+| Processeur par image, 95e centile | 16,3 et 15,6 ms | 17,2 et 17,7 ms |
+| Image la plus longue en jeu | 200 et 117 ms | 117 et 50 ms |
+| Images de plus de 100 ms en jeu | 1 et 1 | 1 et 0 |
+
+Coût : 0,3 à 2 ms de processeur par image avec un chantier et deux moulins à l'écran, sans effet sur la cadence. Le budget « aucune image de plus de 100 ms » est dépassé une fois par passage, avant comme après, juste après le recul de la vue ; cause non mesurée. Sur le client de dev, l'achèvement d'un niveau 2 ou 3 coûte une image de 136 à 137 ms ; non mesuré en production.
+
+**Reste à voir** : recette de Tristan ; scène de jour ; fluidité sur son poste.

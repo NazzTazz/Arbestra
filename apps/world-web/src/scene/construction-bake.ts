@@ -21,11 +21,14 @@ import {
   type PieceTiming,
 } from './construction-format';
 import { category, planConstruction, type Box, type Piece } from './construction-plan';
+import { planSawmill } from './construction-sawmill';
+import { buildSawmill } from './sawmill-factory';
 
-export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams';
-export type ConstructionLevel = 1 | 2;
+export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams' | 'sawmill';
+/** Level 3: the sawmill only. */
+export type ConstructionLevel = 1 | 2 | 3;
 /** Nominal duration of the works of each level. */
-export const CONSTRUCTION_SECONDS: Record<ConstructionLevel, number> = { 1: 60, 2: 120 };
+export const CONSTRUCTION_SECONDS: Record<ConstructionLevel, number> = { 1: 60, 2: 120, 3: 240 };
 /** The pallet shares the stones' mesh and material: tinted back to oak. */
 const PALLET_TINT = [0.64, 0.5, 0.34, 1];
 const WHITE = [1, 1, 1, 1];
@@ -61,7 +64,11 @@ function piecesOf(root: Mesh, stone: Material): ModelPiece[] {
         mesh,
         first,
         count,
-        key: [name, count, ...[...centre, ...half].map((value) => Math.round(value * 200))].join('|'),
+        // The trodden earth of a sawmill stays from one level to the next: only its edge changes.
+        key:
+          name === 'sawmill-yard'
+            ? name
+            : [name, count, ...[...centre, ...half].map((value) => Math.round(value * 200))].join('|'),
         name,
         category: category(name),
         stone: mesh.material === stone,
@@ -150,14 +157,15 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
   kit.recordPieces = true;
   const model = (name: string, of: number) => {
     const root = new Mesh(name, kit.scene);
-    kit.build(root, factoryPlan(code, of, 'finished'));
+    if (code === 'sawmill') buildSawmill(root, kit, of);
+    else kit.build(root, factoryPlan(code, of, 'finished'));
     return root;
   };
   const root = model('construction-asset', level),
     finished = piecesOf(root, kit.stone);
   let added = finished,
     removed: ModelPiece[] = [];
-  const previous = level === 2 ? model('construction-previous', 1) : null;
+  const previous = level > 1 ? model('construction-previous', level - 1) : null;
   if (previous) {
     const before = piecesOf(previous, kit.stone),
       after = new Set(finished.map((piece) => piece.key)),
@@ -166,14 +174,18 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     removed = before.filter((piece) => !after.has(piece.key));
   }
   const seconds = CONSTRUCTION_SECONDS[level];
-  const plan = planConstruction({ model: finished, added: new Set(added), removed, seconds });
+  const plan =
+    code === 'sawmill'
+      ? planSawmill({ level, added, removed, seconds })
+      : planConstruction({ model: finished, added: new Set(added), removed, seconds });
 
   const names = new Map<Mesh, string[]>();
   // The finished model, then what is taken down of the previous one, material by material.
   const unplaced = new Set(removed);
   for (const mesh of root.getChildMeshes(false) as Mesh[]) {
     const own = finished.filter((piece) => piece.mesh === mesh),
-      gone = removed.filter((piece) => piece.mesh.material === mesh.material);
+      // By name: a sawmill owns one of its materials.
+      gone = removed.filter((piece) => piece.mesh.material!.name === mesh.material!.name);
     if (gone.length) {
       const data = VertexData.ExtractFromMesh(mesh, false, true);
       data.merge(

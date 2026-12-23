@@ -4,7 +4,7 @@ Index court : une ligne par chantier, le détail est dans la spec ou l'inventair
 
 ## Environnements
 
-- **Reprise** le 23 décembre 2026, après la pause commencée le 24 novembre. Chantiers animés des maisons **validés le 23 décembre** ; tranche en cours : la nouvelle scierie (« À valider ») ; **prochaine action : recette de la scierie en jeu, puis son chantier animé**.
+- **Reprise** le 23 décembre 2026, après la pause commencée le 24 novembre. Chantiers animés des maisons et nouvelle scierie **validés le 23 décembre** ; tranche en cours : le chantier animé de la scierie (« À valider ») ; **prochaine action : sa recette, puis l'hôtel de ville**.
 - **Ensuite** : Tristan choisit, rien ci-dessous n'est un ordre. Candidats : chantiers animés des autres bâtiments ([spec](docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md)), R3 à redessiner ([spec des trajets](docs/SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) §9), écran de chargement ([mesure](docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md) en fin d'audit), recettes en attente ci-dessous.
 - **Branches** : `wip/chantiers-animes` (en cours), issue de `wip/v2-commandes-bornees` ; toutes deux poussées, en avance sur `main` (resté à `alpha-2026.11.05.1`, 5 novembre).
 - **Alpha** : `alpha-2026.11.05.1` (5 novembre : routes en pente, verrous par zone, R3 et R1 des verrous ; migrations jusqu'à 081 ; [changelog](docs/CHANGELOG-ALPHA.md)).
@@ -34,7 +34,7 @@ Ordre proposé et dépendances : [feuille de route](docs/ROADMAP.md) (4 novembre
 
 ## À valider (recette de Tristan)
 
-- **Nouvelle scierie** (23 décembre, [spec factory](docs/SPEC-FACTORY-BATIMENTS.md), « Scierie ») : fosse, halle claire puis moulin à vent, choisis par Tristan et intégrés au jeu (apparence seule) ; à regarder dans Bressuire, qui a une scierie de chaque niveau. Ensuite : chantier animé.
+- **Chantier animé de la scierie et moulin au vent** (23 décembre, [spec](docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md) §9) : les trois niveaux se construisent et se démontent pièce par pièce ; ailes tournées par un vent d'affichage (nuages et pluie) ; horloge du village corrigée, elle reculait jusqu'à 30 s. À voir : une amélioration de scierie, et le curseur « Vent » du tiroir DEV.
 - **Flux du village muet** (23 décembre, [synchronisation](docs/architecture/village-synchronization.md)) : après une coupure non signalée (API relancée derrière le proxy de dev, portable sorti de veille), l'onglet rouvre seul son flux ; avant, une maison finie restait « en chantier » jusqu'au rechargement. Contrôlé dans le navigateur, à revoir par Tristan à l'usage.
 - **Campagne de mesures dans le tiroir de dev** (3 novembre, staging et alpha, [guide](docs/GUIDE-DEVELOPPEUR.md) §6) : à lancer par Tristan (MX230) et sur la machine d'un ami ; comparer les JSON.
 

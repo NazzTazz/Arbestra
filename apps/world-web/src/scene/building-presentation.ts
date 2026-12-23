@@ -90,7 +90,7 @@ export function buildPresentation(
   } else if (code === 'university')
     buildUniversity(root, kit, level, phase, 0, { mathematics: false, astronomy: false });
   else if (code === 'stonemason') buildStonemason(root, kit, phase, false);
-  else if (code === 'sawmill') buildSawmill(root, kit, level, phase);
+  else if (code === 'sawmill') buildSawmill(root, kit, level);
   else if (code === 'barracks') buildBarracks(root, kit);
   else if (code === 'town-hall' && level >= 2) buildTownHallMarket(root, kit, phase, kit.lod ? null : root);
   else if (code.startsWith('dwelling') || code === 'town-hall') {

@@ -20,7 +20,9 @@ export class RegionalBuildingModels {
 
   async attach(parent: Mesh, exterior: TerrainBuildingExterior): Promise<void> {
     if (parent.isDisposed()) return;
-    const key = `${exterior.model}-${exterior.level}-${exterior.phase}`;
+    // The sawmill's works are animated in the village alone: from here, what they build.
+    const phase = exterior.model === 'sawmill' ? 'finished' : exterior.phase,
+      key = `${exterior.model}-${exterior.level}-${phase}`;
     const distant = `${key}-lod2`;
     if (buildingAssets[distant]) await loadBakedBuilding(parent, distant);
     else {
@@ -30,7 +32,7 @@ export class RegionalBuildingModels {
           textures = new Set(this.scene.textures);
         this.#kit ??= new TimberThatch(this.scene);
         this.#kit.lod = 2;
-        const root = buildPresentation(this.#kit, exterior.model, exterior.level, exterior.phase);
+        const root = buildPresentation(this.#kit, exterior.model, exterior.level, phase);
         batchDistantBuilding(root);
         template = new AssetContainer(this.scene);
         template.meshes.push(root, ...root.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh));

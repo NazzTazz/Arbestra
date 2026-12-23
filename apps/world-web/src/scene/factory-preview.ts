@@ -218,7 +218,7 @@ async function openWorkshop() {
   }
   let villager: Mesh | null = null;
   /** The sawmill's three levels side by side, a villager next to each for the scale. */
-  function showSawmills(phase: 'finished' | 'works', turn: number) {
+  function showSawmills(turn: number) {
     footprint?.dispose(false, false);
     footprint = null;
     canvas.dataset.footprint = '1x1';
@@ -237,7 +237,7 @@ async function openWorkshop() {
       const building = new Mesh('sawmill', scene);
       building.parent = lot;
       building.rotation.y = (turn * Math.PI) / 2;
-      buildSawmill(building, kit, level, phase);
+      buildSawmill(building, kit, level);
       const figure = villager.clone(`villager-${level}`, lot);
       figure.position.set(1.6, 0, -1.3);
       figure.setEnabled(true);
@@ -252,6 +252,8 @@ async function openWorkshop() {
     const name = choice('recipe'),
       works = choice('phase') === 'works',
       turn = Number(choice('turn'));
+    // A sawmill has no still picture of its works: they are animated, in the village.
+    (document.getElementById('phase') as HTMLSelectElement).disabled = name === 'sawmill';
     resetResourceIcon();
     accessControls.hidden =
       name.startsWith('resource:') ||
@@ -367,7 +369,7 @@ async function openWorkshop() {
       return;
     }
     if (name === 'sawmill') {
-      root = showSawmills(works ? 'works' : 'finished', turn);
+      root = showSawmills(turn);
       const meshes = root.getChildMeshes().filter((m) => m.name.startsWith('sawmill-')),
         vertices = meshes.reduce((n, m) => n + m.getTotalVertices(), 0);
       document.getElementById('budget')!.textContent =

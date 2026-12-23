@@ -34,7 +34,6 @@ import { buildUniversityMonuments } from './university-factory';
 import {
   clonePreviewMaterial,
   bakedPlanKey,
-  preloadBakedBuilding,
   constructionKey,
   loadBakedBuilding,
   buildingAssets,
@@ -64,7 +63,8 @@ import { sciencePreview } from '../api/client';
 import { villageRoadDisplayRoutes, roadWidths } from './road-profile';
 import { WeatherMap, WeatherMaterial } from './weather-view';
 import { LocalRain } from './weather-rain';
-import { weatherAt } from './weather';
+import { weatherAt, windAt } from './weather';
+import { turnSails } from './windmill-sails';
 import { SolarClock } from './solar-clock';
 import {
   arrivalFrame,
@@ -310,6 +310,9 @@ export class BabylonVillageScene {
   #gardenHarvesting = false;
   #lastUpdate: Parameters<BabylonVillageScene['update']> | null = null;
   #weather: WeatherMap | null = null;
+  #wind = 0;
+  /** Set by the development lab only. */
+  #windPreview: number | null = null;
   readonly #rain: LocalRain;
   #rainIntensity = 0;
   readonly #leafMaterial: StandardMaterial;
@@ -1923,6 +1926,7 @@ export class BabylonVillageScene {
           this.#workers.animate(workerServerNow, figuresMove);
           const figureBlend = 1 - Math.max(0, Math.min(1, (this.#camera.radius - 110) / 50));
           this.#constructionSites.animate(workerServerNow, figuresMove, figureBlend, this.#camera.target);
+          turnSails(this.#scene, now, this.#windPreview ?? this.#wind);
           if (this.#selectedRepresentative && this.#workers.selectedRepresentative === null) {
             this.#selectedRepresentative = null;
             this.#inhabitantCamera.stop();
@@ -2414,6 +2418,7 @@ export class BabylonVillageScene {
             site.building &&
             site.building.type !== 'university' &&
             site.building.type !== 'stonemason' &&
+            site.building.type !== 'sawmill' &&
             !site.building.visualLayout
           )
             mesh.rotation.y += ((site.building.quarterTurns ?? 0) * Math.PI) / 2;
@@ -4469,9 +4474,9 @@ export class BabylonVillageScene {
       level = building.targetLevel ?? building.level,
       body = new BabylonMesh(`sawmill-${site.id}`, this.#scene);
     body.position.set(site.x, 0, site.z);
-    this.#loadBuildingAsset(body, `sawmill-${level}-${works ? 'works' : 'finished'}`);
-    // It takes the place of the works as soon as they end.
-    if (works) preloadBakedBuilding(this.#scene, `sawmill-${level}-finished`);
+    body.rotation.y = ((building.quarterTurns ?? 0) * Math.PI) / 2;
+    if (works) this.#constructionSites.add(body, `sawmill-${level}-chantier`, building.id);
+    else this.#loadBuildingAsset(body, `sawmill-${level}-finished`);
     // Its trodden yard fills the cell: a contact shadow would draw a disc on it.
     return this.#registerStructure(body);
   }
@@ -4734,7 +4739,15 @@ export class BabylonVillageScene {
       this.#torusOverview?.restoreNavigation();
       this.#cosmologyPhase = null;
       this.#cosmologyPeriod = COSMOLOGY.periodMs;
+      this.#windPreview = null;
     }
+  }
+  /** Development lab: the wind to show instead of the weather's. */
+  public setWindPreview(strength: number): void {
+    this.#windPreview = strength;
+  }
+  public getWind(): number {
+    return this.#windPreview ?? this.#wind;
   }
   /** Server minus client clock, as measured on receipt of the state. */
   public setServerOffset(offsetMs: number): void {
@@ -4829,14 +4842,12 @@ export class BabylonVillageScene {
       -light.localDirection[1],
       -light.localDirection[2],
     );
-    const weather = weatherAt(
-      target.cellX / this.#space.width,
-      target.cellY / this.#space.height,
-      serverMs,
-      this.#weather?.seed ?? 0,
-    );
+    const place = [target.cellX / this.#space.width, target.cellY / this.#space.height] as const,
+      seed = this.#weather?.seed ?? 0,
+      weather = weatherAt(...place, serverMs, seed);
     this.#rainIntensity = weather.rain;
-    if (import.meta.env.DEV) this.#canvas.dataset.weather = JSON.stringify(weather);
+    this.#wind = windAt(...place, serverMs, seed, weather);
+    if (import.meta.env.DEV) this.#canvas.dataset.weather = JSON.stringify({ ...weather, wind: this.#wind });
     // A hidden sun counts as set; the solar preview answers its slider at once.
     const incidence = light.occluded ? -0.3 : light.incidence;
     this.#skyIncidence =

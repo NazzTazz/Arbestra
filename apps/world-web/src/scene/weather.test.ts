@@ -1,6 +1,6 @@
 import { createSolarCirculation } from '@arbestra/contracts';
 import { describe, expect, it } from 'vitest';
-import { groundWetness, weatherAt, weatherSeed } from './weather';
+import { groundWetness, weatherAt, weatherSeed, windAt } from './weather';
 
 describe('shared visual weather', () => {
   const seed = weatherSeed('aube'),
@@ -12,6 +12,24 @@ describe('shared visual weather', () => {
     expect(wrapped.rain).toBeCloseTo(local.rain, 10);
     expect(groundWetness(0.23, 0.45, time, seed)).toBeCloseTo(groundWetness(1.23, -0.55, time, seed), 10);
     expect(weatherAt(0.23, 0.45, time + 900_000, seed)).not.toEqual(local);
+  });
+  it('blows harder with the clouds and the rain, calm in places, the same for everyone', () => {
+    const samples = Array.from({ length: 1024 }, (_, i) => {
+      const u = (i % 32) / 32,
+        v = Math.floor(i / 32) / 32,
+        sky = weatherAt(u, v, time, seed);
+      return { ...sky, wind: windAt(u, v, time, seed, sky), again: windAt(u + 1, v - 1, time, seed, sky) };
+    });
+    const mean = (of: typeof samples) => of.reduce((sum, s) => sum + s.wind, 0) / of.length;
+    for (const s of samples) {
+      expect(s.wind).toBeGreaterThanOrEqual(0);
+      expect(s.wind).toBeLessThanOrEqual(1);
+      expect(s.again).toBeCloseTo(s.wind, 10);
+    }
+    expect(mean(samples.filter((s) => s.rain > 0.6))).toBeGreaterThan(mean(samples.filter((s) => s.cloud < 0.2)) + 0.4);
+    // Calm enough to stop a windmill somewhere, strong enough to race it elsewhere.
+    expect(Math.min(...samples.map((s) => s.wind))).toBeLessThan(0.08);
+    expect(Math.max(...samples.map((s) => s.wind))).toBeGreaterThan(0.85);
   });
   it('contains clearings, clouds and rain without leaving bounded intensities', () => {
     const samples = Array.from({ length: 256 }, (_, i) =>

@@ -9,11 +9,11 @@ import { gzipSync } from 'node:zlib';
 
 // Asset compilation, not an E2E suite. Uses the real factory's canvas textures.
 const distant = process.argv.includes('--lod');
-// Only the houses' animated construction assets; every other file is left alone.
+// Only the animated construction assets; every other file is left alone.
 const constructionOnly = process.argv.includes('--construction-only');
 const selected = new Set(process.argv.slice(2).filter((arg) => !arg.startsWith('--')));
-// Houses have one animated `chantier` asset a level, in place of `works` models.
-const animated = new Set(['dwelling', 'dwelling-logs', 'dwelling-beams']);
+// These have one animated `chantier` asset a level, in place of `works` models.
+const animated = new Set(['dwelling', 'dwelling-logs', 'dwelling-beams', 'sawmill']);
 const recipes = [
   ['university', 3],
   ['dwelling', 2],

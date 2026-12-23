@@ -9,6 +9,7 @@ import { decodeBuildingAsset } from './building-asset-format';
 import type { Scene } from '@babylonjs/core/scene';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import { attachFrostedGlass } from './frosted-glass';
+import { attachSails } from './windmill-sails';
 import manifestJson from './building-assets-manifest.json';
 import { coordinateBuildingLod } from './building-lod';
 import { refreshStaticHierarchy } from './static-transforms';
@@ -39,6 +40,7 @@ export function instantiateBakedBuilding(container: AssetContainer, parent: Mesh
       mesh.metadata = { ...source.metadata, ...parent.metadata };
       mesh.isPickable = source.metadata?.buildingAttachment !== 'glass' && parent.isPickable;
       mesh.isVisible = true;
+      if (source.metadata?.buildingAttachment === 'sails') attachSails(mesh, parent);
     }
   }
   return model;

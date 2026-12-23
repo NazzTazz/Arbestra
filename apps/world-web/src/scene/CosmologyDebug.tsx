@@ -77,6 +77,18 @@ export function CosmologyDebug({ scene }: { scene: () => BabylonVillageScene | n
           }}
         />
       </label>
+      <label>
+        Vent (0 calme, 1 tempête){' '}
+        <input
+          aria-label="Force du vent"
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          defaultValue={scene()?.getWind() ?? 0}
+          onChange={(event) => scene()?.setWindPreview(Number(event.target.value))}
+        />
+      </label>
       <p>
         Tore : {(state?.rotationPeriodMs ?? COSMOLOGY.periodMs) / 1000} s · Soleil :{' '}
         {((state?.rotationPeriodMs ?? COSMOLOGY.periodMs) / 1000) * 1.5} s · Cycle combiné :{' '}

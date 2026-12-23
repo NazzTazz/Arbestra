@@ -25,6 +25,10 @@ const EARTH: Tint = [0.57, 0.5, 0.416],
   ROPE: Tint = [0.76, 0.64, 0.4],
   LINEN: Tint = [0.95, 0.89, 0.74],
   STEEL: Tint = [0.57, 0.575, 0.575];
+/** The sails are one mesh, which turns: their timber cannot wear the oak texture. */
+const SAIL_TIMBER: Tint = [0.5, 0.36, 0.23];
+/** Middle of the windmill's sails, which face -z. */
+export const SAIL_HUB: Point = [0, 2.5, -0.48];
 const COURSE = 0.14,
   JOINT = 0.004;
 /** From a rafter's axis to the underside of the boards, along the slope's normal (kit's own layers). */
@@ -42,12 +46,11 @@ const jitter = (seed: number) => {
 /** Collects a building's pieces, then merges them by material. */
 class Carpentry {
   private readonly batches = new Map<StandardMaterial, BuildingGeometry[]>();
+  private readonly sails: BuildingGeometry[] = [];
   private readonly plain: StandardMaterial;
   constructor(
     readonly root: Mesh,
     readonly kit: TimberThatch,
-    /** Under construction: the bare frame and its stock, neither boards nor machines. */
-    readonly works: boolean,
   ) {
     this.plain = new StandardMaterial('sawmill-plain', kit.scene);
     this.plain.specularColor = Color3.Black();
@@ -59,6 +62,12 @@ class Carpentry {
     const batch = this.batches.get(material) ?? [];
     batch.push(piece);
     this.batches.set(material, batch);
+  }
+
+  /** What the wind turns. */
+  sail(piece: BuildingGeometry, tint: Tint) {
+    piece.data.colors = Array.from({ length: piece.getTotalVertices() }, () => [...tint, 1]).flat();
+    this.sails.push(piece);
   }
 
   /** Squared timber from a to b, `across` wide and `upright` deep whatever its slope. */
@@ -78,7 +87,8 @@ class Carpentry {
     if (this.kit.lod) piece.data.uvs = Array.from(piece.data.uvs!, (uv, i) => (i % 2 ? uv : 0.02 + uv * 0.68));
     piece.position = Vector3.Center(from, to);
     piece.rotationQuaternion = turned(Vector3.Cross(axis, up), axis, up);
-    this.add(piece, tint, material);
+    if (name.startsWith('sawmill-sail-')) this.sail(piece, tint);
+    else this.add(piece, tint, material);
   }
 
   /** Round timber: bark on the side, fresh cut at both ends. */
@@ -154,7 +164,6 @@ class Carpentry {
     width: (distance: number) => readonly [number, number],
     tint = OAK,
   ) {
-    if (this.works) return;
     const down = towards.normalizeToNew(),
       along = side.normalizeToNew(),
       normal = Vector3.Cross(along, down),
@@ -252,13 +261,13 @@ class Carpentry {
   ) {
     for (let i = 0; i < rafters; i++) {
       const z = from + 0.08 + (i * (to - from - 0.16)) / (rafters - 1);
-      this.beam('hall-rafter', [high[0], high[1], z], [low[0], low[1], z], 0.08, 0.1);
+      this.beam('sawmill-shed-rafter', [high[0], high[1], z], [low[0], low[1], z], 0.08, 0.1);
     }
     const down = new Vector3(low[0] - high[0], low[1] - high[1], 0),
       length = down.length(),
       normal = new Vector3(-down.y, down.x, 0).normalize();
     this.boards(
-      'hall-roof-plank',
+      'sawmill-shed-roof',
       new Vector3(high[0], high[1], 0).add(normal.scale(0.055)),
       down,
       Vector3.Forward(),
@@ -312,7 +321,7 @@ class Carpentry {
   /** Logs stacked on two bearers; `rows` counts them from the ground up. */
   logPile(x: number, z: number, rows: readonly number[], length: number, radius = 0.1, along: 'x' | 'z' = 'x') {
     const at = (u: number, y: number, w: number): Point => (along === 'x' ? [x + u, y, z + w] : [x + w, y, z + u]),
-      half = rows[0]! * radius + 0.05;
+      half = rows[0]! * radius + 0.02;
     for (const u of [-0.32, 0.32])
       this.beam('sawmill-bearer', at(u * length, 0.045, -half), at(u * length, 0.045, half), 0.07, 0.07, DARK);
     rows.forEach((count, row) => {
@@ -397,7 +406,6 @@ class Carpentry {
 
   /** Upright frame saw: a log enters from the front, boards come out behind the blades. */
   frameSaw(x: number, front: number, blades: number, back: number, height: number) {
-    if (this.works) return;
     for (const side of [-1, 1]) {
       this.beam('sawmill-saw-guide', [x + side * 0.33, 0.02, blades], [x + side * 0.33, height, blades], 0.09);
       this.beam('sawmill-saw-guide', [x + side * 0.22, 0.3, blades], [x + side * 0.22, height - 0.12, blades], 0.045);
@@ -437,16 +445,30 @@ class Carpentry {
     this.beam('sawmill-rope', from, to, 0.02, 0.02, ROPE, this.plain);
   }
 
-  /** Merges the pieces, one mesh a material. */
+  /** Merges the pieces, one mesh a material, and the sails apart about their hub. */
   finish() {
-    for (const [material, pieces] of this.batches) {
-      const mesh = new Mesh(`sawmill-${material.name}`, this.kit.scene);
-      BuildingGeometry.merge(pieces).applyToMesh(mesh);
-      mesh.material = material;
-      mesh.parent = this.root;
-      mesh.isPickable = false;
-      mesh.receiveShadows = true;
-    }
+    // During the works they are pieces like the others: nothing turns before the end.
+    if (this.kit.recordPieces) for (const piece of this.sails.splice(0)) this.batches.get(this.plain)!.push(piece);
+    for (const [material, pieces] of this.batches) this.merged(material, pieces);
+    if (!this.sails.length) return;
+    const hub = v(SAIL_HUB);
+    for (const piece of this.sails) piece.position.subtractInPlace(hub);
+    const sails = this.merged(this.plain, this.sails, 'sawmill-sails');
+    sails.position = hub;
+    sails.metadata = { buildingAttachment: 'sails' };
+  }
+
+  private merged(material: StandardMaterial, pieces: BuildingGeometry[], name = `sawmill-${material.name}`) {
+    const mesh = new Mesh(name, this.kit.scene);
+    // Listed before merging, which grows the first piece.
+    if (this.kit.recordPieces)
+      mesh.metadata = { buildingPieces: pieces.map((p) => ({ name: p.name, count: p.getTotalVertices() })) };
+    BuildingGeometry.merge(pieces).applyToMesh(mesh);
+    mesh.material = material;
+    mesh.parent = this.root;
+    mesh.isPickable = false;
+    mesh.receiveShadows = true;
+    return mesh;
   }
 }
 
@@ -480,7 +502,6 @@ const sawPit: Recipe = (c) => {
       0.045,
     );
   c.logPile(-0.72, 0.42, [3, 2], 1.2, 0.095, 'z');
-  if (c.works) return;
   c.log('sawmill-sawn-log', [0.12, 0.35, -0.8], [0.12, 0.35, 0.9], 0.135);
   c.beam('sawmill-cut', [0.12, 0.478, -0.8], [0.12, 0.478, 0], 0.022, 0.02, SHADE);
   c.ripSaw(0.12, 0, 0.03, 0.98);
@@ -510,7 +531,7 @@ const oakHall: Recipe = (c) => {
       CUT[1] * (0.95 + jitter(i) * 0.05),
       CUT[2] * (0.95 + jitter(i) * 0.05),
     ]);
-  for (let i = 0; i < 9 && !c.works; i++) {
+  for (let i = 0; i < 9; i++) {
     boarding(left + 0.07 + i * 0.141, 1.06, 'x', 1.36, i);
     boarding(left - 0.03, -0.18 + i * 0.141, 'z', 1.36, 20 + i);
   }
@@ -527,10 +548,8 @@ const oakHall: Recipe = (c) => {
   });
   // Open lean-to over the drying stacks.
   c.shed([-0.48, 1.2], [right + 0.02, 1.34], [1.2, 0.9], PALE, 4);
-  if (!c.works) {
-    c.plankStack(0.66, 0.02, 5, 0.76, 4, 'z');
-    c.plankStack(0.66, 0.78, 7, 0.62, 4, 'z');
-  }
+  c.plankStack(0.66, 0.02, 5, 0.76, 4, 'z');
+  c.plankStack(0.66, 0.78, 7, 0.62, 4, 'z');
   c.frameSaw(centre, -0.8, 0.36, 1.0, 1.14);
   c.logPile(-0.62, -1.0, [2, 1], 1.0);
   c.plankStack(0.72, -0.9, 3, 0.9, 4);
@@ -569,18 +588,17 @@ const windmill: Recipe = (c) => {
       return [-reach, reach];
     });
   }
-  if (!c.works)
-    for (const x of [-1, 1])
-      for (const z of [-1, 1])
-        c.beam(
-          'hall-board-ridge',
-          [x * foot, skirtTop + 0.045, z0 + z * foot],
-          [x * outer.x, low + 0.045, z0 + z * outer.z],
-          0.1,
-          0.04,
-          OAK,
-          c.kit.boards,
-        );
+  for (const x of [-1, 1])
+    for (const z of [-1, 1])
+      c.beam(
+        'hall-board-ridge',
+        [x * foot, skirtTop + 0.045, z0 + z * foot],
+        [x * outer.x, low + 0.045, z0 + z * outer.z],
+        0.1,
+        0.04,
+        OAK,
+        c.kit.boards,
+      );
   // Tapered timber tower.
   const head = 2.34,
     neck = 0.43;
@@ -629,24 +647,13 @@ const windmill: Recipe = (c) => {
   });
   c.logPile(-0.68, -0.9, [3, 2, 1], 0.98, 0.095);
   c.plankStack(0.72, -0.86, 6, 0.9, 4);
-  if (c.works) {
-    // The skirt roof hides what carries the tower; without its boards, show it.
-    for (const x of [-foot, foot])
-      for (const z of [z0 - foot, z0 + foot]) c.beam('sawmill-post', [x, 0, z], [x, skirtTop, z], 0.1);
-    for (const side of [-foot, foot]) {
-      c.beam('sawmill-plate', [-foot, skirtTop, z0 + side], [foot, skirtTop, z0 + side], 0.09);
-      c.beam('sawmill-plate', [side, skirtTop, z0 - foot], [side, skirtTop, z0 + foot], 0.09);
-    }
-    return;
-  }
   // A small window on each visible side of the tower.
   for (const side of [-1, 1]) {
     c.beam('sawmill-shutter', [side * 0.53, 1.72, z0], [side * 0.51, 2.0, z0], 0.05, 0.2, SHADE);
     c.beam('sawmill-shutter', [side * 0.545, 1.71, z0 - 0.13], [side * 0.545, 1.71, z0 + 0.13], 0.05, 0.04);
   }
   // Four lattice sails, set clear of the neighbours whatever their angle.
-  const hub = 2.5,
-    plane = -0.42,
+  const [, hub, plane] = SAIL_HUB,
     span = 1.18;
   c.log('sawmill-windshaft', [0, hub, z0 - 0.2], [0, hub, plane - 0.1], 0.07, DARK);
   for (let sail = 0; sail < 4; sail++) {
@@ -656,14 +663,16 @@ const windmill: Recipe = (c) => {
         hub + Math.sin(angle) * r + Math.cos(angle) * w,
         plane + dz,
       ];
-    c.beam('sawmill-sail-stock', at(0.02, 0), at(span, 0), 0.055, 0.055);
-    for (const w of [0.15, 0.28]) c.beam('sawmill-sail-lath', at(0.3, w), at(span - 0.02, w), 0.025, 0.025);
-    for (let r = 0.3; r < span; r += 0.145) c.beam('sawmill-sail-lath', at(r, 0), at(r, 0.29), 0.025, 0.025);
+    c.beam('sawmill-sail-whip', at(0.02, 0), at(span, 0), 0.055, 0.055, SAIL_TIMBER);
+    for (const w of [0.15, 0.28])
+      c.beam('sawmill-sail-lath', at(0.3, w), at(span - 0.02, w), 0.025, 0.025, SAIL_TIMBER);
+    for (let r = 0.3; r < span; r += 0.145)
+      c.beam('sawmill-sail-lath', at(r, 0), at(r, 0.29), 0.025, 0.025, SAIL_TIMBER);
     // Canvas on the outer half of each sail.
     const canvas = BuildingGeometry.box('sawmill-sail-canvas', { width: 0.72, height: 0.27, depth: 0.012 });
     canvas.position = v(at(0.79, 0.145, -0.025));
     canvas.rotation.z = angle;
-    c.add(canvas, LINEN);
+    c.sail(canvas, LINEN);
   }
   c.frameSaw(0, -0.78, 0.3, 0.92, 0.86);
 };
@@ -671,8 +680,8 @@ const windmill: Recipe = (c) => {
 const LEVELS: readonly Recipe[] = [sawPit, oakHall, windmill];
 
 /** Visual recipe only: one cell, open towards local -Z. */
-export function buildSawmill(root: Mesh, kit: TimberThatch, level: number, phase: 'finished' | 'works' = 'finished') {
-  const carpentry = new Carpentry(root, kit, phase === 'works');
+export function buildSawmill(root: Mesh, kit: TimberThatch, level: number) {
+  const carpentry = new Carpentry(root, kit);
   LEVELS[level - 1]!(carpentry);
   carpentry.finish();
 }

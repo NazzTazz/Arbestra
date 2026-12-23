@@ -161,6 +161,8 @@ export interface Tier {
   lane: Lane;
   floating: boolean;
   pitched: boolean;
+  /** Ladders on the z0 façade only: the other one has no room for them. */
+  front?: boolean;
   ground: (x: number, z: number) => number;
 }
 /** A detached building: it gets its own crew, scaffold and apron. */
@@ -329,12 +331,12 @@ export function bodiesOf(pieces: Piece[], removed: Piece[]): Body[] {
   return shellsOf(pieces).map((shell) => bodyOf(shell, removed));
 }
 
-type Pair<T> = [T, T];
+export type Pair<T> = [T, T];
 /** Builder 0 works on -x, builder 1 on +x. */
 const BUILDERS = [0, 1] as const;
-type BuilderIndex = (typeof BUILDERS)[number];
-const SIGN = [-1, 1] as const;
-const both = <T>(make: (builder: BuilderIndex) => T): Pair<T> => [make(0), make(1)];
+export type BuilderIndex = (typeof BUILDERS)[number];
+export const SIGN = [-1, 1] as const;
+export const both = <T>(make: (builder: BuilderIndex) => T): Pair<T> => [make(0), make(1)];
 
 interface Point {
   x: number;
@@ -342,13 +344,13 @@ interface Point {
   z: number;
 }
 /** Where a builder stands, what they look at, and how far along the lane. */
-interface Spot extends Point {
+export interface Spot extends Point {
   tx: number;
   ty: number;
   tz: number;
   along: number;
 }
-type Height = (x: number, z: number) => number;
+export type Height = (x: number, z: number) => number;
 /** Where a moving builder looks: ahead, at what they looked at before, or along ±z. */
 type Look = 'ahead' | 'previous' | -1 | 1;
 
@@ -448,20 +450,25 @@ function workStep({ groups, where, spot, smoothing, ...step }: WorkOrder): Work 
 }
 
 /** The pitched roof the builders stand on, fitted on its boards. */
-function roofOf(pieces: readonly Piece[], middle: number) {
-  const boards = pieces.filter((p) => p.name === 'hall-roof-plank'),
+export interface Roof {
+  /** The ridge; distances `u` start from it. */
+  middle: number;
+  /** Nearest the ridge a builder stands. */
+  clear: number;
+  height: (u: number, builder: BuilderIndex) => number;
+  edge: Pair<number>;
+}
+export function roofOf(pieces: readonly Piece[], middle: number, clear = 0.28, name = 'hall-roof-plank'): Roof {
+  const boards = pieces.filter((p) => p.name === name),
     across = boards.map((p) => Math.abs(p.x - middle)),
     meanAcross = across.reduce((a, b) => a + b, 0) / boards.length,
     meanHeight = boards.reduce((a, p) => a + p.y, 0) / boards.length;
   const fall =
     -across.reduce((a, u, i) => a + (u - meanAcross) * (boards[i]!.y - meanHeight), 0) /
     across.reduce((a, u) => a + (u - meanAcross) ** 2, 0);
-  return {
-    height: (u: number) => meanHeight + fall * (meanAcross - u) + 0.045,
-    edge: Math.max(...boards.map((p) => Math.abs(p.x - middle) + p.hx)),
-  };
+  const edge = Math.max(...boards.map((p) => Math.abs(p.x - middle) + p.hx));
+  return { middle, clear, height: (u) => meanHeight + fall * (meanAcross - u) + 0.045, edge: [edge, edge] };
 }
-type Roof = ReturnType<typeof roofOf>;
 
 /** One scaffold lift: posts, rails, ladders and landings. It stays until the strike. */
 function scaffoldLift(tier: Tier, level: number, at: number): Box[] {
@@ -502,7 +509,8 @@ function scaffoldLift(tier: Tier, level: number, at: number): Box[] {
       if (free > 0.4) put('rail', free, 0.04, 0.04, lane.middle + sign * (1.3 + free / 2), top - 0.06, z);
     }
   }
-  for (const end of BUILDERS)
+  if (tier.front) put('rail', outer.x1 - outer.x0, 0.04, 0.04, lane.middle, top - 0.06, outer.z1);
+  for (const end of tier.front ? ([0] as const) : BUILDERS)
     for (const sign of SIGN) {
       const z = end ? lane.ring.z1 : lane.ring.z0,
         outwards = end ? 1 : -1,
@@ -563,7 +571,7 @@ function deck(tier: Tier, level: number, at: number): Box[] {
 }
 
 /** What one tier's floor changes keep track of. */
-interface TierState {
+export interface TierState {
   tier: Tier;
   level: number;
   /** Highest lift erected. */
@@ -572,7 +580,7 @@ interface TierState {
   deck: Box[];
   lifts: Array<(at: number) => void>;
 }
-const heightOn =
+export const heightOn =
   (tier: Tier, level: number): Height =>
   (x, z) =>
     level > 0 ? tier.levels[level]! : tier.ground(x, z);
@@ -633,7 +641,7 @@ function stepped(a: Point, b: Point, ground: Height): Point[] {
   return path;
 }
 
-interface LaneWork {
+export interface LaneWork {
   phase: string;
   gesture: Gesture;
   pieces: readonly Piece[];
@@ -646,7 +654,7 @@ interface LaneWork {
   removes?: boolean;
   smoothing?: number;
 }
-interface RoofWork {
+export interface RoofWork {
   phase: string;
   pieces: readonly Piece[];
   roof: Roof;
@@ -660,87 +668,34 @@ interface RoofWork {
 }
 
 /** Writes down what the two builders do, in order, with no dates yet. */
-class Planner {
+export class Crew {
   readonly steps: Step[] = [];
   /** Filled by the `mark` steps, once the schedule dates them. */
   readonly boxes: Box[] = [];
-  private lane: Lane;
-  private along: Pair<number> = [0, 0];
+  protected along: Pair<number> = [0, 0];
   /** Height of the floor the crew stands on. */
-  private floor = 0;
+  protected floor = 0;
   /** Which z façade the crew is nearer. */
-  private end: 0 | 1 = 0;
-  private here: Pair<Point> = [
+  protected end: 0 | 1 = 0;
+  protected here: Pair<Point> = [
     { x: 0, y: 0, z: 0 },
     { x: 0, y: 0, z: 0 },
   ];
-  private placed = false;
-  /** Around a raised base and its porch. */
-  private readonly porch: Lane | null;
+  protected placed = false;
+  constructor(protected lane: Lane) {}
 
-  constructor(private readonly body: Body) {
-    this.lane = body.tiers[0]!.lane;
-    const base = [...body.plinth, ...body.around];
-    this.porch = base.length ? new Lane(boundsOf(base), 0.3, 0.3) : null;
-  }
-
-  plan() {
-    const { body, porch } = this,
-      main = body.tiers[0]!;
-    if (porch && body.plinth.length) {
-      this.lane = porch;
-      this.end = 0;
-      this.floor = 0;
-      this.onLane({
-        phase: 'plinth',
-        gesture: Gesture.Lay,
-        pieces: body.plinth,
-        height: () => 0,
-        where: (builder, p) => porch.project(SIGN[builder], p.x, p.z),
-        rank: (p) => (/stair/.test(p.name) ? 1 : 0),
-        min: porch.length / 1.4,
-        weight: body.plinth.length * 0.09,
-      });
-      if (!this.end) this.walkToBack(1.02, () => 0);
-      this.crossTo(main.lane, main.ground, 1.02);
-    }
-    this.workTier(main, true);
-    for (const tier of body.tiers.slice(1)) {
-      if (porch && body.around.length) {
-        if (this.end)
-          this.walk(
-            both(() => this.lane.length - 0.24),
-            main.ground,
-          );
-        this.crossTo(porch, main.ground, 1.02);
-        this.onLane({
-          phase: 'portico',
-          gesture: Gesture.Lay,
-          pieces: body.around,
-          height: () => 0,
-          where: () => 1.75,
-          min: 3,
-          weight: 5,
-        });
-        this.walkToBack(1.02, () => 0);
-        this.crossTo(main.lane, main.ground, 1.02);
-      } else if (!this.end) this.walkToBack(1.02, main.ground);
-      this.workTier(tier, false);
-    }
-  }
-
-  private mark(run: (time: number) => void) {
+  protected mark(run: (time: number) => void) {
     this.steps.push({ kind: 'mark', run });
   }
-  private wait(seconds: number) {
+  protected wait(seconds: number) {
     this.steps.push({ kind: 'wait', seconds });
   }
-  private move(gesture: Gesture, legs: Pair<Point[]>, look: Look) {
+  protected move(gesture: Gesture, legs: Pair<Point[]>, look: Look) {
     this.steps.push({ kind: 'move', gesture, legs, look });
   }
 
   /** Along the lane, never cutting a corner. The first call only places the crew. */
-  private walk(target: Pair<number>, height: Height) {
+  protected walk(target: Pair<number>, height: Height) {
     const lane = this.lane;
     const legs = both((builder) => {
       const from = this.along[builder],
@@ -760,7 +715,7 @@ class Planner {
     this.along = [...target];
     this.here = both((builder) => legs[builder].at(-1)!);
   }
-  private walkToBack(distance: number, height: Height) {
+  protected walkToBack(distance: number, height: Height) {
     this.walk(
       both(() => this.lane.length - distance),
       height,
@@ -768,32 +723,8 @@ class Planner {
     this.end = 1;
   }
 
-  /** From one lane to another through a z façade, at the same distance from its middle. */
-  private crossTo(to: Lane, height: Height, distance: number) {
-    const from = this.lane,
-      main = this.body.tiers[0]!;
-    const along = (lane: Lane) => both(() => (this.end ? lane.length - distance : distance));
-    this.walk(along(from), (x, z) => (from === this.porch ? 0 : height(x, z)));
-    const starts = this.here;
-    this.lane = to;
-    this.along = along(to);
-    const ends = both((builder) => {
-      const p = to.at(SIGN[builder], this.along[builder]);
-      return { x: p.x, y: to === this.porch ? 0 : height(p.x, p.z), z: p.z };
-    });
-    const reach = [-0.23, 0, 0.23];
-    const highest = (x: number, z: number) =>
-      Math.max(...reach.flatMap((i) => reach.map((j) => main.ground(x + i, z + j))));
-    this.move(
-      Gesture.Walk,
-      both((builder) => stepped(starts[builder], ends[builder], highest)),
-      'ahead',
-    );
-    this.here = ends;
-  }
-
   /** Work from a floor: start on the side the crew is, finish at the other end. */
-  private onLane({
+  protected onLane({
     phase,
     gesture,
     pieces,
@@ -843,17 +774,11 @@ class Planner {
   }
 
   /** Covering: leave the floor by the eave and work standing on the slope. */
-  private onRoof(state: TierState, { phase, pieces, roof, enter, leave, rows, min, weight, removes }: RoofWork) {
+  protected onRoof(state: TierState, { phase, pieces, roof, enter, leave, rows, min, weight, removes }: RoofWork) {
     const lane = this.lane,
-      { middle, wall } = lane,
+      { wall } = lane,
+      { middle, clear } = roof,
       floor = this.floor;
-    // Astride the ridge purlin, never inside it.
-    const clear = Math.max(
-      0.28,
-      ...[...state.tier.pieces, ...this.body.removed]
-        .filter((p) => p.name === 'hall-ridge-purlin')
-        .map((p) => p.hx + 0.245),
-    );
     const groups = split(pieces, middle, (_, p) => {
       const row = rows(p);
       return row * 100 + (Math.round(row) % 2 ? -p.z : p.z) + (/nail/.test(p.name) ? 0.02 : 0);
@@ -869,10 +794,10 @@ class Planner {
           z = coords[1]!;
         return {
           x: middle + SIGN[builder] * u,
-          y: roof.height(u),
+          y: roof.height(u, builder),
           z,
           tx: middle + SIGN[builder] * (u + 0.3),
-          ty: roof.height(u + 0.3),
+          ty: roof.height(u + 0.3, builder),
           tz: z,
           along: 0,
         };
@@ -887,21 +812,21 @@ class Planner {
       const start = Math.abs(from.x - middle);
       return Array.from({ length: 9 }, (_, i) => {
         const at = start + ((u - start) * i) / 8;
-        return { x: middle + SIGN[builder] * at, y: roof.height(at), z: from.z + ((z - from.z) * i) / 8 };
+        return { x: middle + SIGN[builder] * at, y: roof.height(at, builder), z: from.z + ((z - from.z) * i) / 8 };
       });
     };
-    const eaveward = roof.edge - 0.12;
+    const eaveward = (builder: BuilderIndex) => roof.edge[builder] - 0.12;
     /** From the floor, up and over the eave. */
     const overEave = (builder: BuilderIndex, z: number) => {
-      const x = middle + SIGN[builder] * lane.halfWidth,
-        lip = Math.max(clear, eaveward),
-        over = roof.height(lip) + 0.06,
+      const x = lane.middle + SIGN[builder] * lane.halfWidth,
+        lip = Math.max(clear, eaveward(builder)),
+        over = Math.max(floor, roof.height(lip, builder) + 0.06),
         inner = middle + SIGN[builder] * lip;
       return [
         { x, y: floor, z },
         { x, y: over, z },
         { x: inner, y: over, z },
-        { x: inner, y: roof.height(lip), z },
+        { x: inner, y: roof.height(lip, builder), z },
       ];
     };
     const first = both((builder) => work.at(builder, 0));
@@ -917,7 +842,7 @@ class Planner {
       );
       this.move(
         Gesture.Walk,
-        both((builder) => slope(builder, first[builder], eaveward, first[builder].z).reverse()),
+        both((builder) => slope(builder, first[builder], eaveward(builder), first[builder].z).reverse()),
         'ahead',
       );
     } else
@@ -932,7 +857,7 @@ class Planner {
     if (leave) {
       this.move(
         Gesture.Walk,
-        both((builder) => slope(builder, last[builder], eaveward, last[builder].z)),
+        both((builder) => slope(builder, last[builder], eaveward(builder), last[builder].z)),
         'ahead',
       );
       this.move(
@@ -945,7 +870,7 @@ class Planner {
     }
   }
 
-  private erect(state: TierState, level: number, at: number) {
+  protected erect(state: TierState, level: number, at: number) {
     const lift = scaffoldLift(state.tier, level, at);
     this.boxes.push(...lift);
     // The upper lifts come down first.
@@ -956,12 +881,19 @@ class Planner {
     );
   }
 
+  protected strike(state: TierState) {
+    if (!state.built) return;
+    this.mark((at) => state.lifts.forEach((strike) => strike(at)));
+    this.wait(1.1);
+  }
+
   /** Changing level: out onto the landing, take the ladder, back in by the landing there. */
-  private climb(state: TierState, to: number) {
+  protected climb(state: TierState, to: number) {
     const { tier } = state,
       from = state.level;
     if (to === from) return;
-    if (tier.floating && (from === 0 || to === 0)) this.end = 1;
+    if (tier.front) this.end = 0;
+    else if (tier.floating && (from === 0 || to === 0)) this.end = 1;
     const lane = this.lane,
       end = this.end;
     const landingAt = (level: number) => both(() => (end ? lane.length - landingAlong(level) : landingAlong(level)));
@@ -1019,6 +951,87 @@ class Planner {
     this.along = landingAt(to);
     this.here = both((builder) => legs[builder].in.at(-1)!);
   }
+}
+
+/** The order of a house, or of a building made of set-back storeys. */
+class Planner extends Crew {
+  /** Around a raised base and its porch. */
+  private readonly porch: Lane | null;
+
+  constructor(private readonly body: Body) {
+    super(body.tiers[0]!.lane);
+    const base = [...body.plinth, ...body.around];
+    this.porch = base.length ? new Lane(boundsOf(base), 0.3, 0.3) : null;
+  }
+
+  plan() {
+    const { body, porch } = this,
+      main = body.tiers[0]!;
+    if (porch && body.plinth.length) {
+      this.lane = porch;
+      this.end = 0;
+      this.floor = 0;
+      this.onLane({
+        phase: 'plinth',
+        gesture: Gesture.Lay,
+        pieces: body.plinth,
+        height: () => 0,
+        where: (builder, p) => porch.project(SIGN[builder], p.x, p.z),
+        rank: (p) => (/stair/.test(p.name) ? 1 : 0),
+        min: porch.length / 1.4,
+        weight: body.plinth.length * 0.09,
+      });
+      if (!this.end) this.walkToBack(1.02, () => 0);
+      this.crossTo(main.lane, main.ground, 1.02);
+    }
+    this.workTier(main, true);
+    for (const tier of body.tiers.slice(1)) {
+      if (porch && body.around.length) {
+        if (this.end)
+          this.walk(
+            both(() => this.lane.length - 0.24),
+            main.ground,
+          );
+        this.crossTo(porch, main.ground, 1.02);
+        this.onLane({
+          phase: 'portico',
+          gesture: Gesture.Lay,
+          pieces: body.around,
+          height: () => 0,
+          where: () => 1.75,
+          min: 3,
+          weight: 5,
+        });
+        this.walkToBack(1.02, () => 0);
+        this.crossTo(main.lane, main.ground, 1.02);
+      } else if (!this.end) this.walkToBack(1.02, main.ground);
+      this.workTier(tier, false);
+    }
+  }
+
+  /** From one lane to another through a z façade, at the same distance from its middle. */
+  private crossTo(to: Lane, height: Height, distance: number) {
+    const from = this.lane,
+      main = this.body.tiers[0]!;
+    const along = (lane: Lane) => both(() => (this.end ? lane.length - distance : distance));
+    this.walk(along(from), (x, z) => (from === this.porch ? 0 : height(x, z)));
+    const starts = this.here;
+    this.lane = to;
+    this.along = along(to);
+    const ends = both((builder) => {
+      const p = to.at(SIGN[builder], this.along[builder]);
+      return { x: p.x, y: to === this.porch ? 0 : height(p.x, p.z), z: p.z };
+    });
+    const reach = [-0.23, 0, 0.23];
+    const highest = (x: number, z: number) =>
+      Math.max(...reach.flatMap((i) => reach.map((j) => main.ground(x + i, z + j))));
+    this.move(
+      Gesture.Walk,
+      both((builder) => stepped(starts[builder], ends[builder], highest)),
+      'ahead',
+    );
+    this.here = ends;
+  }
 
   private workTier(tier: Tier, first: boolean) {
     // The same distance from the middle, on the new lane.
@@ -1037,6 +1050,11 @@ class Planner {
     const around = (builder: BuilderIndex, p: Piece) => lane.project(SIGN[builder], p.x, p.z);
     const lap = lane.length / 1.5,
       side = lane.depth / 1.3;
+    // Astride the ridge purlin, never inside it.
+    const astride = Math.max(
+      0.28,
+      ...[...tier.pieces, ...this.body.removed].filter((p) => p.name === 'hall-ridge-purlin').map((p) => p.hx + 0.245),
+    );
     const levelOf = (p: Piece) => {
       let level = tier.floating ? 1 : 0;
       for (let i = level + 1; i < levels.length; i++) if (p.low >= levels[i]! + 0.13) level = i;
@@ -1056,7 +1074,7 @@ class Planner {
 
     if (this.body.removed.length && first) {
       const old = this.body.removed,
-        roof = roofOf(old, lane.middle);
+        roof = roofOf(old, lane.middle, astride);
       let level = 0;
       while (level + 1 < levels.length && levels[level + 1]! + 0.14 < this.body.oldTop) level++;
       this.wait(1.4);
@@ -1143,7 +1161,7 @@ class Planner {
         weight: 3,
       });
       if (tier.pitched) {
-        const roof = roofOf(tier.pieces, lane.middle),
+        const roof = roofOf(tier.pieces, lane.middle, astride),
           laths = of(tier.pieces, 'lath');
         const rows = (p: Piece) => (/ridge/.test(p.name) ? 500 : row(p));
         this.onRoof(state, {
@@ -1185,10 +1203,7 @@ class Planner {
       const list = of(tier.pieces, 'finish').filter((p) => levelOf(p) === level);
       if (level === 0) {
         this.climb(state, 0);
-        if (state.built) {
-          this.mark((at) => state.lifts.forEach((strike) => strike(at)));
-          this.wait(1.1);
-        }
+        this.strike(state);
       }
       if (!list.length) continue;
       this.climb(state, level);
@@ -1205,7 +1220,8 @@ class Planner {
 }
 
 /** A small piece leaves the builder's hands (or returns to them); the rest drops from above. */
-function flightFrom(piece: Piece, spot: Spot): PieceTiming['from'] {
+export type Flight = (piece: Piece, spot: Spot) => PieceTiming['from'];
+export const flightFrom: Flight = (piece, spot) => {
   const away = Math.hypot(piece.x - spot.x, piece.z - spot.z) || 1,
     size = 2 * Math.max(piece.hx, piece.hy, piece.hz);
   return size < 0.75 && away < 1.8
@@ -1216,7 +1232,7 @@ function flightFrom(piece: Piece, spot: Spot): PieceTiming['from'] {
         0.2,
       ]
     : [0, 0.5, 0, 0];
-}
+};
 
 const segment = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
 const pathLength = (path: readonly Point[]) => path.slice(1).reduce((total, p, i) => total + segment(path[i]!, p), 0);
@@ -1268,7 +1284,7 @@ function recorder(samples: number) {
 }
 
 /** Turns the steps into dates: travel at walking pace, the spare time to the work. */
-function schedule(steps: readonly Step[], seconds: number) {
+export function schedule(steps: readonly Step[], seconds: number, flight: Flight = flightFrom) {
   const pace = (gesture: Gesture) => (gesture === Gesture.Climb ? 0.75 : 1.25);
   const fixed = steps.map((s) =>
     s.kind === 'move'
@@ -1313,7 +1329,7 @@ function schedule(steps: readonly Step[], seconds: number) {
           const at = start + (duration * (i + 0.5)) / pieces.length;
           if (step.removes) piece.death = at;
           else piece.birth = at;
-          piece.from = flightFrom(piece, step.at(builder, (i + 0.5) / pieces.length));
+          piece.from = flight(piece, step.at(builder, (i + 0.5) / pieces.length));
         });
       }
     } else if (step.kind === 'move')
@@ -1457,17 +1473,30 @@ export function planConstruction({
   if (bodies.length !== 1) throw new Error(`The construction format holds one crew, not ${bodies.length} bodies`);
   const body = bodies[0]!;
   for (const tier of body.tiers) tier.pieces = tier.pieces.filter((p) => added.has(p));
-  const { tracks, phases, end, boxes } = compile(body, seconds);
+  return sitePlan({
+    ...compile(body, seconds),
+    set: [...body.plinth, ...body.around, ...body.tiers.flatMap((tier) => tier.pieces)],
+    middle: body.tiers[0]!.lane.middle,
+    apron: body.apron,
+  });
+}
 
-  const set = [...body.plinth, ...body.around, ...body.tiers.flatMap((tier) => tier.pieces)];
+/** The stocks and the hand-overs that go with a scheduled works; `set` is what it puts up. */
+export function sitePlan({
+  set,
+  middle,
+  apron,
+  tracks,
+  phases,
+  end,
+  boxes,
+}: ReturnType<typeof compile> & { set: readonly Piece[]; middle: number; apron: Rect }) {
   const births = (stone: boolean) =>
     set
       .filter((p) => p.stone === stone && p.birth > 0)
       .map((p) => p.birth)
       .sort((a, b) => a - b);
   const stone = births(true);
-  const middle = body.tiers[0]!.lane.middle,
-    { apron } = body;
   return {
     scaffold: boxes,
     stoneStock: stonePile(stone, end),

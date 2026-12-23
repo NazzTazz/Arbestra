@@ -50,6 +50,19 @@ export function weatherAt(
   const cloud = smooth((field - 0.28) / 0.42);
   return { cloud, rain: smooth((cloud - 0.68) / 0.3) };
 }
+/** Strength of the wind, 0 (calm) to 1 (gale): a breeze carried along with the clouds, that they and
+ * their rain strengthen. Presentation only, the same for everyone; `sky` is `weatherAt` there and then. */
+export function windAt(
+  u: number,
+  v: number,
+  serverMs: number,
+  seed: number,
+  sky: { cloud: number; rain: number },
+): number {
+  const time = (serverMs - COSMOLOGY.epochMs) / 1000 / WEATHER_DRIFT_SECONDS,
+    breeze = smooth((noise(u - time, v - time / 2, 8, seed + 3) - 0.15) / 0.7);
+  return Math.min(1, 0.55 * breeze + 0.2 * sky.cloud + 0.35 * sky.rain);
+}
 /** Bounded visual rain memory, recomputed identically after reload. No persisted/economic state. */
 export function groundWetness(
   u: number,
