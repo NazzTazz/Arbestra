@@ -44,6 +44,18 @@ Sélection « Tailleur de pierres · atelier ouvert » dans la factory, ou `/fac
 
 Tristan l’a placé dans Clairière ; rendu observé dans son onglet Chrome et persistance confirmée sur quatre cases. Tests de géométrie, emprise et installation/permissions DEV verts ; détails dans le handoff courant.
 
+## Scierie — trois familles proposées, 23 décembre 2026
+
+**Demandé** par Tristan : intercaler la nouvelle scierie avant l'hôtel de ville ; les trois niveaux de l'[étude du 28 octobre](https://github.com/NazzTazz/Arbestra/tree/etude/scierie-factory/blender-elements/scierie) lui paraissent trop proches, il veut des variantes dans la factory. **Proposé, à choisir** : rien n'est intégré au jeu, qui garde l'ancienne scierie.
+
+| Famille | Niveau 1 | Niveau 2 | Niveau 3 |
+| --- | --- | --- | --- |
+| A · la hauteur | abri du scieur, à un pan | halle ouverte, scie à cadre | rez-de-chaussée de pierre, séchoir à claire-voie, palan |
+| B · la force | fosse à ciel ouvert, chèvre à trois perches | halle et roue de marche | moulin à vent |
+| C · le matériau | cabane de rondins | halle en bois clair, appentis | atelier de pierre, pignons à redents, potence |
+
+Atelier : `/factory-preview.html?world=aube&recipe=sawmill-all`, ou `sawmill-a`, `sawmill-b`, `sawmill-c` ; les trois niveaux côte à côte, un villageois pour l'échelle, orientation et teintes habituelles. Les niveaux de familles différentes peuvent être mélangés. Code : `sawmill-variants.ts`, chargé par la seule page de l'atelier. Chaque modèle tient dans la case de 2,5 m, cour ouverte vers -Z, en 6 dessins au plus et de 1 374 à 8 774 triangles (maison de pierre à deux niveaux : 11 652). Restent à faire pour la famille choisie : niveaux de détail, état de travaux, compilation, vignettes et retrait des autres.
+
 ## Assets compilés et premières maisons bois — 5 octobre 2026
 
 Implémenté dans le worktree : la recette reste éditable dans l'atelier ; les modèles de série sont compilés en assets 3D, indépendamment de leurs miniatures PNG. `corepack pnpm factory:bake` (serveur Vite actif sur 5174 ; surcharge `FACTORY_BAKE_URL`) génère le manifeste et les fichiers versionnés par contenu dans `apps/world-web/public/buildings`. Après une modification de géométrie ou de matériau, régénérer et livrer le manifeste avec les assets. Le compilateur utilise Chromium pour les textures Canvas de la factory, sans lancer de suite E2E.
