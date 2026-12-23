@@ -30,12 +30,12 @@ import {
 import { CONSTRUCTION_CLOCK, constructionClock, prepareConstruction } from './construction-shader';
 import {
   alongRoute,
-  buildYard,
   CARRIER_SPEED,
   carrierAt,
   rectGap,
   sharedSides,
   stockRect,
+  yardSteps,
   type Carrier,
   type CarrierPose,
   type StockKind,
@@ -75,6 +75,8 @@ const FEET = 0.215;
 const CLIMBED = 0.5;
 /** Works further apart than this never meet. */
 const NEIGHBOUR = 14;
+/** Milliseconds a frame may spend on placing stocks. */
+const YARD_MS = 2;
 
 interface Asset {
   data: ConstructionSiteData;
@@ -147,6 +149,10 @@ export class ConstructionSites {
   readonly #next = newPose();
   readonly #low = newPose();
   readonly #high = newPose();
+  /** The yard being worked out, over as many frames as it takes. */
+  #job: { site: Site; steps: Generator<void, Yard>; done: (yard: Yard) => void } | null = null;
+  /** A figure was built this frame: the next one waits for the next frame. */
+  #built = false;
   #blend = 1;
   #last = 0;
   /** Smoothing of this frame, whatever its length. */
@@ -171,7 +177,7 @@ export class ConstructionSites {
     this.refresh();
   }
 
-  /** The village or its ground may have changed: each yard is checked again, one a frame. */
+  /** The village or its ground may have changed: each yard is checked again, one at a time. */
   refresh(): void {
     for (const site of this.#sites.values()) site.stale = true;
   }
@@ -235,6 +241,7 @@ export class ConstructionSites {
       this.#blend = blend;
       for (const source of this.#sources.values()) source.visibility = blend;
     }
+    this.#built = false;
     this.#place();
     const nearest = this.#nearest,
       distances = this.#distances;
@@ -276,6 +283,7 @@ export class ConstructionSites {
     const site = this.#sites.get(root);
     if (!site) return;
     this.#sites.delete(root);
+    if (this.#job?.site === site) this.#job = null;
     site.node.dispose(false, false);
     this.refresh();
   }
@@ -344,8 +352,23 @@ export class ConstructionSites {
     return first === second ? a.id < b.id : first < second;
   }
 
-  /** At most one yard a frame, and only when its surroundings changed. */
+  /** One yard at a time, a little each frame, and only when its surroundings changed. */
   #place(): void {
+    if (!this.#job) this.#plan();
+    const job = this.#job;
+    if (!job) return;
+    const until = performance.now() + YARD_MS;
+    do {
+      const step = job.steps.next();
+      if (!step.done) continue;
+      this.#job = null;
+      job.done(step.value);
+      return;
+    } while (performance.now() < until);
+  }
+
+  /** Starts on the oldest works whose surroundings changed. */
+  #plan(): void {
     let site: Site | null = null;
     for (const other of this.#sites.values())
       if (other.stale && other.asset && (!site || this.#older(other, site))) site = other;
@@ -370,11 +393,12 @@ export class ConstructionSites {
         .join()}`;
     if (context === site.context) return;
     site.context = context;
-    const taken = neighbours.map((other) => sceneRect(other, other.asset!.data.apron));
+    // In the site's own frame: a scene rebased meanwhile moves every root, not these.
+    const taken = neighbours.map((other) => localRect(site, sceneRect(other, other.asset!.data.apron)));
     for (const other of older)
       for (const kind of ['stone', 'wood'] as const) {
         const place = other.yard?.[kind];
-        if (place) taken.push(sceneRect(other, stockRect(kind, place)));
+        if (place) taken.push(localRect(site, sceneRect(other, stockRect(kind, place))));
       }
     const { cos, sin } = site,
       sceneX = (lx: number, lz: number) => root.position.x + cos * lx + sin * lz,
@@ -383,25 +407,28 @@ export class ConstructionSites {
         const ground = this.hooks.height(sceneX(lx, lz), sceneZ(lx, lz));
         return ground === null ? null : ground - root.position.y;
       };
-    const yard = buildYard({
+    const steps = yardSteps({
       apron: asset!.data.apron,
       gates: asset!.data.gates,
       stone: !!site.stocks.stone && asset!.data.woodFrom >= 0,
       wood: !!site.stocks.wood,
-      free: (lx, lz, radius) => {
-        const px = sceneX(lx, lz),
-          pz = sceneZ(lx, lz);
-        return taken.every((rect) => rectGap(px, pz, rect) >= radius) && this.hooks.free(px, pz, radius);
-      },
+      free: (lx, lz, radius) =>
+        taken.every((rect) => rectGap(lx, lz, rect) >= radius) &&
+        this.hooks.free(sceneX(lx, lz), sceneZ(lx, lz), radius),
       path: (lx, lz) => this.hooks.path(sceneX(lx, lz), sceneZ(lx, lz)),
       height,
     });
-    site.yard = yard;
+    this.#job = { site, steps, done: (yard) => this.#settle(site, yard, height) };
     // Whichever way it faces, an older neighbour's builders use that passage: one crew is enough there.
     site.hidden = sharedSides(
       asset!.data.apron,
       older.map((other) => localRect(site, sceneRect(other, other.asset!.data.apron))),
     );
+  }
+
+  /** Puts the stocks where the yard has them. */
+  #settle(site: Site, yard: Yard, height: (x: number, z: number) => number | null): void {
+    site.yard = yard;
     for (const kind of ['stone', 'wood'] as const) {
       const mesh = site.stocks[kind],
         place = yard[kind];
@@ -412,7 +439,15 @@ export class ConstructionSites {
       mesh.rotationQuaternion = null;
       mesh.rotation.set(0, (place.turns * Math.PI) / 2, 0);
     }
-    for (const other of neighbours) if (this.#older(site, other)) other.stale = true;
+    // The younger works next door keep clear of these stocks.
+    const { x, z } = site.root.position;
+    for (const other of this.#sites.values())
+      if (
+        other !== site &&
+        Math.max(Math.abs(other.root.position.x - x), Math.abs(other.root.position.z - z)) < NEIGHBOUR &&
+        this.#older(site, other)
+      )
+        other.stale = true;
   }
 
   /** One frame of a site's crew: `hooks.height` at most once per figure. */
@@ -435,8 +470,9 @@ export class ConstructionSites {
   }
 
   #builder(site: Site, index: number, elapsed: number): void {
-    const figure = this.#show(site, index),
-      point = sampleTrack(site.asset!.tracks[index]!, site.seconds, this.#point),
+    const figure = this.#show(site, index);
+    if (!figure) return;
+    const point = sampleTrack(site.asset!.tracks[index]!, site.seconds, this.#point),
       next = this.#next;
     let y = point.y;
     if (point.y < CLIMBED) y += this.#terrain(site, point.x, point.z) * (1 - Math.max(0, point.y) / CLIMBED);
@@ -469,8 +505,9 @@ export class ConstructionSites {
   }
 
   #carry(site: Site, index: number, carrier: Carrier, timber: boolean, elapsed: number): void {
-    const figure = this.#show(site, index),
-      at = carrierAt(carrier, elapsed, this.#carrier),
+    const figure = this.#show(site, index);
+    if (!figure) return;
+    const at = carrierAt(carrier, elapsed, this.#carrier),
       next = this.#next;
     this.#step(figure, at.x, at.z);
     if (at.moving) {
@@ -494,8 +531,9 @@ export class ConstructionSites {
       moved = woodFrom < 0 || site.seconds > woodFrom;
     const post = stone && !(moved && wood && posts!.walk) ? stone : wood;
     if (!post) return this.#hide(site, 4);
-    const figure = this.#show(site, 4),
-      next = this.#next;
+    const figure = this.#show(site, 4);
+    if (!figure) return;
+    const next = this.#next;
     let x = post.x,
       z = post.z,
       face = post.face;
@@ -553,7 +591,8 @@ export class ConstructionSites {
     figure.root.setEnabled(false);
   }
 
-  #show(site: Site, index: number): Figure {
+  /** The figure, built the first time it is needed: one a frame at most, null until its turn. */
+  #show(site: Site, index: number): Figure | null {
     let figure = site.figures[index];
     if (figure) {
       if (!figure.root.isEnabled(false)) {
@@ -562,6 +601,8 @@ export class ConstructionSites {
       }
       return figure;
     }
+    if (this.#built) return null;
+    this.#built = true;
     const root = new TransformNode(`construction-${site.id}-figure-${index}`, this.scene),
       look = workerAppearance(site.id, index),
       { materials } = this,

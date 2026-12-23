@@ -165,6 +165,13 @@ class Ground {
     }
     return this.#open[n] === 1 && !this.#taken[n] && !this.#avoided[n];
   }
+  /** Asks about every node, a few at a time: the searches then only read the answers. */
+  *survey(): Generator<void> {
+    for (let n = 0; n < NODES; n++) {
+      this.walkable(n);
+      if (n % 16 === 15) yield;
+    }
+  }
   take(stock: Rect): void {
     this.stocks.push(stock);
     for (let j = Math.floor((stock.z0 - CLEAR) / STEP); j * STEP <= stock.z1 + CLEAR; j++)
@@ -265,18 +272,24 @@ function samplesOf(rect: Rect): Point[] {
   ];
 }
 
+interface Placed {
+  place: StockPlace;
+  rect: Rect;
+  access: number;
+}
 /** The nearest free place on foot that still leaves a carry to make, off paths and on level ground
  * first. `keep` stays clear. */
-function placeStock(
+function* placeStock(
   input: YardInput,
   ground: Ground,
   kind: StockKind,
   field: Spread,
   keep: readonly Point[],
-): { place: StockPlace; rect: Rect; access: number } | null {
-  let best: { place: StockPlace; rect: Rect; access: number } | null = null,
+): Generator<void, Placed | null> {
+  let best: Placed | null = null,
     score = Infinity;
   for (let c = 0; c < CENTRES.length; c++) {
+    if (c % 32 === 31) yield;
     const n = CENTRES[c]!,
       x = NODE_X[n]!,
       z = NODE_Z[n]!;
@@ -411,13 +424,13 @@ const towards = (from: Point, to: Point) => Math.atan2(to.x - from.x, to.z - fro
 const centre = (rect: Rect): Point => ({ x: (rect.x0 + rect.x1) / 2, z: (rect.z0 + rect.z1) / 2 });
 
 /** One carrier per delivery point, two at most, never in each other's way. */
-function carriersOf(
+function* carriersOf(
   input: YardInput,
   ground: Ground,
   spots: readonly number[],
   rect: Rect,
   gates: readonly number[],
-): Carrier[] {
+): Generator<void, Carrier[]> {
   /** The shortest walk from these spots to one of the wanted delivery points. */
   const shortest = (from: readonly number[], wanted: (gate: number) => boolean) => {
     const field = ground.spread(from);
@@ -435,6 +448,7 @@ function carriersOf(
   };
   const first = shortest(spots, () => true);
   if (!first) return [];
+  yield;
   const chosen = [first],
     lead = route(first.points),
     start = lead.points[0]!,
@@ -444,7 +458,9 @@ function carriersOf(
   ground.avoid(samplesAlong(lead));
   const clear = shortest(spots, elsewhere);
   ground.avoid([]);
+  yield;
   const second = clear ?? shortest(apartSpots, elsewhere) ?? shortest(spots, elsewhere);
+  yield;
   if (second) chosen.push(second);
   const routes = chosen.map((o) => route(o.points)),
     longest = Math.max(...routes.map((r) => r.length)),
@@ -461,6 +477,7 @@ function carriersOf(
   for (const share of OFFSETS) {
     follower.offset = share * period;
     if (apart(leader!, follower)) return carriers;
+    yield;
   }
   return [leader!];
 }
@@ -492,10 +509,21 @@ function masonPost(
   return best;
 }
 
-/** Nothing free: no stock, no carrier, no mason; the two builders work alone. */
+/** The whole yard at once. */
 export function buildYard(input: YardInput): Yard {
-  const ground = new Ground(input),
-    gates = input.gates.map((gate) => {
+  const steps = yardSteps(input);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same, in short steps to spread over several frames: tens of milliseconds in all.
+ * Nothing free: no stock, no carrier, no mason; the two builders work alone. */
+export function* yardSteps(input: YardInput): Generator<void, Yard> {
+  const ground = new Ground(input);
+  yield* ground.survey();
+  const gates = input.gates.map((gate) => {
       let best = -1,
         near = 2 * STEP;
       const i = Math.round(gate.x / STEP),
@@ -518,11 +546,12 @@ export function buildYard(input: YardInput): Yard {
   for (const kind of ['stone', 'wood'] as const) {
     if (!input[kind]) continue;
     let field = ground.spread(gates),
-      stock = placeStock(input, ground, kind, field, keep);
+      stock = yield* placeStock(input, ground, kind, field, keep);
     if (!stock) {
       field = ground.spread(around);
-      stock = placeStock(input, ground, kind, field, keep);
+      stock = yield* placeStock(input, ground, kind, field, keep);
     }
+    yield;
     if (!stock) continue;
     // The next stock leaves the way to this one open.
     keep.push(...ground.way(field, stock.access));
@@ -534,12 +563,15 @@ export function buildYard(input: YardInput): Yard {
       wood: placed.wood ? beside('wood', placed.wood.place) : [],
     },
     carriers = {
-      stone: placed.stone ? carriersOf(input, ground, spots.stone, placed.stone.rect, gates) : [],
-      wood: placed.wood ? carriersOf(input, ground, spots.wood, placed.wood.rect, gates) : [],
-    },
-    field = ground.spread([...gates, ...around]),
-    stonePost = placed.stone ? masonPost(input, ground, spots.stone, placed.stone.rect, field, carriers.stone) : null,
-    woodPost = placed.wood ? masonPost(input, ground, spots.wood, placed.wood.rect, field, carriers.wood) : null;
+      stone: placed.stone ? yield* carriersOf(input, ground, spots.stone, placed.stone.rect, gates) : [],
+      wood: placed.wood ? yield* carriersOf(input, ground, spots.wood, placed.wood.rect, gates) : [],
+    };
+  yield;
+  const field = ground.spread([...gates, ...around]),
+    stonePost = placed.stone ? masonPost(input, ground, spots.stone, placed.stone.rect, field, carriers.stone) : null;
+  yield;
+  const woodPost = placed.wood ? masonPost(input, ground, spots.wood, placed.wood.rect, field, carriers.wood) : null;
+  yield;
   let walk: Route | null = null;
   if (stonePost && woodPost) {
     const back = ground.spread([woodPost.node]);

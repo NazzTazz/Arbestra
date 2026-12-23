@@ -103,6 +103,8 @@ beforeEach(() => {
     ),
   );
   vi.spyOn(SceneLoader, 'LoadAssetContainerAsync').mockImplementation(async () => model(scene));
+  // Time stands still: a yard is placed within its frame, unless a test lets the clock run.
+  vi.spyOn(performance, 'now').mockReturnValue(0);
   heightCalls = 0;
   hooks = {
     free: vi.fn(() => true),
@@ -161,8 +163,10 @@ async function open(cells: VillageCell[], places: Array<[number, number, number?
 function newSites() {
   return new ConstructionSites(scene, materials(), hooks);
 }
-/** Frames a sixtieth apart from `at` nominal seconds of works started at `START`. */
+/** Frames a sixtieth apart from `at` nominal seconds of works started at `START`, once every yard
+ * is placed and every figure built. */
 function run(sites: ConstructionSites, at: number, frames: number, view = ORIGIN) {
+  for (let frame = 0; frame < 60; frame++) sites.animate(START + at * 10_000, true, 1, view);
   for (let frame = 0; frame < frames; frame++) sites.animate(START + at * 10_000 + frame * 16, true, 1, view);
 }
 const part = (root: Mesh, name: string) =>
@@ -183,7 +187,6 @@ it('sets each works to its own time from the server dates, and stops at the fini
       [5, 0],
     ],
   );
-  // One yard a frame.
   run(sites, 40, 2);
   const clock = (root: Mesh) => part(root, '-building').instancedBuffers[CONSTRUCTION_CLOCK] as number;
   expect(clock(roots[0]!)).toBeCloseTo(41, 2);
@@ -243,6 +246,28 @@ it('walks, lays, hammers and carries: builders on their tracks, loads between st
     }
   }
   expect([...loads].sort()).toEqual(['20:load-stone', '70:load-timber']);
+  sites.dispose();
+});
+
+it('spreads a yard and its crew over the frames', async () => {
+  const { sites } = await open([works('a')], [[0, 0]]);
+  // Each look at the clock is a millisecond later: two or three short steps a frame.
+  let clock = 0;
+  vi.mocked(performance.now).mockImplementation(() => clock++);
+  let most = 0,
+    placed = 0;
+  for (let frame = 1; !placed && frame < 2000; frame++) {
+    const asked = hooks.free.mock.calls.length,
+      built = figures('a').length;
+    sites.animate(START + 400_000, true, 1, ORIGIN);
+    most = Math.max(most, hooks.free.mock.calls.length - asked);
+    expect(figures('a').length - built).toBeLessThanOrEqual(1);
+    if (stock('a', 'wood').isEnabled()) placed = frame;
+  }
+  expect(placed).toBeGreaterThan(50);
+  expect(most).toBeLessThanOrEqual(3 * 16);
+  run(sites, 40, 2);
+  expect(figures('a')).toHaveLength(5);
   sites.dispose();
 });
 

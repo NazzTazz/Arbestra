@@ -88,9 +88,15 @@ function uploadPieces(mesh: Mesh, pieces: readonly number[]): void {
     ];
     if (vertex + count > vertices) break;
     Vector3.TransformNormalFromFloatsToRef(x, y, z, toMesh, local);
-    for (let v = 0; v < count; v++, vertex++) {
-      from.set([local.x, local.y, local.z, hop], vertex * 4);
-      time.set([birth, death, slow, cut], vertex * 4);
+    for (let at = vertex * 4, end = (vertex += count) * 4; at < end; at += 4) {
+      from[at] = local.x;
+      from[at + 1] = local.y;
+      from[at + 2] = local.z;
+      from[at + 3] = hop;
+      time[at] = birth;
+      time[at + 1] = death;
+      time[at + 2] = slow;
+      time[at + 3] = cut;
     }
   }
   if (vertex !== vertices) throw new Error(`Invalid construction pieces: ${mesh.name}`);
