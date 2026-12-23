@@ -249,5 +249,80 @@
   "stonemason-1-works-lod2": {
     "url": "/buildings/stonemason-1-works-lod2-12b8ea6dcdf3a4c4.abmesh.gz",
     "bytes": 152066
+  },
+  "sawmill-1-finished": {
+    "url": "/buildings/sawmill-1-finished-1ac2f13836d191e4.abmesh.gz",
+    "bytes": 133459,
+    "thumbnail": "/buildings/sawmill-1-0c0fb6bac956586f.png"
+  },
+  "sawmill-1-finished-lod1": {
+    "url": "/buildings/sawmill-1-finished-lod1-53e6c1455d7a80ad.abmesh.gz",
+    "bytes": 127085
+  },
+  "sawmill-1-finished-lod2": {
+    "url": "/buildings/sawmill-1-finished-lod2-ac80a10e514e51d2.abmesh.gz",
+    "bytes": 124225
+  },
+  "sawmill-1-works": {
+    "url": "/buildings/sawmill-1-works-b6c19e3f6b29ef7c.abmesh.gz",
+    "bytes": 125215
+  },
+  "sawmill-1-works-lod1": {
+    "url": "/buildings/sawmill-1-works-lod1-aebb7891d6a71ace.abmesh.gz",
+    "bytes": 122722
+  },
+  "sawmill-1-works-lod2": {
+    "url": "/buildings/sawmill-1-works-lod2-bfe6a497ad265dfd.abmesh.gz",
+    "bytes": 122415
+  },
+  "sawmill-2-finished": {
+    "url": "/buildings/sawmill-2-finished-4cdf8973d4765eb6.abmesh.gz",
+    "bytes": 290146,
+    "thumbnail": "/buildings/sawmill-2-8a61710a48964595.png"
+  },
+  "sawmill-2-finished-lod1": {
+    "url": "/buildings/sawmill-2-finished-lod1-7b3c2b67137afee9.abmesh.gz",
+    "bytes": 263216
+  },
+  "sawmill-2-finished-lod2": {
+    "url": "/buildings/sawmill-2-finished-lod2-6cca747d7be7aa25.abmesh.gz",
+    "bytes": 247545
+  },
+  "sawmill-2-works": {
+    "url": "/buildings/sawmill-2-works-054b8481ba656c03.abmesh.gz",
+    "bytes": 139821
+  },
+  "sawmill-2-works-lod1": {
+    "url": "/buildings/sawmill-2-works-lod1-741471420eba2825.abmesh.gz",
+    "bytes": 131845
+  },
+  "sawmill-2-works-lod2": {
+    "url": "/buildings/sawmill-2-works-lod2-334ddbf591fdd269.abmesh.gz",
+    "bytes": 129782
+  },
+  "sawmill-3-finished": {
+    "url": "/buildings/sawmill-3-finished-18c4ff845f19b77e.abmesh.gz",
+    "bytes": 309707,
+    "thumbnail": "/buildings/sawmill-3-69f6e291ee118cfd.png"
+  },
+  "sawmill-3-finished-lod1": {
+    "url": "/buildings/sawmill-3-finished-lod1-bb6d0eacaea7b47e.abmesh.gz",
+    "bytes": 268099
+  },
+  "sawmill-3-finished-lod2": {
+    "url": "/buildings/sawmill-3-finished-lod2-5e2e4d0a04a2d23f.abmesh.gz",
+    "bytes": 250468
+  },
+  "sawmill-3-works": {
+    "url": "/buildings/sawmill-3-works-4934b391a1d08338.abmesh.gz",
+    "bytes": 158822
+  },
+  "sawmill-3-works-lod1": {
+    "url": "/buildings/sawmill-3-works-lod1-cfa4dee41f398d35.abmesh.gz",
+    "bytes": 135016
+  },
+  "sawmill-3-works-lod2": {
+    "url": "/buildings/sawmill-3-works-lod2-16e74743f545b4e3.abmesh.gz",
+    "bytes": 130941
   }
 }

@@ -44,23 +44,25 @@ Sélection « Tailleur de pierres · atelier ouvert » dans la factory, ou `/fac
 
 Tristan l’a placé dans Clairière ; rendu observé dans son onglet Chrome et persistance confirmée sur quatre cases. Tests de géométrie, emprise et installation/permissions DEV verts ; détails dans le handoff courant.
 
-## Scierie — trois familles proposées, 23 décembre 2026
+## Scierie — 23 décembre 2026
 
-**Demandé** par Tristan : intercaler la nouvelle scierie avant l'hôtel de ville ; les trois niveaux de l'[étude du 28 octobre](https://github.com/NazzTazz/Arbestra/tree/etude/scierie-factory/blender-elements/scierie) lui paraissent trop proches, il veut des variantes dans la factory. **Proposé, à choisir** : rien n'est intégré au jeu, qui garde l'ancienne scierie.
+**Demandé** par Tristan : intercaler la nouvelle scierie avant l'hôtel de ville ; les trois niveaux de l'[étude du 28 octobre](https://github.com/NazzTazz/Arbestra/tree/etude/scierie-factory/blender-elements/scierie) lui paraissaient trop proches. Neuf modèles en trois familles ont été proposés dans l'atelier (commit `99dba00`). **Choisi par Tristan** : « B1 C2 B3 ». Les six autres sont retirés du code.
 
-| Famille | Niveau 1 | Niveau 2 | Niveau 3 |
-| --- | --- | --- | --- |
-| A · la hauteur | abri du scieur, à un pan | halle ouverte, scie à cadre | rez-de-chaussée de pierre, séchoir à claire-voie, palan |
-| B · la force | fosse à ciel ouvert, chèvre à trois perches | halle et roue de marche | moulin à vent |
-| C · le matériau | cabane de rondins | halle en bois clair, appentis | atelier de pierre, pignons à redents, potence |
+| Niveau | Modèle | Triangles, de près / à mi-distance / de loin |
+| --- | --- | --- |
+| 1 | fosse de sciage à ciel ouvert, chèvre à trois perches | 1 374 / 690 / 442 |
+| 2 | halle en bois clair, scie à cadre, appentis de séchage | 5 998 / 2 814 / 1 370 |
+| 3 | moulin à vent sur rez-de-chaussée de pierre | 7 274 / 3 114 / 1 474 |
 
-Atelier : `/factory-preview.html?world=aube&recipe=sawmill-all`, ou `sawmill-a`, `sawmill-b`, `sawmill-c` ; les trois niveaux côte à côte, un villageois pour l'échelle, orientation et teintes habituelles. Les niveaux de familles différentes peuvent être mélangés. Code : `sawmill-variants.ts`, chargé par la seule page de l'atelier. Chaque modèle tient dans la case de 2,5 m, cour ouverte vers -Z, en 6 dessins au plus et de 1 374 à 8 774 triangles (maison de pierre à deux niveaux : 11 652). Restent à faire pour la famille choisie : niveaux de détail, état de travaux, compilation, vignettes et retrait des autres.
+**Intégré au jeu, à valider** : village, aperçu de pose, vignettes et vue Régions. Apparence seule : coûts, production, durées, emprise d'une case et données inchangés ; les scieries existantes prennent la nouvelle apparence de leur niveau. `sawmill-factory.ts` compose les pièces, cour ouverte vers -Z, en 4 dessins au plus ; les 18 modèles (niveau, état, distance) sont compilés par `node scripts/bake-buildings.mjs sawmill`, de 122 à 310 Ko chacun, et le jeu ne sait plus les générer lui-même. Pendant les travaux : la charpente nue du niveau visé et ses réserves de bois, à la place de la boîte à échafaudage ; cet état disparaîtra avec le chantier animé, étape suivante. Les ailes ne tournent pas : mouvement en production reporté. Pas d'ombre de contact, qui dessinait un disque sur la cour.
+
+Atelier : `/factory-preview.html?world=aube&recipe=sawmill`, les trois niveaux côte à côte avec un villageois pour l'échelle.
 
 ## Assets compilés et premières maisons bois — 5 octobre 2026
 
 Implémenté dans le worktree : la recette reste éditable dans l'atelier ; les modèles de série sont compilés en assets 3D, indépendamment de leurs miniatures PNG. `corepack pnpm factory:bake` (serveur Vite actif sur 5174 ; surcharge `FACTORY_BAKE_URL`) génère le manifeste et les fichiers versionnés par contenu dans `apps/world-web/public/buildings`. Après une modification de géométrie ou de matériau, régénérer et livrer le manifeste avec les assets. Le compilateur utilise Chromium pour les textures Canvas de la factory, sans lancer de suite E2E.
 
-- Pack initial : Université niveaux 1–3 ; maison Pierre, Troncs et Madriers niveaux 1–2 ; hôtel de ville standard. Chaque modèle dispose d'un état achevé et d'un état intermédiaire de travaux. Les recettes atypiques et anciennes représentations non migrées conservent leur chemin existant ; scieries, casernes et Infrastructure ne sont pas converties dans cette passe.
+- Pack initial : Université niveaux 1–3 ; maison Pierre, Troncs et Madriers niveaux 1–2 ; hôtel de ville standard. Chaque modèle dispose d'un état achevé et d'un état intermédiaire de travaux. Les recettes atypiques et anciennes représentations non migrées conservent leur chemin existant ; scieries (converties le 23 décembre), casernes et Infrastructure ne sont pas converties dans cette passe.
 - Format `AB01` : hiérarchie et matériaux Babylon sérialisés, sommets Float32 et indices Uint32 en buffers alignés, ensemble gzip. Pas de tableaux numériques JSON à développer pour les gros campus. Le chargeur prend en compte la décompression HTTP éventuelle de l'hébergeur.
 - Un téléchargement et un conteneur par clé et par scène ; clones partageant géométries et matériaux. Les URLs portent un hash et utilisent le cache navigateur. Les modèles apparaissent assemblés ; aucun générateur de pierres lancé pour les campus en jeu. Le prévisualiseur de placement utilise le même pack. La maquette du village attend les chargements et invalide ses pixels quand le pack change.
 - Verre dépoli réattaché au service partagé de la scène ; monuments ajoutés selon les acquis scientifiques ; feux gérés par le système vivant existant. Aucun instantané de lumière ni de simulation intégré aux assets.

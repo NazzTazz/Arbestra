@@ -24,7 +24,6 @@ import { InhabitantCamera } from './inhabitant-camera';
 import { cameraFocusAt } from './camera-focus';
 import { buildStonemason, buildStonemasonFire } from './stonemason-factory';
 import { buildProceduralBuildingLod, buildCachedProceduralBuildingLod } from './building-lod-procedural';
-import { buildSawmill } from './sawmill-factory';
 import { buildTownHallMarket } from './town-hall-market-factory';
 import { buildPresentation } from './building-presentation';
 import { VillageWorkers, type FelledTree } from './village-workers';
@@ -35,6 +34,7 @@ import { buildUniversityMonuments } from './university-factory';
 import {
   clonePreviewMaterial,
   bakedPlanKey,
+  preloadBakedBuilding,
   constructionKey,
   loadBakedBuilding,
   buildingAssets,
@@ -353,8 +353,6 @@ export class BabylonVillageScene {
   readonly #selectionMaterial: StandardMaterial;
   readonly #contactShadowMaterial: StandardMaterial;
   #contactShadowSource: Mesh | null = null;
-  readonly #packedEarthMaterial: StandardMaterial;
-  readonly #sawdustMaterial: StandardMaterial;
   readonly #selectionMarker: Mesh;
   readonly #deepGround: Mesh;
   readonly #regionalOverview: RegionalOverview;
@@ -1665,8 +1663,6 @@ export class BabylonVillageScene {
     this.#selectionMaterial.disableLighting = true;
     this.#contactShadowMaterial = this.#material('contact-shadow', '#17251a', 0.18);
     this.#contactShadowMaterial.disableLighting = true;
-    this.#packedEarthMaterial = this.#material('packed-earth', '#4f5839');
-    this.#sawdustMaterial = this.#material('sawdust', '#806b3d');
 
     this.#deepGround = this.#createTerrain();
     this.#regionalOverview = new RegionalOverview(
@@ -2407,7 +2403,7 @@ export class BabylonVillageScene {
                 ? this.#createFactoryBuilding(site, plans.get(key)!)
                 : site.building?.type === 'town-hall' && (site.building.targetLevel ?? site.building.level) >= 2
                   ? this.#createTownHall(site)
-                  : site.building?.status === 'under-construction'
+                  : site.building?.status === 'under-construction' && site.building.type !== 'sawmill'
                     ? this.#createConstructionSite(site)
                     : site.footprint?.buildingType === 'garden'
                       ? this.#createGardenExtension(site)
@@ -4468,33 +4464,16 @@ export class BabylonVillageScene {
   }
 
   #createSawmill(site: VillageCell): Mesh {
-    const level = site.building?.level ?? 1;
-    const foundation = new BabylonMesh(`sawmill-${site.id}`, this.#scene);
-    foundation.position.set(site.x, 0.09, site.z);
-    buildCachedProceduralBuildingLod(foundation, `sawmill-${level}`, (root, lod) => {
-      const model = buildSawmill(
-        this.#scene,
-        {
-          stone: this.#stoneMaterial,
-          lightTimber: this.#lightTimberMaterial,
-          packedEarth: this.#packedEarthMaterial,
-          sawdust: this.#sawdustMaterial,
-          darkTimber: this.#darkTimberMaterial,
-          timber: this.#timberMaterial,
-          roof: this.#roofMaterial,
-          trunk: this.#trunkMaterial,
-        },
-        `${site.id}-lod${lod}`,
-        level,
-        0,
-        0,
-        lod,
-      );
-      model.parent = root;
-      model.position.y = 0;
-    });
-    this.#createContactShadow(foundation, level >= 2 ? 3.5 : 2.65, 2.45);
-    return this.#registerStructure(foundation);
+    const building = site.building!,
+      works = building.status === 'under-construction',
+      level = building.targetLevel ?? building.level,
+      body = new BabylonMesh(`sawmill-${site.id}`, this.#scene);
+    body.position.set(site.x, 0, site.z);
+    this.#loadBuildingAsset(body, `sawmill-${level}-${works ? 'works' : 'finished'}`);
+    // It takes the place of the works as soon as they end.
+    if (works) preloadBakedBuilding(this.#scene, `sawmill-${level}-finished`);
+    // Its trodden yard fills the cell: a contact shadow would draw a disc on it.
+    return this.#registerStructure(body);
   }
 
   #createDwelling(site: VillageCell): Mesh {
@@ -4588,9 +4567,8 @@ export class BabylonVillageScene {
 
   #createConstructionSite(site: VillageCell): Mesh {
     const building = site.building;
-    const targetLevel = building?.targetLevel ?? building?.level ?? 1;
     const isGarden = building?.type === 'garden';
-    const height = building?.type === 'sawmill' ? 0.95 + targetLevel * 0.78 : isGarden ? 0.34 : 1.25;
+    const height = isGarden ? 0.34 : 1.25;
     const width = isGarden ? 2.32 : 1.82;
     const construction = MeshBuilder.CreateBox(
       `construction-${building?.id}`,

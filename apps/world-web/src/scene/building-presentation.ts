@@ -90,6 +90,7 @@ export function buildPresentation(
   } else if (code === 'university')
     buildUniversity(root, kit, level, phase, 0, { mathematics: false, astronomy: false });
   else if (code === 'stonemason') buildStonemason(root, kit, phase, false);
+  else if (code === 'sawmill') buildSawmill(root, kit, level, phase);
   else if (code === 'barracks') buildBarracks(root, kit);
   else if (code === 'town-hall' && level >= 2) buildTownHallMarket(root, kit, phase, kit.lod ? null : root);
   else if (code.startsWith('dwelling') || code === 'town-hall') {
@@ -120,32 +121,6 @@ export function buildPresentation(
     });
     kit.build(root, plan);
     root.position.y = plan.base;
-  } else if (code === 'sawmill') {
-    const material = (name: string, colour: string) => {
-      const m = new StandardMaterial(`preview-${name}`, kit.scene);
-      m.diffuseColor = Color3.FromHexString(colour);
-      m.specularColor = Color3.Black();
-      return m;
-    };
-    const sawmill = buildSawmill(
-      kit.scene,
-      {
-        stone: material('stone', '#686a5f'),
-        timber: material('timber', '#794521'),
-        lightTimber: material('light-timber', '#a8672f'),
-        darkTimber: material('dark-timber', '#402718'),
-        roof: material('roof', '#5d3226'),
-        trunk: material('trunk', '#523620'),
-        packedEarth: material('earth', '#4f5839'),
-        sawdust: material('sawdust', '#806b3d'),
-      },
-      root.name,
-      level,
-      0,
-      0,
-      kit.lod,
-    );
-    sawmill.parent = root;
   } else if (code === 'woodland') {
     const leaves = new StandardMaterial('preview-grove-leaves', kit.scene);
     leaves.diffuseColor = Color3.FromHexString('#365425');

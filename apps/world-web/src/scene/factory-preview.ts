@@ -22,7 +22,7 @@ import {
 import { buildTownHallMarket } from './town-hall-market-factory';
 import { buildBarracks } from './barracks-factory';
 import { buildStonemason } from './stonemason-factory';
-import { SAWMILL_VARIANTS, buildSawmillVariant, type SawmillVariant } from './sawmill-variants';
+import { SAWMILL_LEVELS, buildSawmill } from './sawmill-factory';
 import { buildWorkerPresentation } from './worker-figure';
 import { CAMPUS_SUBDIVISIONS, MATHEMATICS_CROWN_WIDTH } from './mathematics-factory';
 import { buildUniversity } from './university-factory';
@@ -217,8 +217,8 @@ async function openWorkshop() {
     canvas.dataset.subdivisions = String(subdivisions);
   }
   let villager: Mesh | null = null;
-  /** The three levels of each sawmill family side by side, a villager next to each for the scale. */
-  function showSawmills(families: SawmillVariant[], turn: number) {
+  /** The sawmill's three levels side by side, a villager next to each for the scale. */
+  function showSawmills(phase: 'finished' | 'works', turn: number) {
     footprint?.dispose(false, false);
     footprint = null;
     canvas.dataset.footprint = '1x1';
@@ -227,24 +227,21 @@ async function openWorkshop() {
       villager.setEnabled(false);
     }
     const group = new Mesh('workshop-sawmills', scene);
-    families.forEach((family, row) => {
-      for (const level of [1, 2, 3] as const) {
-        const lot = new Mesh(`workshop-sawmill-${family}-${level}`, scene);
-        lot.parent = group;
+    for (const level of [1, 2, 3]) {
+      const lot = new Mesh(`workshop-sawmill-${level}`, scene),
         // Lined up across the default view, so that no level looks larger for being nearer.
-        const across = (level - 2) * 3.7,
-          back = ((families.length - 1) / 2 - row) * 5.6;
-        lot.position.set(across * Math.cos(Math.PI / 6) - back / 2, 0, across / 2 + back * Math.cos(Math.PI / 6));
-        buildFootprintGrid(scene, lot, 1, 1, 1);
-        const building = new Mesh('sawmill', scene);
-        building.parent = lot;
-        building.rotation.y = (turn * Math.PI) / 2;
-        buildSawmillVariant(building, kit, family, level);
-        const figure = villager!.clone(`villager-${family}-${level}`, lot);
-        figure.position.set(1.6, 0, -1.3);
-        figure.setEnabled(true);
-      }
-    });
+        across = (level - 2) * 3.7;
+      lot.parent = group;
+      lot.position.set(across * Math.cos(Math.PI / 6), 0, across / 2);
+      buildFootprintGrid(scene, lot, 1, 1, 1);
+      const building = new Mesh('sawmill', scene);
+      building.parent = lot;
+      building.rotation.y = (turn * Math.PI) / 2;
+      buildSawmill(building, kit, level, phase);
+      const figure = villager.clone(`villager-${level}`, lot);
+      figure.position.set(1.6, 0, -1.3);
+      figure.setEnabled(true);
+    }
     return group;
   }
   const choice = (id: string) => (document.getElementById(id) as HTMLSelectElement).value;
@@ -262,9 +259,7 @@ async function openWorkshop() {
       name.startsWith('university-') ||
       name === 'barracks' ||
       name === 'stonemason' ||
-      name.startsWith('sawmill-');
-    if ((query.get('domain') ?? 'buildings') === 'buildings')
-      document.getElementById('phase')!.closest('p')!.hidden = name.startsWith('sawmill-');
+      name === 'sawmill';
     (document.getElementById('access-secondary') as HTMLInputElement).disabled = name === 'wall';
     if (name.startsWith('resource:')) {
       const code = name.slice(9);
@@ -371,26 +366,16 @@ async function openWorkshop() {
       camera.target.y = 1.4;
       return;
     }
-    if (name.startsWith('sawmill-')) {
-      const family = name.slice(8),
-        families = Object.keys(SAWMILL_VARIANTS) as SawmillVariant[],
-        shown = families.filter((code) => family === 'all' || code === family);
-      root = showSawmills(shown, turn);
-      const budget = document.getElementById('budget')!;
-      budget.replaceChildren(
-        ...shown.map((code) => {
-          const { label, levels } = SAWMILL_VARIANTS[code],
-            line = document.createElement('span');
-          line.style.cssText = 'display:block;margin-bottom:8px';
-          line.textContent = `${label} : ${levels.map((text, i) => `${i + 1}. ${text}`).join(' · ')}`;
-          return line;
-        }),
-      );
-      const meshes = root.getChildMeshes().filter((m) => m.name.startsWith('sawmill-'));
-      canvas.dataset.vertices = String(meshes.reduce((n, m) => n + m.getTotalVertices(), 0));
+    if (name === 'sawmill') {
+      root = showSawmills(works ? 'works' : 'finished', turn);
+      const meshes = root.getChildMeshes().filter((m) => m.name.startsWith('sawmill-')),
+        vertices = meshes.reduce((n, m) => n + m.getTotalVertices(), 0);
+      document.getElementById('budget')!.textContent =
+        `Scierie · 1 × 1 case · ${SAWMILL_LEVELS.map((text, i) => `${i + 1}. ${text}`).join(' · ')} · ${vertices.toLocaleString('fr')} sommets · ${meshes.length} meshes`;
+      canvas.dataset.vertices = String(vertices);
       canvas.dataset.meshes = String(meshes.length);
-      camera.radius = shown.length > 1 ? 21 : 10.5;
-      camera.setTarget(new Vector3(shown.length > 1 ? -1.4 : -0.9, 0.9, -0.5), false, false, true);
+      camera.radius = 10.5;
+      camera.setTarget(new Vector3(-0.9, 0.9, -0.5), false, false, true);
       return;
     }
     if (name === 'stonemason') {
@@ -516,15 +501,10 @@ async function openWorkshop() {
   stonemasonOption.value = 'stonemason';
   stonemasonOption.textContent = 'Tailleur de pierres · atelier ouvert';
   document.getElementById('recipe')!.append(stonemasonOption);
-  for (const [code, label] of [
-    ...Object.entries(SAWMILL_VARIANTS).map(([code, family]) => [code, family.label]),
-    ['all', 'les trois familles'],
-  ]) {
-    const option = document.createElement('option');
-    option.value = `sawmill-${code}`;
-    option.textContent = `Scierie · ${label}`;
-    document.getElementById('recipe')!.append(option);
-  }
+  const sawmillOption = document.createElement('option');
+  sawmillOption.value = 'sawmill';
+  sawmillOption.textContent = 'Scierie · les trois niveaux';
+  document.getElementById('recipe')!.append(sawmillOption);
   for (let level = 1; level <= 3; level++) {
     const option = document.createElement('option');
     option.value = `university-${level}`;
@@ -532,7 +512,7 @@ async function openWorkshop() {
     document.getElementById('recipe')!.append(option);
   }
   (document.getElementById('recipe') as HTMLSelectElement).value = 'university-1';
-  if (/^(stonemason|hall|hall-2|sawmill-(a|b|c|all))$/.test(query.get('recipe') ?? ''))
+  if (['stonemason', 'sawmill', 'hall', 'hall-2'].includes(query.get('recipe') ?? ''))
     (document.getElementById('recipe') as HTMLSelectElement).value = query.get('recipe')!;
   if (query.get('domain') === 'infrastructure') {
     accessControls.hidden = true;

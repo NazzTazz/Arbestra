@@ -10,6 +10,7 @@ import { encodeBuildingAsset } from './building-asset-format';
 import { batchDistantBuilding } from './building-lod-geometry';
 import { buildTownHallMarket } from './town-hall-market-factory';
 import { buildStonemason } from './stonemason-factory';
+import { buildSawmill } from './sawmill-factory';
 
 /** The plan behind a house or town hall model. */
 export function factoryPlan(code: string, level: number, phase: 'finished' | 'works') {
@@ -63,6 +64,7 @@ export function bakeBuilding(code: string, level: number, phase: 'finished' | 'w
     else if (code === 'town-hall' && level >= 2) buildTownHallMarket(root, kit, phase, null, false, 'shell');
     // Its fire is added by the scene (`buildStonemasonFire`).
     else if (code === 'stonemason') buildStonemason(root, kit, phase, false);
+    else if (code === 'sawmill') buildSawmill(root, kit, level, phase);
     else kit.build(root, factoryPlan(code, level, phase));
     // The runtime scene owns the shared satin material; only pane geometry is baked.
     for (const mesh of root.getChildMeshes()) if (mesh.metadata?.buildingAttachment === 'glass') mesh.material = null;
