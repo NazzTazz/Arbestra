@@ -20,8 +20,8 @@ export class RegionalBuildingModels {
 
   async attach(parent: Mesh, exterior: TerrainBuildingExterior): Promise<void> {
     if (parent.isDisposed()) return;
-    // The sawmill's works are animated in the village alone: from here, what they build.
-    const phase = exterior.model === 'sawmill' ? 'finished' : exterior.phase,
+    // These works are animated in the village alone: from here, what they build.
+    const phase = ['sawmill', 'town-hall'].includes(exterior.model) ? 'finished' : exterior.phase,
       key = `${exterior.model}-${exterior.level}-${phase}`;
     const distant = `${key}-lod2`;
     if (buildingAssets[distant]) await loadBakedBuilding(parent, distant);

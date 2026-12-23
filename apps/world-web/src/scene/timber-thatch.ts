@@ -173,6 +173,15 @@ export function timberFrameGeometry(length: number, width: number, height: numbe
     : timberBeamGeometry(length, width, height);
 }
 
+/** Merges meshes that share a material and, for the construction compiler, lists them. */
+export function mergePieces(kit: TimberThatch, parts: Mesh[], name?: string): Mesh | null {
+  const buildingPieces = parts.map((part) => ({ name: name ?? part.name, count: part.getTotalVertices() })),
+    merged = Mesh.MergeMeshes(parts, true, true);
+  if (merged && name) merged.name = name;
+  if (merged && kit.recordPieces) merged.metadata = { buildingPieces };
+  return merged;
+}
+
 /** Presentation kit. Coordinates are relative to the existing hall body/door. */
 export class TimberThatch {
   enqueueBuild: ((parent: Mesh, steps: Generator<void, Mesh, unknown>) => void) | null = null;

@@ -54,7 +54,7 @@ Tristan l’a placé dans Clairière ; rendu observé dans son onglet Chrome et 
 | 2 | halle en bois clair, scie à cadre, appentis de séchage | 5 998 / 2 814 / 1 370 |
 | 3 | moulin à vent sur rez-de-chaussée de pierre | 7 274 / 3 114 / 1 474 |
 
-**Intégré au jeu, validé** (recette de Tristan, 23 décembre) : village, aperçu de pose, vignettes et vue Régions. Apparence seule : coûts, production, durées, emprise d'une case et données inchangés ; les scieries existantes prennent la nouvelle apparence de leur niveau. `sawmill-factory.ts` compose les pièces, cour ouverte vers -Z, en 4 dessins au plus, 5 pour le moulin ; les 9 modèles achevés (niveau, distance) et les 3 chantiers sont compilés par `node scripts/bake-buildings.mjs sawmill`, de 124 à 427 Ko chacun, et le jeu ne sait plus les générer lui-même. Les travaux sont animés et les ailes du moulin tournent selon le vent, **à valider** ([chantiers animés](SPEC-CHANTIERS-ANIMES-2026-12-23.md) §9). Pas d'ombre de contact, qui dessinait un disque sur la cour.
+**Intégré au jeu, validé** (recette de Tristan, 23 décembre) : village, aperçu de pose, vignettes et vue Régions. Apparence seule : coûts, production, durées, emprise d'une case et données inchangés ; les scieries existantes prennent la nouvelle apparence de leur niveau. `sawmill-factory.ts` compose les pièces, cour ouverte vers -Z, en 4 dessins au plus, 5 pour le moulin ; les 9 modèles achevés (niveau, distance) et les 3 chantiers sont compilés par `node scripts/bake-buildings.mjs sawmill`, de 124 à 427 Ko chacun, et le jeu ne sait plus les générer lui-même. Les travaux sont animés et les ailes du moulin tournent selon le vent, **validés le 23 décembre** ([chantiers animés](SPEC-CHANTIERS-ANIMES-2026-12-23.md) §9). Pas d'ombre de contact, qui dessinait un disque sur la cour.
 
 Atelier : `/factory-preview.html?world=aube&recipe=sawmill`, les trois niveaux côte à côte avec un villageois pour l'échelle.
 
@@ -247,7 +247,7 @@ La caméra d'arrivée vise le centre réel de l'hôtel de ville ou le point de c
 
 ## Représentations intermédiaires de travaux
 
-**Depuis le 23 décembre 2026, les maisons ont des travaux animés** : pièces posées une à une selon les dates du serveur, échafaudage, bâtisseurs et stocks de matériaux ([spec](SPEC-CHANTIERS-ANIMES-2026-12-23.md)). Pour elles, l'étape unique et le mesh fixe décrits ci-dessous ne s'appliquent plus, et l'échafaudage peut dépasser la case jusqu'au mur d'un voisin. Le reste vaut toujours : seul le serveur termine les travaux, ancre, orientation et entrée ne bougent pas. Les autres bâtiments gardent l'étape `travaux`.
+**Depuis le 23 décembre 2026, les maisons ont des travaux animés** : pièces posées une à une selon les dates du serveur, échafaudage, bâtisseurs et stocks de matériaux ([spec](SPEC-CHANTIERS-ANIMES-2026-12-23.md)). Pour elles, l'étape unique et le mesh fixe décrits ci-dessous ne s'appliquent plus, et l'échafaudage peut dépasser la case jusqu'au mur d'un voisin. Il en va de même de la scierie et du passage de l'hôtel de ville au niveau 2 (§9 et §10 de la même spec ; hôtel de ville **à valider**). Le reste vaut toujours : seul le serveur termine les travaux, ancre, orientation et entrée ne bougent pas. Les autres bâtiments gardent l'étape `travaux`.
 
 Le niveau métier et le nombre de niveaux habitables sont deux axes distincts : une amélioration peut changer des matériaux, une toiture ou des équipements sans ajouter d'étage. La factory décrit les transitions entre deux recettes achevées, pas une règle automatique « amélioration = étage supplémentaire ».
 

@@ -1,7 +1,7 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { buildingPlan, HALL_DOUBLE_DOOR_WIDTH, HALL_RECIPE, type BuildingRecipe } from './building-plan';
-import { TimberThatch, timberBeamGeometry } from './timber-thatch';
+import { mergePieces, TimberThatch, timberBeamGeometry } from './timber-thatch';
 import { glazeWindows } from './frosted-glass';
 import { buildMarketRoof } from './town-hall-market-roof';
 import { sceneNight, VillageBraziers } from './village-braziers';
@@ -173,7 +173,7 @@ export function buildTownHallMarket(
           (-front * 2) / boards - 0.003,
           0.0175,
         );
-      const rails = Mesh.MergeMeshes(pieces, true, true);
+      const rails = mergePieces(kit, pieces);
       if (rails) {
         rails.parent = root;
         rails.material = kit.wood;

@@ -1,5 +1,5 @@
 /**
- * The houses under construction (docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md §5, lot C). The scene
+ * The buildings under construction (docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md §5, lot C). The scene
  * creates one root per works; this loads its baked model, sets its clock from the server's dates,
  * places its stocks in the village and animates its crew. Presentation only: nothing here completes
  * a building.
@@ -59,8 +59,6 @@ export interface SiteHooks {
 const TEAMS = 6;
 /** Two builders, two carriers and a mason. */
 const TEAM_SIZE = 5;
-/** Builders stay within this distance of the middle of the works; carriers go as far as the stocks. */
-const BUILDER_REACH = 2.6;
 /** Room for one figure, its load and the frame of lag of the frustum planes. */
 const FIGURE_REACH = 0.9;
 /** A figurine's origin above its soles. */
@@ -73,6 +71,8 @@ const NEIGHBOUR = 14;
 const YARD_MS = 2;
 
 interface Asset {
+  /** Furthest a builder goes from the middle of the works; carriers go as far as the stocks. */
+  reach: number;
   data: ConstructionSiteData;
   tracks: [BuilderTrack, BuilderTrack];
 }
@@ -128,7 +128,11 @@ function assetOf(container: AssetContainer, key: string): Asset {
     | ConstructionSiteData
     | undefined;
   if (data?.version !== CONSTRUCTION_VERSION) throw new Error(`Unsupported construction model: ${key}`);
-  asset = { data, tracks: [decodeTrack(data.builders[0]), decodeTrack(data.builders[1])] };
+  const tracks: Asset['tracks'] = [decodeTrack(data.builders[0]), decodeTrack(data.builders[1])];
+  let reach = 0;
+  for (const { samples, x, y, z } of tracks)
+    for (let i = 0; i < samples; i++) reach = Math.max(reach, Math.hypot(x[i]!, y[i]!, z[i]!));
+  asset = { data, tracks, reach };
   prepareConstruction(container);
   assets.set(container, asset);
   return asset;
@@ -206,7 +210,7 @@ export class ConstructionSites {
       context: '',
       stale: true,
       hidden: [false, false],
-      reach: BUILDER_REACH,
+      reach: 0,
     };
     this.#sites.set(root, site);
     root.onDisposeObservable.addOnce(() => this.#remove(root));
@@ -349,6 +353,7 @@ export class ConstructionSites {
       mesh.setEnabled(false);
     }
     site.asset = asset;
+    site.reach = asset.reach;
     this.#setClock(site, constructionClock(0));
     refreshStaticHierarchy(site.root);
     // Its apron now counts for its neighbours.
@@ -447,7 +452,7 @@ export class ConstructionSites {
     site.yard = yard;
     const { carriers, turns, mason } = yard;
     site.reach = Math.max(
-      BUILDER_REACH,
+      site.asset!.reach,
       ...[
         ...[...carriers.stone, ...carriers.wood].flatMap((carrier) => carrier.route.points),
         ...turns.flatMap((turn) => turn.walk?.points ?? []),

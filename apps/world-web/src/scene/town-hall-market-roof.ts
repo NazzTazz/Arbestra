@@ -2,7 +2,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { TimberThatch, timberBeamGeometry } from './timber-thatch';
+import { mergePieces, TimberThatch, timberBeamGeometry } from './timber-thatch';
 import { BuildingGeometry } from './building-geometry';
 
 /** Three factory half-trusses supporting an open, dark wooden slat canopy. */
@@ -46,7 +46,7 @@ export function buildMarketRoof(root: Mesh, kit: TimberThatch, eave: number, fin
   frameWood.diffuseColor = Color3.FromHexString('#765239');
   frameWood.specularColor = Color3.Black();
   root.onDisposeObservable.addOnce(() => frameWood.dispose());
-  const merged = Mesh.MergeMeshes(frame, true, true);
+  const merged = mergePieces(kit, frame);
   if (merged) {
     merged.parent = root;
     merged.material = frameWood;
@@ -67,9 +67,8 @@ export function buildMarketRoof(root: Mesh, kit: TimberThatch, eave: number, fin
       slats,
     );
   }
-  const cover = Mesh.MergeMeshes(slats, true, true);
+  const cover = mergePieces(kit, slats, 'market-dark-roof-slats');
   if (cover) {
-    cover.name = 'market-dark-roof-slats';
     cover.parent = root;
     cover.material = dark;
     cover.receiveShadows = true;

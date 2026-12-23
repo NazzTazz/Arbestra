@@ -13,7 +13,9 @@ const distant = process.argv.includes('--lod');
 const constructionOnly = process.argv.includes('--construction-only');
 const selected = new Set(process.argv.slice(2).filter((arg) => !arg.startsWith('--')));
 // These have one animated `chantier` asset a level, in place of `works` models.
-const animated = new Set(['dwelling', 'dwelling-logs', 'dwelling-beams', 'sawmill']);
+const animated = new Set(['dwelling', 'dwelling-logs', 'dwelling-beams', 'sawmill', 'town-hall']);
+// Every village starts with this one: it is never built.
+const given = (code, level) => code === 'town-hall' && level === 1;
 const recipes = [
   ['university', 3],
   ['dwelling', 2],
@@ -87,8 +89,9 @@ try {
       const works = `${code}-${level}-works`;
       delete manifest[`${works}-lod1`];
       delete manifest[`${works}-lod2`];
+      if (given(code, level)) delete manifest[works];
       // Construction assets have no distant variant.
-      if (distant) continue;
+      if (distant || given(code, level)) continue;
       const key = `${code}-${level}-chantier`;
       const source = await page.evaluate(
         async ({ code, level }) => {

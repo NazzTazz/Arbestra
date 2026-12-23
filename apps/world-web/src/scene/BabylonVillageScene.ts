@@ -1,4 +1,4 @@
-import type { ObservationPose } from '@arbestra/contracts';
+import type { Building, ObservationPose } from '@arbestra/contracts';
 import { interpolateObservationPose } from '@arbestra/contracts';
 import { playerSceneTransport, type SceneTransport } from './scene-transport';
 import {
@@ -4343,23 +4343,16 @@ export class BabylonVillageScene {
   }
 
   /** The factory bakes the market's shell; only its clock hands, braziers and storefront glass are built here. */
-  #createTownHallMarket(body: Mesh, phase: 'finished' | 'works', oppositeEntrance: boolean): void {
-    this.#timberThatch ??= new TimberThatch(this.#scene);
-    const key = `town-hall-2-${phase}`;
-    if (!buildingAssets[key]) {
-      buildProceduralBuildingLod(
-        body,
-        (root, lod) => buildTownHallMarket(root, this.#timberThatch!, phase, lod === 0 ? body : null, oppositeEntrance),
-        this.#timberThatch,
-      );
-      return;
-    }
-    // The same half-turn the factory gives its own root for an entrance on +X.
+  #createTownHallMarket(body: Mesh, building: Building, oppositeEntrance: boolean): void {
+    // The market's entrance is on -X.
     if (oppositeEntrance) body.rotation.y += Math.PI;
-    this.#loadBuildingAsset(body, key);
+    if (building.status === 'under-construction')
+      return this.#constructionSites.add(body, 'town-hall-2-chantier', building.id);
+    this.#loadBuildingAsset(body, 'town-hall-2-finished');
+    this.#timberThatch ??= new TimberThatch(this.#scene);
     const live = new BabylonMesh(`${body.name}-live`, this.#scene);
     live.parent = body;
-    buildTownHallMarket(live, this.#timberThatch, phase, body, false, 'live');
+    buildTownHallMarket(live, this.#timberThatch, 'finished', body, false, 'live');
   }
 
   #createTownHall(site: VillageCell): Mesh {
@@ -4368,7 +4361,7 @@ export class BabylonVillageScene {
     this.#timberThatch ??= new TimberThatch(this.#scene);
     if ((site.building?.targetLevel ?? site.building?.level ?? 1) >= 2) {
       body.position.y = 0;
-      this.#createTownHallMarket(body, site.building?.status === 'under-construction' ? 'works' : 'finished', false);
+      this.#createTownHallMarket(body, site.building!, false);
       this.#createContactShadow(body, 2.32, 4.56);
       return this.#registerStructure(body);
     }
@@ -4446,7 +4439,7 @@ export class BabylonVillageScene {
     body.position.set(site.x + plan.origin.x, plan.origin.y, site.z + plan.origin.z);
     body.rotation.y = plan.rotation;
     if (site.building?.type === 'town-hall' && (site.building.targetLevel ?? site.building.level) >= 2) {
-      this.#createTownHallMarket(body, plan.phase, plan.recipe.entrance.face === '+x');
+      this.#createTownHallMarket(body, site.building, plan.recipe.entrance.face === '+x');
       this.#createContactShadow(body, plan.width + 0.08, plan.depth + 0.08, plan.base);
       return this.#registerStructure(body);
     }

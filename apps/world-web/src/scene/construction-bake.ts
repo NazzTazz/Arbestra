@@ -9,6 +9,7 @@ import { Scene } from '@babylonjs/core/scene';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Material } from '@babylonjs/core/Materials/material';
+import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { TimberThatch } from './timber-thatch';
 import { BuildingGeometry } from './building-geometry';
 import { assetBase64, factoryPlan } from './building-bake';
@@ -22,13 +23,17 @@ import {
 } from './construction-format';
 import { category, planConstruction, type Box, type Piece } from './construction-plan';
 import { planSawmill } from './construction-sawmill';
+import { planTownHall } from './construction-town-hall';
 import { buildSawmill } from './sawmill-factory';
+import { buildTownHallMarket } from './town-hall-market-factory';
 
-export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams' | 'sawmill';
+export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams' | 'sawmill' | 'town-hall';
 /** Level 3: the sawmill only. */
 export type ConstructionLevel = 1 | 2 | 3;
 /** Nominal duration of the works of each level. */
-export const CONSTRUCTION_SECONDS: Record<ConstructionLevel, number> = { 1: 60, 2: 120, 3: 240 };
+const CONSTRUCTION_SECONDS: Record<ConstructionLevel, number> = { 1: 60, 2: 120, 3: 240 },
+  /** The town hall only has works at level 2: a village starts with its level 1. */
+  TOWN_HALL_SECONDS = 600;
 /** The pallet shares the stones' mesh and material: tinted back to oak. */
 const PALLET_TINT = [0.64, 0.5, 0.34, 1];
 const WHITE = [1, 1, 1, 1];
@@ -87,6 +92,39 @@ function piecesOf(root: Mesh, stone: Material): ModelPiece[] {
       };
     });
   });
+}
+
+/**
+ * A town hall's market is an assembly of placed meshes: the same vertices as one merged mesh a
+ * material, in the building's frame. Its glass is left to the finished hall.
+ */
+function flattened(source: Mesh, name: string): Mesh {
+  const root = new Mesh(name, source.getScene()),
+    batches = new Map<string, { material: StandardMaterial; parts: VertexData[]; pieces: object[] }>();
+  for (const mesh of source.getChildMeshes(false) as Mesh[]) {
+    const material = mesh.material as StandardMaterial | null,
+      count = mesh.getTotalVertices();
+    if (!count || !material || material.alpha < 1) continue;
+    const data = VertexData.ExtractFromMesh(mesh, true, true);
+    data.uvs ??= new Array(count * 2).fill(0);
+    data.colors ??= new Array(count * 4).fill(1);
+    const look = `${material.diffuseTexture?.uniqueId} ${material.diffuseColor.toHexString()}`,
+      batch = batches.get(look) ?? { material, parts: [], pieces: [] };
+    batch.parts.push(data.transform(mesh.computeWorldMatrix(true)));
+    batch.pieces.push(...(mesh.metadata?.buildingPieces ?? [{ name: mesh.name, count }]));
+    batches.set(look, batch);
+  }
+  for (const { material, parts, pieces } of batches.values()) {
+    const mesh = new Mesh(`${name}-${material.name}`, source.getScene());
+    parts[0]!.merge(parts.slice(1), true).applyToMesh(mesh);
+    mesh.parent = root;
+    mesh.material = material;
+    mesh.receiveShadows = true;
+    mesh.metadata = { buildingPieces: pieces };
+  }
+  // Still in the scene: disposing of it would take its materials away.
+  source.setEnabled(false);
+  return root;
 }
 
 /** The vertices and triangles of some pieces of one merged mesh, in that order. */
@@ -158,8 +196,9 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
   const model = (name: string, of: number) => {
     const root = new Mesh(name, kit.scene);
     if (code === 'sawmill') buildSawmill(root, kit, of);
+    else if (code === 'town-hall' && of === 2) buildTownHallMarket(root, kit, 'finished', null, false, 'shell');
     else kit.build(root, factoryPlan(code, of, 'finished'));
-    return root;
+    return code === 'town-hall' ? flattened(root, name) : root;
   };
   const root = model('construction-asset', level),
     finished = piecesOf(root, kit.stone);
@@ -173,11 +212,13 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     added = finished.filter((piece) => !had.has(piece.key));
     removed = before.filter((piece) => !after.has(piece.key));
   }
-  const seconds = CONSTRUCTION_SECONDS[level];
+  const seconds = code === 'town-hall' ? TOWN_HALL_SECONDS : CONSTRUCTION_SECONDS[level];
   const plan =
-    code === 'sawmill'
-      ? planSawmill({ level, added, removed, seconds })
-      : planConstruction({ model: finished, added: new Set(added), removed, seconds });
+    code === 'town-hall'
+      ? planTownHall({ added, removed, seconds })
+      : code === 'sawmill'
+        ? planSawmill({ level, added, removed, seconds })
+        : planConstruction({ model: finished, added: new Set(added), removed, seconds });
 
   const names = new Map<Mesh, string[]>();
   // The finished model, then what is taken down of the previous one, material by material.

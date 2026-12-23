@@ -112,21 +112,23 @@ export type Baked = ReturnType<typeof bake>;
 /** Everything a builder could walk into: the roof and ceiling they stand on are left out. */
 function obstacles(pieces: readonly BakedPiece[]) {
   const posts = pieces.filter((p) => /king-post/.test(p.name));
-  /** The ridge a rafter climbs to: its own truss's. */
+  /** The king post a rafter climbs to: its own truss's. */
   const ridge = (p: BakedPiece) =>
-    posts.reduce((a, b) => (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a)).x;
+    posts.reduce((a, b) => (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a));
   return pieces.flatMap((p): Box[] => {
     if (p.role === 'scaffold') return [p];
     if (p.role !== 'building' || !['wall', 'frame', 'finish', 'floor'].includes(category(p.name))) return [];
     if (/strut/.test(p.name)) return [];
     if (!/rafter/.test(p.name)) return [p];
     // A sloping rafter is cut into small boxes along its axis; its box also holds its squared ends.
-    let slope = Math.atan2(p.hy, p.hx);
-    for (let i = 0; i < 4; i++) slope = Math.atan2(p.hy - 0.06 * Math.cos(slope), p.hx - 0.06 * Math.sin(slope));
-    const rise = p.x < ridge(p) ? p.hx * Math.tan(slope) : -p.hx * Math.tan(slope);
+    const along = p.hx > p.hz ? 'x' : 'z',
+      half = Math.max(p.hx, p.hz);
+    let slope = Math.atan2(p.hy, half);
+    for (let i = 0; i < 4; i++) slope = Math.atan2(p.hy - 0.06 * Math.cos(slope), half - 0.06 * Math.sin(slope));
+    const rise = (p[along] < ridge(p)[along] ? half : -half) * Math.tan(slope);
     return Array.from({ length: 12 }, (_, i) => {
       const f = ((i + 0.5) / 12) * 2 - 1;
-      return { ...p, x: p.x + f * p.hx, y: p.y + f * rise, hx: p.hx / 12, hy: 0.07 };
+      return { ...p, [along]: p[along] + f * half, y: p.y + f * rise, [`h${along}`]: half / 12, hy: 0.07 };
     });
   });
 }

@@ -102,6 +102,9 @@ export function buildResourceDisplay(parent: Mesh, kit: TimberThatch, floor: num
       box('display-square-beam', xs[5]! + (col - 0.5) * 0.15, top + (row + 0.5) * 0.108, z, 0.143, 0.102, 0.54, beams);
   for (const [m, parts] of batches) {
     const mesh = new Mesh(`market-display-batch-${m.name}`, kit.scene);
+    // Listed before merging, which grows the first part.
+    if (kit.recordPieces)
+      mesh.metadata = { buildingPieces: parts.map((p) => ({ name: p.name, count: p.getTotalVertices() })) };
     BuildingGeometry.merge(parts).applyToMesh(mesh);
     mesh.parent = root;
     mesh.material = m;

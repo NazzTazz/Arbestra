@@ -3,7 +3,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Quaternion } from '@babylonjs/core/Maths/math.vector';
 import { facePoint, type BuildingPlan } from './building-plan';
-import { TimberThatch, timberBeamGeometry } from './timber-thatch';
+import { mergePieces, TimberThatch, timberBeamGeometry } from './timber-thatch';
 import { attachFrostedGlass } from './frosted-glass';
 import { BuildingGeometry } from './building-geometry';
 
@@ -321,7 +321,14 @@ function clipBatch(mesh: Mesh, cx: number, cz: number) {
         colors.push(...v.color);
       }
   };
+  // The construction compiler's list of pieces follows the vertices.
+  const pieces = mesh.metadata?.buildingPieces as Array<{ name: string; count: number }> | undefined,
+    kept = pieces?.map(({ name }) => ({ name, count: 0 }));
+  let piece = 0,
+    past = pieces?.[0]?.count ?? Infinity;
   for (let i = 0; i < index.length; i += 3) {
+    while (index[i]! >= past) past += pieces![++piece]!.count;
+    const before = positions.length / 3;
     const original = [read(index[i]!), read(index[i + 1]!), read(index[i + 2]!)];
     emit(cut(original, (v) => v.p[0]! - cx));
     const right = cut(original, (v) => cx - v.p[0]!);
@@ -345,7 +352,9 @@ function clipBatch(mesh: Mesh, cx: number, cz: number) {
       polygon = out;
     }
     emit(polygon);
+    if (kept) kept[piece]!.count += positions.length / 3 - before;
   }
+  if (kept) mesh.metadata = { ...mesh.metadata, buildingPieces: kept.filter(({ count }) => count) };
   const data = new VertexData();
   Object.assign(data, { positions, indices, normals: ns, uvs });
   if (color) data.colors = colors;
@@ -472,9 +481,8 @@ export function finishRoundedCorner(
   // Merge in local coordinates so the floor transform is applied only once.
   for (const stone of stones) stone.parent = null;
   if (stones.length) {
-    const merged = Mesh.MergeMeshes(stones, true, true);
+    const merged = mergePieces(kit, stones, 'market-rounded-masonry');
     if (merged) {
-      merged.name = 'market-rounded-masonry';
       merged.parent = root;
       merged.material = kit.stone;
       merged.receiveShadows = true;
@@ -482,9 +490,8 @@ export function finishRoundedCorner(
   }
   for (const mesh of mortar) mesh.parent = null;
   if (mortar.length) {
-    const merged = Mesh.MergeMeshes(mortar, true, true);
+    const merged = mergePieces(kit, mortar, 'market-wall-mortar');
     if (merged) {
-      merged.name = 'market-wall-mortar';
       merged.parent = root;
       merged.material = kit.stone;
       merged.receiveShadows = true;

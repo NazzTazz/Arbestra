@@ -1,7 +1,7 @@
-# Chantiers animés — maisons et scierie se construisent pièce par pièce
+# Chantiers animés — maisons, scierie et hôtel de ville se construisent pièce par pièce
 
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
-- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie : livrée sur dev, à valider** (§9).
+- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : livré sur dev, à valider** (§10).
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.
 - **Demande** : Tristan, 23 décembre : « franchement très réussi, ça me va. lance l'implémentation ingame, avec adaptation de l'emplacement des stocks de matériaux en fonction des cases disponibles dans les villages. on ne mobilise pas d'habitants. »
 - **Remplace**, pour les maisons seulement, la règle « une seule étape `travaux`, mesh fixe » de [SPEC-FACTORY-BATIMENTS](SPEC-FACTORY-BATIMENTS.md).
@@ -21,7 +21,7 @@ Le chantier suit les dates du serveur : un rechargement reprend au même point, 
 - les chantiers n'ont qu'un niveau de détail : ils sont peu nombreux et leur géométrie est celle d'une maison finie ;
 - au plus 6 équipes animées à la fois, les plus proches de la vue ; au-delà, la maison monte sans bâtisseurs.
 
-**Hors tranche** : hôtel de ville, tailleur de pierre, université, jardin (scierie : §9) ; ombres portées ; toute durée ou règle de construction.
+**Hors tranche** : tailleur de pierre, université, jardin (scierie : §9 ; hôtel de ville : §10) ; ombres portées ; toute durée ou règle de construction.
 
 ## 3. Faits relevés
 
@@ -36,6 +36,7 @@ Le chantier suit les dates du serveur : un rechargement reprend au même point, 
 ```
 construction-plan.ts    compilateur (hors ligne)  équipe, échafaudage, trajets ; ordre de pose des maisons
 construction-sawmill.ts compilateur (hors ligne)  ordre de pose et de démontage de la scierie
+construction-town-hall.ts compilateur (hors ligne) ordre de pose de l'hôtel de ville, qui reste en service
 construction-bake.ts    compilateur (hors ligne)  modèle + dates → fichier `<code>-<niveau>-chantier`
 construction-format.ts  contrat partagé (écrit)   types, encodage des trajets, horloge nominale
 construction-shader.ts  scène                     place ou cache chaque pièce dans la carte graphique
@@ -174,6 +175,8 @@ Aucun écart net. Le tout premier chargement, juste après un redémarrage de l'
 
 ## 9. Scierie et moulin au vent
 
+**Validés par Tristan le 23 décembre** (« la recette est ok »).
+
 **Demandé** par Tristan le 23 décembre, après sa recette de la nouvelle scierie : « lance le chantier animé de la scierie. j'aimerais aussi que le niveau 3, le moulin tourne en fonction de la force du vent ».
 
 **Chantier.** Durées du serveur inchangées : 60, 120 et 240 s.
@@ -216,4 +219,50 @@ Aucun écart net. Le tout premier chargement, juste après un redémarrage de l'
 
 Coût : 0,3 à 2 ms de processeur par image avec un chantier et deux moulins à l'écran, sans effet sur la cadence. Le budget « aucune image de plus de 100 ms » est dépassé une fois par passage, avant comme après, juste après le recul de la vue ; cause non mesurée. Sur le client de dev, l'achèvement d'un niveau 2 ou 3 coûte une image de 136 à 137 ms ; non mesuré en production.
 
-**Reste à voir** : recette de Tristan ; scène de jour ; fluidité sur son poste.
+**Reste à voir** : scène de jour ; fluidité sur le poste de Tristan.
+
+## 10. Hôtel de ville
+
+**Demandé** par Tristan le 23 décembre, après sa recette de la scierie : « lance le chantier animé de l'hôtel de ville ».
+
+**Un seul chantier** : le passage au niveau 2, 600 s au serveur, inchangées. Le niveau 1 est donné à la fondation du village, il n'est jamais construit.
+
+**L'hôtel de ville reste en service pendant ses travaux** (couchages, portée, allées et venues des habitants) : ses murs ne sont jamais rasés, ils sont ouverts et habillés sur place, et l'échafaudage laisse libre le passage devant la porte. Déroulé, en secondes :
+
+| Début | Étape |
+| --- | --- |
+| 13 | échafaudage dressé, puis toit, lattes et charpente déposés |
+| 91 | baies percées ; trois étais sous le mur de la future vitrine |
+| 128 | murs du rez-de-chaussée : une pierre ou une planche qui garde sa place est renouvelée sur place |
+| 225 | dalle, planchers du balcon et de la salle |
+| 253 | murs de l'étage, le bâtisseur de façade travaille depuis le balcon |
+| 386 | terrasse, puis pavillon de l'horloge, un bâtisseur sur un tréteau à chaque bout |
+| 459 | charpente, couverture et cadran |
+| 523 | auvent, garde-corps, dépose de l'échafaudage, niches et pilier de porte |
+
+**Choix de l'implémentation, à juger à la recette** :
+
+- vitrages, aiguilles de l'horloge, braseros et vitrine n'apparaissent qu'à l'achèvement : ils sont animés ou réfléchissants, donc hors du modèle de chantier ;
+- à la fin, les deux bâtisseurs posent les niches et le pilier de la porte : pendant ces vingt secondes, un habitant peut les traverser.
+
+**Code.** `construction-town-hall.ts` porte l'ordre de pose, une classe de plus au-dessus de `Crew`. L'équipe peut maintenant suivre deux couloirs différents, un par bâtisseur (`lanes`). Les neuf chantiers des maisons et de la scierie, recalculés avant et après, sont identiques. Le bâtiment est un assemblage de meshes placés : le compilateur les fusionne par matériau (`flattened`). Les six modèles `town-hall-*-works` (3,46 Mo au total, dont 1,90 Mo pour celui du niveau 2 vu de près) laissent la place à `town-hall-2-chantier` (3,47 Mo, proche des 3,31 Mo du modèle fini). En vue Régions, un hôtel de ville en travaux montre déjà son modèle fini. La distance à laquelle une équipe est tenue pour visible vient de ses trajets, plus d'une constante calée sur les maisons.
+
+**Preuves** (23 décembre, dev local).
+
+- Compilateur : 4 816 pièces, aucun contact entre un bâtisseur et une pièce présente (pas de 0,05 s) ; débordement 1,660 m sur les longs côtés et 2,910 m aux bouts, mur du voisin non franchi ; 2,06 m/s au plus, aucun saut ; rien de l'échafaudage devant la porte ; tout l'ancien bâtiment disparaît et le résultat a exactement les sommets du modèle fini, vitrages à part.
+- Raccord : dernière image du chantier et modèle fini, trois vues, 84, 146 et 1 212 pixels d'écart sur 1,2 million (témoin : 0), sur des faces superposées (angle arrondi, appuis de fenêtre) que les deux modèles ne dessinent pas dans le même ordre. Laissé tel quel.
+- En jeu, à Bressuire, dans Chrome sur le portable, à sept instants : l'état « en travaux » était substitué par un serveur de contrôle, sans commande réelle ni changement en base. Bâtiment tourné d'un quart de tour, voisins aux deux bouts ; stocks à l'arrière, loin de la porte ; le clic ouvre « Niveau 1 → 2 ». **Non joués** : la commande réelle et l'achèvement en jeu.
+
+**Mesure avant (client de la scierie) et après**, clients compilés en production, portable en Wi-Fi, même cadre sur l'hôtel de ville en travaux, de nuit :
+
+| | Avant | Après |
+| --- | --- | --- |
+| Village prêt, caches chauds, en alternance | 1,9 – 1,4 – 1,4 s | 1,6 – 1,5 – 1,5 s |
+| Cadence, 60 s | 60,0 i/s | 60,0 i/s |
+| Processeur par image, médiane et 95e centile | 3,2 et 6,7 ms | 3,2 et 6,7 ms |
+| Image la plus longue en jeu | 17 ms | 18 ms |
+| Images de plus de 200 ms au chargement | 0 | 0 |
+
+Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,7 s à la deuxième ; l'écart disparaît dès la troisième. Une seule série, dans cet ordre : cause non mesurée.
+
+**Reste à voir** : recette de Tristan ; achèvement en jeu ; scène de jour ; fluidité sur son poste.

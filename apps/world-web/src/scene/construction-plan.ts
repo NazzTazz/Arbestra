@@ -372,7 +372,7 @@ type Step =
 type Work = Extract<Step, { kind: 'work' }>;
 
 /** Each builder takes their side; the pieces astride the middle alternate. */
-function split(
+export function split(
   pieces: readonly Piece[],
   middle: number,
   order: (builder: BuilderIndex, piece: Piece) => number,
@@ -418,7 +418,7 @@ interface WorkOrder {
   smoothing: number;
 }
 
-function workStep({ groups, where, spot, smoothing, ...step }: WorkOrder): Work | null {
+export function workStep({ groups, where, spot, smoothing, ...step }: WorkOrder): Work | null {
   if (!groups[0].length && !groups[1].length) return null;
   const places = both((builder) => {
     // A builder with nothing to set shadows the other one.
@@ -683,6 +683,10 @@ export class Crew {
   ];
   protected placed = false;
   constructor(protected lane: Lane) {}
+  /** The lane each builder walks: the same for both, unless the building is not symmetrical. */
+  protected lanes(): Pair<Lane> {
+    return [this.lane, this.lane];
+  }
 
   protected mark(run: (time: number) => void) {
     this.steps.push({ kind: 'mark', run });
@@ -696,9 +700,9 @@ export class Crew {
 
   /** Along the lane, never cutting a corner. The first call only places the crew. */
   protected walk(target: Pair<number>, height: Height) {
-    const lane = this.lane;
     const legs = both((builder) => {
-      const from = this.along[builder],
+      const lane = this.lanes()[builder],
+        from = this.along[builder],
         to = target[builder],
         count = Math.max(1, Math.ceil(Math.abs(to - from) / 0.08));
       const stops = Array.from({ length: count + 1 }, (_, i) => from + ((to - from) * i) / count);
