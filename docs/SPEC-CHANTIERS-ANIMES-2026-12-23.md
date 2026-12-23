@@ -152,7 +152,20 @@ Limites de cette mesure : au premier chargement, le client d'avant avait déjà 
 - Au passage de la pierre au bois, les deux porteurs sautaient de 2 à 3 m. Ils y vont à pied (§5, lot B). Sur 400 villages tirés au hasard, 296 ont des porteurs aux deux stocks : aucun saut ; 16 n'ont pas de passage entre les stocks. Dans les 280 autres, deux porteurs passent à moins de 0,32 l'un de l'autre dans 8 cas, le tailleur et un porteur dans 14 (197 avant).
 - Coût du placement sur 300 de ces villages : 1,9 puis 2,6 ms au total (médiane), étalées sur plusieurs images ; aucune étape au-dessus de 2 ms (1,5 ms au pire).
 
-Ces deux corrections n'ont été ni regardées ni mesurées dans un navigateur : le PC du travail n'était pas connecté.
+**Contrôlé à l'écran** le même jour (Bressuire, client de dev, vrai Chrome du portable à 16 cœurs logiques), par un relevé à chaque image pendant quatre passages au niveau 2 de maisons de pierre : huit recentrages provoqués, 16 bâtisseurs dessinés avant et pendant chacun, aucune image vide ; aucun saut de porteur ni de tailleur de la pierre au bois.
+
+**Mesure avant (`a565827`) et après**, clients compilés en production, même portable en Wi-Fi, de nuit, vue d'arrivée, six chantiers à l'écran, 45 s par passage, dans l'ordre avant, après, avant, après :
+
+| | Avant | Après |
+| --- | --- | --- |
+| Village prêt, caches chauds | 3,1 et 4,0 s | 6,3 et 2,1 s |
+| Images de plus de 200 ms pendant ce chargement | 0 et 0 | 1 et 0 |
+| Cadence | 60 et 60 i/s | 60 et 60 i/s |
+| Processeur par image, médiane | 4,4 et 3,9 ms | 4,1 et 4,0 ms |
+| Processeur par image, 95e centile | 6,0 et 5,5 ms | 5,7 et 5,6 ms |
+| Image la plus longue en jeu | 17 et 18 ms | 33 et 17 ms |
+
+Aucun écart net. Le tout premier chargement, juste après un redémarrage de l'API, a pris 23 s avec le client d'avant ; cause non mesurée.
 
 **Durée des travaux en dev** : `CONSTRUCTION_DURATION_MS=3000` dans `.env` joue tout le chantier en 3 s, vingt fois trop vite. Lancer l'API avec cette variable vide pour juger l'animation.
 
