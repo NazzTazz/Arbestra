@@ -3849,6 +3849,8 @@ export class BabylonVillageScene {
       displayRoutes: villageRoadDisplayRoutes(state),
       links: roadCellLinks(state),
     };
+    // Stocks keep off these paths.
+    this.#constructionSites.refresh();
   }
   #renderLab: RenderLab | null = null;
   /** Measurement switches, only for opted-in developer tools. */
@@ -4281,14 +4283,15 @@ export class BabylonVillageScene {
   }
   #groundForConstruction(): ConstructionGround | null {
     const state = this.#state;
-    if (!state) return null;
-    const routes = this.#travelDerived?.displayRoutes,
+    // Without the paths a stock could land on one: no yard before they are known.
+    if (!state || !this.#travelDerived) return null;
+    const routes = this.#travelDerived.displayRoutes,
       equipment = this.#infrastructureEquipment,
       inputs = [state.cells, state.region.features, state.roadCells, state.infrastructure, routes, equipment];
     if (!this.#constructionGround || !sameInputs(this.#constructionGround.inputs, inputs))
       this.#constructionGround = {
         inputs,
-        ground: new ConstructionGround(state, routes ?? [], equipment),
+        ground: new ConstructionGround(state, routes, equipment),
       };
     return this.#constructionGround.ground;
   }

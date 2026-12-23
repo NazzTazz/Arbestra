@@ -71,6 +71,8 @@ const BODY = 0.2,
 /** A walking body keeps this far from a stock; who works at it stands within `BESIDE`. */
 const CLEAR = 0.15,
   BESIDE = 0.45;
+/** How far from the apron a stock may still be looked for when nothing against it is open. */
+const RING = 1.6;
 const MIN_CARRY = 1,
   ON_PATH = 100,
   UNEVEN = 0.04;
@@ -232,14 +234,18 @@ class Ground {
   }
 }
 
-/** The nodes along the outside of the apron. */
-function ringOf(apron: Rect): number[] {
-  const nodes: number[] = [];
-  for (let n = 0; n < NODES; n++) {
-    const gap = rectGap(NODE_X[n]!, NODE_Z[n]!, apron);
-    if (gap >= OFF_APRON && gap <= OFF_APRON + STEP) nodes.push(n);
+/** The open nodes along the outside of the apron or, between two other works, the nearest ones past
+ * what stands against it. */
+function ringOf(ground: Ground, apron: Rect): number[] {
+  for (let out = OFF_APRON + STEP; out <= RING; out += STEP) {
+    const nodes: number[] = [];
+    for (let n = 0; n < NODES; n++) {
+      const gap = rectGap(NODE_X[n]!, NODE_Z[n]!, apron);
+      if (gap >= OFF_APRON && gap <= out && ground.walkable(n)) nodes.push(n);
+    }
+    if (nodes.length) return nodes;
   }
-  return nodes;
+  return [];
 }
 
 /** Nodes a worker can stand on to work at this stock. */
@@ -506,7 +512,7 @@ export function buildYard(input: YardInput): Yard {
       return best;
     }),
     // Where no delivery point can be walked from, a stock still stands by the works.
-    around = ringOf(input.apron),
+    around = ringOf(ground, input.apron),
     placed: Partial<Record<StockKind, { place: StockPlace; rect: Rect }>> = {},
     keep: Point[] = [];
   for (const kind of ['stone', 'wood'] as const) {
@@ -549,9 +555,9 @@ export function buildYard(input: YardInput): Yard {
 }
 
 /**
- * Which builders to keep off (0 works on -x, 1 on +x): an older construction next door, facing the
- * same axis, already has one in the passage between the two walls. `neighbours` are the aprons of
- * those constructions in this building's frame.
+ * Which builders to keep off (0 works on -x, 1 on +x): an older construction next door already has
+ * its own in the passage between the two walls. `neighbours` are the aprons of those constructions
+ * in this building's frame.
  */
 export function sharedSides(apron: Rect, neighbours: readonly Rect[]): [boolean, boolean] {
   const hidden: [boolean, boolean] = [false, false],

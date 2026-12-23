@@ -397,12 +397,10 @@ export class ConstructionSites {
       height,
     });
     site.yard = yard;
-    // A neighbour facing the same axis works on its own ±x: one builder is enough in that passage.
+    // Whichever way it faces, an older neighbour's builders use that passage: one crew is enough there.
     site.hidden = sharedSides(
       asset!.data.apron,
-      older
-        .filter((other) => Math.abs(other.sin * cos - other.cos * sin) < 0.5)
-        .map((other) => localRect(site, sceneRect(other, other.asset!.data.apron))),
+      older.map((other) => localRect(site, sceneRect(other, other.asset!.data.apron))),
     );
     for (const kind of ['stone', 'wood'] as const) {
       const mesh = site.stocks[kind],

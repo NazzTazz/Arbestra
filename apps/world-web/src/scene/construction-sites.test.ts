@@ -305,6 +305,22 @@ it('gives the passage between two works to the older one, and keeps their stocks
   sites.dispose();
 });
 
+it('shares that passage whichever way the two houses face', async () => {
+  // Turned by a quarter, the younger house has its +x side to the south, against the older one.
+  const { sites } = await open(
+    [works('young', START), works('old', START - 100_000)],
+    [
+      [0, 0, 1],
+      [0, -2.5],
+    ],
+  );
+  run(sites, 40, 4);
+  expect(figures('young').map((f) => f.name)).toContain('construction-young-figure-0');
+  expect(figures('young').map((f) => f.name)).not.toContain('construction-young-figure-1');
+  expect(figures('old').map((f) => f.name)).toContain('construction-old-figure-1');
+  sites.dispose();
+});
+
 it('animates six teams at most, the nearest, at a bounded cost a frame', async () => {
   const cells = Array.from({ length: 10 }, (_, i) => works(`w${i}`, START + i)),
     { sites, roots } = await open(

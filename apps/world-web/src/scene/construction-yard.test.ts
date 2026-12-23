@@ -206,6 +206,23 @@ it('walks out with a load, hands it over and comes back empty', () => {
   expect(at(period - 0.1)).toMatchObject({ x: start.x, z: start.z, moving: false, loaded: true });
 });
 
+it('still finds grass for the house in the middle of a row', () => {
+  // Works on both sides, a building behind, and a neighbour's timber against the only open side.
+  const open = village(['-1:-1', '0:-1', '1:-1', '-1:-2', '0:-2', '1:-2']),
+    taken = [
+      { x0: -4.16, x1: -0.84, z0: -1.66, z1: 1.66 },
+      { x0: 0.84, x1: 4.16, z0: -1.66, z1: 1.66 },
+      { x0: -0.8, x1: 0.8, z0: -2.3, z1: -1.7 },
+    ],
+    input = village([], {
+      free: (x, z, r) => open.free(x, z, r) && taken.every((rect) => rectGap(x, z, rect) >= r),
+    }),
+    yard = buildYard(input);
+  expect(yard.stone).not.toBeNull();
+  expect(yard.wood).not.toBeNull();
+  expectSound(input, yard);
+});
+
 it('keeps one builder out of a passage shared with an older works next door', () => {
   const at = (x: number, z: number) => ({ x0: APRON.x0 + x, x1: APRON.x1 + x, z0: APRON.z0 + z, z1: APRON.z1 + z });
   expect(sharedSides(APRON, [at(2.5, 0)])).toEqual([false, true]);
