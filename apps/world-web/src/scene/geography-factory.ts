@@ -1,6 +1,6 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { buildingPlan, HALL_RECIPE, type BuildingRecipe } from './building-plan';
-import { TimberThatch, timberBeamGeometry } from './timber-thatch';
+import { TimberThatch, mergePieces, timberBeamGeometry } from './timber-thatch';
 import { CAMPUS_SUBCELL_UNITS, openLongitudinalJoin } from './mathematics-factory';
 import { glazeWindows } from './frosted-glass';
 import { CELL_UNITS } from './world-space';
@@ -101,7 +101,7 @@ export function buildGeography(root: Mesh, kit: TimberThatch, level: number, pha
     glazeWindows(building, plan);
     for (const mesh of building.getChildMeshes()) mesh.isPickable = false;
   }
-  const parquet = Mesh.MergeMeshes(decks, true, true);
+  const parquet = mergePieces(kit, decks);
   if (parquet) {
     parquet.parent = site;
     parquet.material = kit.wood;

@@ -105,7 +105,7 @@ export function bake(code: ConstructionCode, level: ConstructionLevel) {
     });
   });
   const site = root.metadata.constructionSite as ConstructionSiteData;
-  const tracks = [...site.builders, ...(site.rebel ? [site.rebel] : [])].map(decodeTrack);
+  const tracks = [...site.builders, ...(site.crews ?? []), ...(site.rebel ? [site.rebel] : [])].map(decodeTrack);
   return { engine, scene, kit, root, meshes, pieces, site, tracks };
 }
 export type Baked = ReturnType<typeof bake>;
@@ -155,8 +155,23 @@ function stance(track: BuilderTrack, seconds: number) {
   };
 }
 
+/** The obstacles a body standing at a point could touch, by squares of one metre. */
+function nearby(solid: readonly Box[]) {
+  const reach = Math.hypot(BUILDER.halfWidth, BUILDER.halfDepth),
+    squares = new Map<string, Box[]>();
+  for (const p of solid)
+    for (let i = Math.floor(p.x - p.hx - reach); i <= p.x + p.hx + reach; i++)
+      for (let j = Math.floor(p.z - p.hz - reach); j <= p.z + p.hz + reach; j++) {
+        const key = `${i}:${j}`,
+          square = squares.get(key);
+        if (square) square.push(p);
+        else squares.set(key, [p]);
+      }
+  return (x: number, z: number) => squares.get(`${Math.floor(x)}:${Math.floor(z)}`) ?? [];
+}
+
 export function contacts({ pieces, tracks, site }: Baked, step = 0.1) {
-  const solid = obstacles(pieces),
+  const near = nearby(obstacles(pieces)),
     hits: string[] = [];
   const { halfWidth: w, halfDepth: d, height } = BUILDER;
   let positions = 0;
@@ -165,7 +180,7 @@ export function contacts({ pieces, tracks, site }: Baked, step = 0.1) {
       const s = stance(track, t);
       if (s.gesture === Gesture.Away) continue;
       positions++;
-      for (const p of solid) {
+      for (const p of near(s.x, s.z)) {
         if (p.birth - 0.15 > t || p.death < t || s.y + 0.03 >= p.y + p.hy || s.y + height <= p.y - p.hy) continue;
         const dx = p.x - s.x,
           dz = p.z - s.z;

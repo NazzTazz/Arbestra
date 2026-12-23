@@ -17,6 +17,7 @@ import {
   CONSTRUCTION_VERSION,
   encodeTrack,
   NEVER,
+  type BuilderTrack,
   type ConstructionMeshData,
   type ConstructionSiteData,
   type PieceTiming,
@@ -25,17 +26,31 @@ import { category, planConstruction, type Box, type Piece } from './construction
 import { planSawmill } from './construction-sawmill';
 import { planStonemason } from './construction-stonemason';
 import { planTownHall } from './construction-town-hall';
+import { isTransplanted, planUniversity } from './construction-university';
 import { buildSawmill } from './sawmill-factory';
 import { buildStonemason } from './stonemason-factory';
 import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildUniversity } from './university-factory';
 
-export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams' | 'sawmill' | 'town-hall' | 'stonemason';
-/** Level 3: the sawmill only. */
+export type ConstructionCode =
+  | 'dwelling'
+  | 'dwelling-logs'
+  | 'dwelling-beams'
+  | 'sawmill'
+  | 'town-hall'
+  | 'stonemason'
+  | 'university';
+/** Level 3: the sawmill and the university. */
 export type ConstructionLevel = 1 | 2 | 3;
 /** Nominal duration of the works of each level. */
 const CONSTRUCTION_SECONDS: Record<ConstructionLevel, number> = { 1: 60, 2: 120, 3: 240 },
   /** The town hall only has works at level 2: a village starts with its level 1. */
-  TOWN_HALL_SECONDS = 600;
+  TOWN_HALL_SECONDS = 600,
+  UNIVERSITY_SECONDS: Record<ConstructionLevel, number> = { 1: 600, 2: 1200, 3: 2400 };
+/** Samples kept of the university's tracks: six builders for up to forty minutes. */
+const UNIVERSITY_SAMPLES = 2;
+/** These are assemblies of placed meshes. */
+const ASSEMBLED: readonly ConstructionCode[] = ['town-hall', 'stonemason', 'university'];
 /** The pallet shares the stones' mesh and material: tinted back to oak. */
 const PALLET_TINT = [0.64, 0.5, 0.34, 1];
 const WHITE = [1, 1, 1, 1];
@@ -201,8 +216,10 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     if (code === 'sawmill') buildSawmill(root, kit, of);
     else if (code === 'town-hall' && of === 2) buildTownHallMarket(root, kit, 'finished', null, false, 'shell');
     else if (code === 'stonemason') buildStonemason(root, kit, 'finished', false);
+    else if (code === 'university')
+      buildUniversity(root, kit, of, 'finished', of - 1, { mathematics: false, astronomy: false });
     else kit.build(root, factoryPlan(code, of, 'finished'));
-    return code === 'town-hall' || code === 'stonemason' ? flattened(root, name) : root;
+    return ASSEMBLED.includes(code) ? flattened(root, name) : root;
   };
   const root = model('construction-asset', level),
     finished = piecesOf(root, kit.stone);
@@ -212,14 +229,20 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
   if (previous) {
     const before = piecesOf(previous, kit.stone),
       after = new Set(finished.map((piece) => piece.key)),
-      had = new Set(before.map((piece) => piece.key));
-    added = finished.filter((piece) => !had.has(piece.key));
-    removed = before.filter((piece) => !after.has(piece.key));
+      had = new Set(before.map((piece) => piece.key)),
+      moved = (piece: ModelPiece) => code === 'university' && isTransplanted(level, piece);
+    added = finished.filter((piece) => !had.has(piece.key) || moved(piece));
+    removed = before.filter((piece) => !after.has(piece.key) || moved(piece));
   }
-  const seconds = code === 'town-hall' ? TOWN_HALL_SECONDS : CONSTRUCTION_SECONDS[level];
+  const seconds =
+    code === 'town-hall'
+      ? TOWN_HALL_SECONDS
+      : (code === 'university' ? UNIVERSITY_SECONDS : CONSTRUCTION_SECONDS)[level];
   const stonemason = code === 'stonemason' ? planStonemason({ added, seconds }) : null,
+    university = code === 'university' ? planUniversity({ level, added, removed, seconds }) : null,
     plan =
       stonemason ??
+      university ??
       (code === 'town-hall'
         ? planTownHall({ added, removed, seconds })
         : code === 'sawmill'
@@ -298,7 +321,8 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     names.set(tag, [tag.name]);
   }
 
-  const { apron } = plan;
+  const { apron } = plan,
+    track = (of: BuilderTrack) => encodeTrack(of, university ? UNIVERSITY_SAMPLES : 1);
   const site: ConstructionSiteData = {
     version: CONSTRUCTION_VERSION,
     seconds,
@@ -311,7 +335,12 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     gates: plan.gates.map(({ x, z }) => ({ x: millimetre(x), z: millimetre(z) })),
     phases: plan.phases.map(({ label, at }) => ({ label, at: millimetre(at) })),
     woodFrom: millimetre(plan.woodFrom),
-    builders: [encodeTrack(plan.tracks[0]), encodeTrack(plan.tracks[1])],
+    builders: [track(plan.tracks[0]), track(plan.tracks[1])],
+    ...(university && {
+      crews: university.crews.map(track),
+      yard: university.yard,
+      rest: millimetre(university.rest),
+    }),
     ...(stonemason && { rebel: encodeTrack(stonemason.rebel), rest: millimetre(stonemason.rest) }),
   };
   root.metadata = { constructionSite: site };

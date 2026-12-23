@@ -4394,13 +4394,16 @@ export class BabylonVillageScene {
     body.position.copyFrom(this.#universityCentre(site));
     body.rotation.y = ((site.building?.quarterTurns ?? 0) * Math.PI) / 2;
     const level = site.building!.targetLevel ?? site.building!.level;
-    const phase = site.building!.status === 'under-construction' ? 'works' : 'finished';
+    if (site.building!.status === 'under-construction') {
+      this.#constructionSites.add(body, `university-${level}-chantier`, site.building!.id);
+      return this.#registerStructure(body);
+    }
     const monuments = {
       mathematics: (this.#state!.science?.levels.mathematics ?? 0) >= 3,
       astronomy: (this.#state!.science?.levels.astronomy ?? 0) >= 1,
     };
-    this.#loadBuildingAsset(body, `university-${level}-${phase}`, () => {
-      if (phase === 'finished' && (monuments.mathematics || monuments.astronomy)) {
+    this.#loadBuildingAsset(body, `university-${level}-finished`, () => {
+      if (monuments.mathematics || monuments.astronomy) {
         this.#timberThatch ??= new TimberThatch(this.#scene);
         buildUniversityMonuments(body, this.#timberThatch, monuments);
       }

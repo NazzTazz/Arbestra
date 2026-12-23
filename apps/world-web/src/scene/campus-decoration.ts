@@ -2,7 +2,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { TimberThatch } from './timber-thatch';
+import { TimberThatch, mergePieces } from './timber-thatch';
 
 /** Campus scenery only: no natural feature, deposit, occupancy or harvesting target. */
 export function buildCampusTrees(root: Mesh, kit: TimberThatch) {
@@ -54,7 +54,7 @@ export function buildCampusTrees(root: Mesh, kit: TimberThatch) {
     }
   }
   for (const [index, meshes] of [trunks, lower, upper].entries()) {
-    const merged = Mesh.MergeMeshes(meshes, true, true);
+    const merged = mergePieces(kit, meshes);
     if (!merged) continue;
     merged.name = `campus-decorative-trees-${index}`;
     merged.parent = root;

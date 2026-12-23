@@ -3,7 +3,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { buildingPlan, HALL_RECIPE, type BuildingPlan, type BuildingRecipe } from './building-plan';
 import { CELL_UNITS } from './world-space';
-import { TimberThatch, stoneBlockGeometry } from './timber-thatch';
+import { TimberThatch, mergePieces, stoneBlockGeometry } from './timber-thatch';
 import { glazeWindows } from './frosted-glass';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { VillageBraziers } from './village-braziers';
@@ -173,6 +173,8 @@ function mathematicsPlatform(parent: Mesh, kit: TimberThatch, level: number) {
       );
   }
   const merged = new Mesh('mathematics-stone-platform', kit.scene);
+  if (kit.recordPieces)
+    merged.metadata = { buildingPieces: parts.map((p) => ({ name: p.name, count: p.getTotalVertices() })) };
   BuildingGeometry.merge(parts).applyToMesh(merged);
   merged.name = 'mathematics-stone-platform';
   merged.parent = parent;
@@ -212,7 +214,7 @@ function mathematicsPortico(parent: Mesh, kit: TimberThatch, platformHeight: num
   }
   if (phase === 'finished')
     block('mathematics-portico-stone-canopy', 0, roofBottom + course / 2, 4 * unit, 8 * unit, course, 3 * unit);
-  const merged = Mesh.MergeMeshes(parts, true, true);
+  const merged = mergePieces(kit, parts);
   if (!merged) throw new Error('Mathematics portico geometry merge failed');
   merged.name = 'mathematics-stone-portico';
   merged.parent = parent;

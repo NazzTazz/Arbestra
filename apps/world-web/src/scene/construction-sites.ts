@@ -58,9 +58,10 @@ export interface SiteHooks {
 
 /** Sites with a crew at once, the nearest in view; the others rise without builders. */
 const TEAMS = 6;
-/** Two builders, two carriers, a mason and, at some works, a rebel. */
-const TEAM_SIZE = 6;
-const REBEL = 5;
+/** Two builders, two carriers, a mason and, at some works, a rebel or two more crews of two. */
+const TEAM_SIZE = 10;
+const REBEL = 5,
+  CREWS = 6;
 /** Room for one figure, its load and the frame of lag of the frustum planes. */
 const FIGURE_REACH = 0.9;
 /** A figurine's origin above its soles. */
@@ -76,8 +77,9 @@ interface Asset {
   /** Furthest a builder goes from the middle of the works; carriers go as far as the stocks. */
   reach: number;
   data: ConstructionSiteData;
-  /** The two builders', then the rebel's if there is one. */
-  tracks: [BuilderTrack, BuilderTrack, BuilderTrack?];
+  builders: [BuilderTrack, BuilderTrack];
+  /** What the other figures follow, if there are any: the rebel, then the other crews. */
+  others: Array<{ index: number; track: BuilderTrack }>;
 }
 interface Figure {
   /** Where it stands; nothing hangs from it, all the figures being one mesh. */
@@ -102,7 +104,7 @@ interface Site {
   /** The building's frame without its mesh: stocks and crew, which are never picked. */
   node: TransformNode;
   crew: TransformNode;
-  /** Builders 0 and 1, carriers 2 and 3, mason 4, rebel 5; built when first shown. */
+  /** Builders 0 and 1, carriers 2 and 3, mason 4, rebel 5, other crews from 6; built when first shown. */
   figures: Array<Figure | undefined>;
   asset: Asset | null;
   /** Instances that read the clock: the model's own, and the demolition red's copies. */
@@ -131,14 +133,13 @@ function assetOf(container: AssetContainer, key: string): Asset {
     | ConstructionSiteData
     | undefined;
   if (data?.version !== CONSTRUCTION_VERSION) throw new Error(`Unsupported construction model: ${key}`);
-  const tracks: Asset['tracks'] = [decodeTrack(data.builders[0]), decodeTrack(data.builders[1])];
-  if (data.rebel) tracks.push(decodeTrack(data.rebel));
-  let reach = 0;
-  for (const track of tracks)
-    if (track)
-      for (let i = 0; i < track.samples; i++)
-        reach = Math.max(reach, Math.hypot(track.x[i]!, track.y[i]!, track.z[i]!));
-  asset = { data, tracks, reach };
+  const builders: Asset['builders'] = [decodeTrack(data.builders[0]), decodeTrack(data.builders[1])],
+    others: Asset['others'] = (data.crews ?? []).map((track, i) => ({ index: CREWS + i, track: decodeTrack(track) }));
+  if (data.rebel) others.push({ index: REBEL, track: decodeTrack(data.rebel) });
+  let furthest = 0;
+  for (const { samples, x, y, z } of [...builders, ...others.map((other) => other.track)])
+    for (let i = 0; i < samples; i++) furthest = Math.max(furthest, x[i]! ** 2 + y[i]! ** 2 + z[i]! ** 2);
+  asset = { data, builders, others, reach: Math.sqrt(furthest) };
   prepareConstruction(container);
   assets.set(container, asset);
   return asset;
@@ -434,6 +435,7 @@ export class ConstructionSites {
         const ground = this.hooks.height(sceneX(lx, lz), sceneZ(lx, lz));
         return ground === null ? null : ground - root.position.y;
       };
+    if (asset!.data.yard) return this.#settle(site, asset!.data.yard, height);
     const steps = yardSteps({
       apron: asset!.data.apron,
       gates: asset!.data.gates,
@@ -507,10 +509,10 @@ export class ConstructionSites {
       else this.#hide(site, 2 + k);
     }
     this.#mason(site, elapsed, since, over < Infinity);
-    if (site.asset!.tracks[2]) this.#builder(site, REBEL, elapsed, site.asset!.tracks[2]);
+    for (const { index, track } of site.asset!.others) this.#builder(site, index, elapsed, track);
   }
 
-  #builder(site: Site, index: number, elapsed: number, track = site.asset!.tracks[index]!): void {
+  #builder(site: Site, index: number, elapsed: number, track = site.asset!.builders[index]!): void {
     const point = sampleTrack(track, site.seconds, this.#point),
       next = this.#next;
     if (point.gesture === Gesture.Away) return this.#hide(site, index);

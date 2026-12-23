@@ -1,7 +1,7 @@
-# Chantiers animés — maisons, scierie, hôtel de ville et tailleur de pierre se construisent pièce par pièce
+# Chantiers animés — maisons, scierie, hôtel de ville, tailleur de pierre et université se construisent pièce par pièce
 
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
-- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : validé le 23 décembre** (§10). **Tailleur de pierre : livré sur dev, à valider** (§11).
+- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : validé le 23 décembre** (§10). **Tailleur de pierre : validé le 24 décembre** (§11). **Université : sur dev, à valider** (§12).
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.
 - **Demande** : Tristan, 23 décembre : « franchement très réussi, ça me va. lance l'implémentation ingame, avec adaptation de l'emplacement des stocks de matériaux en fonction des cases disponibles dans les villages. on ne mobilise pas d'habitants. »
 - **Remplace**, pour les maisons seulement, la règle « une seule étape `travaux`, mesh fixe » de [SPEC-FACTORY-BATIMENTS](SPEC-FACTORY-BATIMENTS.md).
@@ -308,4 +308,30 @@ Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,
 - Le portable était nettement plus lent que lors de la mesure du §10 (3,2 ms de médiane) : cause non mesurée. Seul l'écart entre les deux clients se lit ici.
 - Le calcul des équipes n'a pas été mesuré à part ; il compte une figurine de plus pendant 12 s, et un test borne ses lectures du terrain.
 
-**Reste à voir** : recette de Tristan ; commande réelle et achèvement ; scène de jour ; fluidité sur son poste.
+**Recette de Tristan** : validée le 24 décembre sur dev. **Reste à voir** : la fluidité sur son poste.
+
+## 12. Université
+
+**Demandé** par Tristan le 24 décembre, après sa recette du tailleur de pierre : « lance le chantier animé de l'université ».
+
+**Trois chantiers**, durées du serveur inchangées : construction 600 s, niveau 2 en 1 200 s, niveau 3 en 2 400 s. **Trois équipes de deux bâtisseurs travaillent en même temps**, une par département, chacune occupée jusqu'au bout. Comme à l'hôtel de ville, un niveau ne démonte que ce qui change.
+
+| Département | Niveau 1 | Niveau 2 | Niveau 3 |
+| --- | --- | --- | --- |
+| Médecine | murs et toit plat du corps principal, puis trois arbres | trois arbres déracinés, façade percée, deux ailes, arbres replantés | toit déposé, étage posé en gardant les ailes |
+| Géographie | trois modules côte à côte, puis trois arbres | un arbre déraciné, toit du module central déposé, second étage, arbre replanté | étage du module nord, puis troisième étage du module central |
+| Mathématiques | perron et escalier, corps, salle vitrée et sa charpente, portique, un arbre | portique, salle vitrée et toit déposés, perron relevé et avancé, étage de plus, salle vitrée et portique remontés | de même, avec les deux annexes |
+
+**Choix de l'implémentation, à juger à la recette** :
+
+- les stocks, les deux porteurs et le tailleur de blocs occupent **la pelouse du campus**, à des places fixes : ni les voisins ni la forêt ne les déplacent ;
+- le mur ouest de la médecine est au bord de l'emprise : de ce côté, les planches tiennent sur des consoles, sans poteau, et les bâtisseurs restent face au mur ;
+- les vitrages, les braseros du niveau 3 et les monuments scientifiques n'apparaissent qu'à l'achèvement, comme avant.
+
+**Code.** `construction-university.ts` porte l'ordre de pose. Ses bâtisseurs suivent des parcours libres (`Path`), là où ceux des maisons font le demi-tour d'un rectangle ; les deux répondent à la même interface, `Walkway`. Le modèle de chantier gagne deux données facultatives : `crews` (les équipes de plus) et `yard` (des stocks et des porteurs déjà placés à la compilation, donc aucune recherche en jeu). Les trajets de l'université gardent une position sur deux (0,1 s). Les neuf modèles `university-*-works*` (3,72 Mo) laissent la place à trois `university-*-chantier` (0,79, 1,19 et 1,67 Mo). Les onze chantiers des autres bâtiments, recalculés avec le code d'avant et celui d'après, sont identiques.
+
+**Preuves** (24 décembre).
+
+- Compilateur : 3 890, 7 043 et 10 853 pièces ; aucun contact entre un bâtisseur et une pièce présente ; aucun échafaudage dans un arbre ; 2,6 m/s au plus, aucun saut ; plus de 80 % du temps de chaque bâtisseur au travail ; le résultat a exactement les sommets du modèle fini, vitrages à part.
+- Débordement : 6,73 m et 7,93 m du centre, pour un mur voisin à 6,66 m et 7,91 m. L'épaule d'un bâtisseur qui se tourne peut donc traverser de sept centimètres un mur collé à l'ouest. Laissé tel quel.
+- **Pas encore faits** : le contrôle visuel en jeu, le raccord avec le modèle fini et la mesure de fluidité avant et après. Ils attendent le portable du travail.

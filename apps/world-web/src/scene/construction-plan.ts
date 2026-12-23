@@ -107,14 +107,26 @@ const union = (rects: readonly Rect[]): Rect => ({
   z1: Math.max(...rects.map((r) => r.z1)),
 });
 
+/** The line a builder walks to work on a wall, from its ladder on. */
+export interface Walkway {
+  readonly length: number;
+  /** Distances at which it turns. */
+  readonly corners: readonly number[];
+  /** The point at that distance, with its outward normal. */
+  at(sign: number, along: number): { x: number; z: number; nx: number; nz: number };
+  /** Where one stands to work on a piece at (x, z). */
+  project(sign: number, x: number, z: number): number;
+}
+
 /** The half ring one builder walks: middle of the z0 façade, corner, long side,
  * corner, middle of the z1 façade. `sign` picks the half, `along` the distance. */
-export class Lane {
+export class Lane implements Walkway {
   readonly ring: Rect;
   readonly middle: number;
   readonly halfWidth: number;
   readonly depth: number;
   readonly length: number;
+  readonly corners: readonly number[];
   constructor(
     readonly wall: Rect,
     offsetX: number,
@@ -125,15 +137,14 @@ export class Lane {
     this.halfWidth = this.ring.x1 - this.middle;
     this.depth = this.ring.z1 - this.ring.z0;
     this.length = 2 * this.halfWidth + this.depth;
+    this.corners = [this.halfWidth, this.halfWidth + this.depth];
   }
-  /** The point at that distance, with its outward normal. */
   at(sign: number, along: number) {
     if (along < this.halfWidth) return { x: this.middle + sign * along, z: this.ring.z0, nx: 0, nz: -1 };
     if (along < this.halfWidth + this.depth)
       return { x: this.middle + sign * this.halfWidth, z: this.ring.z0 + along - this.halfWidth, nx: sign, nz: 0 };
     return { x: this.middle + sign * (this.length - along), z: this.ring.z1, nx: 0, nz: 1 };
   }
-  /** Where one stands to work on a piece of the wall at (x, z). */
   project(sign: number, x: number, z: number) {
     const toFront = z - this.wall.z0,
       toBack = this.wall.z1 - z,
@@ -338,7 +349,7 @@ export type BuilderIndex = (typeof BUILDERS)[number];
 export const SIGN = [-1, 1] as const;
 export const both = <T>(make: (builder: BuilderIndex) => T): Pair<T> => [make(0), make(1)];
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
   z: number;
@@ -625,7 +636,7 @@ function climbLegs(tier: Tier, sign: number, from: number, to: number, z: number
 }
 
 /** Straight across, rising before a step up and dropping after a step down. */
-function stepped(a: Point, b: Point, ground: Height): Point[] {
+export function stepped(a: Point, b: Point, ground: Height): Point[] {
   const path = [a];
   let y = a.y;
   for (let i = 0; i <= 14; i++) {
@@ -684,7 +695,7 @@ export class Crew {
   protected placed = false;
   constructor(protected lane: Lane) {}
   /** The lane each builder walks: the same for both, unless the building is not symmetrical. */
-  protected lanes(): Pair<Lane> {
+  protected lanes(): Pair<Walkway> {
     return [this.lane, this.lane];
   }
 
@@ -706,8 +717,7 @@ export class Crew {
         to = target[builder],
         count = Math.max(1, Math.ceil(Math.abs(to - from) / 0.08));
       const stops = Array.from({ length: count + 1 }, (_, i) => from + ((to - from) * i) / count);
-      for (const corner of [lane.halfWidth, lane.halfWidth + lane.depth])
-        if ((corner - from) * (corner - to) < 0) stops.push(corner);
+      for (const corner of lane.corners) if ((corner - from) * (corner - to) < 0) stops.push(corner);
       stops.sort((a, b) => (a - b) * Math.sign(to - from || 1));
       return stops.map((along) => {
         const p = lane.at(SIGN[builder], along);

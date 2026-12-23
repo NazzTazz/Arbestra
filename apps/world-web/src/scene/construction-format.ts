@@ -8,6 +8,8 @@
  * works (`ConstructionSiteData.seconds`); the scene scales the server's dates
  * onto them, so one asset serves any duration.
  */
+import type { Yard } from './construction-yard';
+
 export const CONSTRUCTION_VERSION = 1;
 /** Fixed sampling step of the builders' tracks, nominal seconds. */
 export const TRACK_STEP = 0.05;
@@ -71,6 +73,8 @@ export interface EncodedTrack {
   tz: number[];
   /** gesture, samples, gesture, samples… */
   gestures: number[];
+  /** Seconds from one sample to the next, when it is not `TRACK_STEP`. */
+  step?: number;
 }
 /** `metadata.constructionSite` of the baked root. */
 export interface ConstructionSiteData {
@@ -85,6 +89,10 @@ export interface ConstructionSiteData {
   woodFrom: number;
   /** Builder 0 works on -x, builder 1 on +x. */
   builders: [EncodedTrack, EncodedTrack];
+  /** The builders of the other crews, two by two, when the works have more than one. */
+  crews?: EncodedTrack[];
+  /** Stocks and carriers of works that have ground of their own: the village has no say. */
+  yard?: Yard;
   /** Paints what nobody asked for, once the works are over; `Away` the rest of the time. */
   rebel?: EncodedTrack;
   /** When carriers and mason stop, if it is before the end. */
@@ -93,6 +101,8 @@ export interface ConstructionSiteData {
 
 export interface BuilderTrack {
   samples: number;
+  /** Seconds from one sample to the next. */
+  step?: number;
   x: Float32Array;
   y: Float32Array;
   z: Float32Array;
@@ -113,10 +123,12 @@ export interface BuilderPoint {
 
 const AXES = ['x', 'y', 'z', 'tx', 'ty', 'tz'] as const;
 
-export function encodeTrack(track: BuilderTrack): EncodedTrack {
+/** Keeps one sample out of `every`: long works are read just as smoothly from fewer. */
+export function encodeTrack(track: BuilderTrack, every = 1): EncodedTrack {
+  const kept = <T extends Float32Array | Uint8Array>(values: T) => values.filter((_, i) => i % every === 0);
   const deltas = (values: Float32Array) => {
     let previous = 0;
-    return Array.from(values, (value) => {
+    return Array.from(kept(values), (value) => {
       const mm = Math.round(value * 1000),
         delta = mm - previous;
       previous = mm;
@@ -124,7 +136,7 @@ export function encodeTrack(track: BuilderTrack): EncodedTrack {
     });
   };
   const gestures: number[] = [];
-  for (const gesture of track.gesture)
+  for (const gesture of kept(track.gesture))
     if (gestures.length && gestures[gestures.length - 2] === gesture) gestures[gestures.length - 1]!++;
     else gestures.push(gesture, 1);
   return {
@@ -135,6 +147,7 @@ export function encodeTrack(track: BuilderTrack): EncodedTrack {
     ty: deltas(track.ty),
     tz: deltas(track.tz),
     gestures,
+    ...(every > 1 && { step: every * TRACK_STEP }),
   };
 }
 
@@ -156,6 +169,7 @@ export function decodeTrack(encoded: EncodedTrack): BuilderTrack {
   if (samples < 2 || at !== samples) throw new Error('Invalid construction track');
   return {
     samples,
+    step: encoded.step ?? TRACK_STEP,
     x: values(encoded.x),
     y: values(encoded.y),
     z: values(encoded.z),
@@ -168,7 +182,7 @@ export function decodeTrack(encoded: EncodedTrack): BuilderTrack {
 
 /** O(1), allocates nothing: read once per builder and per frame. */
 export function sampleTrack(track: BuilderTrack, seconds: number, out: BuilderPoint): BuilderPoint {
-  const at = Math.max(0, Math.min(track.samples - 1.001, seconds / TRACK_STEP)),
+  const at = Math.max(0, Math.min(track.samples - 1.001, seconds / (track.step ?? TRACK_STEP))),
     i = Math.floor(at),
     f = at - i;
   for (const axis of AXES) {

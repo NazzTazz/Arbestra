@@ -25,6 +25,8 @@ export interface YardInput {
   /** A road cell or a displayed path. */
   path(x: number, z: number): boolean;
   height(x: number, z: number): number | null;
+  /** The walk to leave between a stock and its nearest delivery point, when there is room to choose. */
+  carry?: number;
 }
 /** A stock's centre; `turns` 1 lays it across. */
 export interface StockPlace extends Point {
@@ -323,7 +325,11 @@ function* placeStock(
       // Against its delivery point a stock would leave its carriers nothing to walk. Between equal
       // walks, stone goes to one side and timber to the other: room for both in a single cell.
       const walk = steps * STEP,
-        cost = walk + Math.max(0, MIN_CARRY - walk) * 2 + (kind === 'stone' ? x : -x) * 0.02 + Math.abs(z) * 0.01;
+        cost =
+          walk +
+          Math.max(0, (input.carry ?? MIN_CARRY) - walk) * 2 +
+          (kind === 'stone' ? x : -x) * 0.02 +
+          Math.abs(z) * 0.01;
       if (cost >= score) continue;
       if (!under.every((delta) => ground.walkable(n + delta))) continue;
       const place = { x, z, turns: turns as 0 | 1 },

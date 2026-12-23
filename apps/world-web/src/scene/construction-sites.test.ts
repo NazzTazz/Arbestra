@@ -19,12 +19,13 @@ import {
   encodeTrack,
   Gesture,
   NEVER,
+  sampleTrack,
   type BuilderTrack,
   type ConstructionSiteData,
 } from './construction-format';
 import { CONSTRUCTION_CLOCK } from './construction-shader';
 import { ConstructionGround, ConstructionSites, type SiteHooks } from './construction-sites';
-import { rectGap } from './construction-yard';
+import { buildYard, rectGap } from './construction-yard';
 import { DemolitionTint } from './demolition-tint';
 import { Held } from './crew-figures';
 
@@ -304,6 +305,57 @@ it('lets a rebel in for a while, once everybody has stopped', async () => {
   run(sites, 97, 2);
   expect(figures('a')).toHaveLength(5);
   sites.dispose();
+});
+
+it('puts three crews at work on ground of their own, without asking the village for any', async () => {
+  const yard = buildYard({
+    apron: APRON,
+    gates: [
+      { x: -0.63, z: -1.85 },
+      { x: 0.63, z: -1.85 },
+    ],
+    stone: true,
+    wood: true,
+    free: () => true,
+    path: () => false,
+    height: () => 0,
+  });
+  more = { crews: [-3, 3, -5, 5].map(track), yard };
+  const { sites } = await open([works('a')], [[0, 0]]);
+  run(sites, 40, 2);
+  expect(hooks.free).not.toHaveBeenCalled();
+  for (const kind of ['stone', 'wood'] as const) {
+    const { x, z } = stock('a', kind).position;
+    expect([x, z]).toEqual([yard[kind]!.x, yard[kind]!.z]);
+  }
+  // Six builders, two carriers and a mason: one look at the ground each at most.
+  expect(figures('a')).toHaveLength(9);
+  expect(drawn()).toHaveLength(9);
+  heightCalls = 0;
+  run(sites, 40, 100);
+  expect(heightCalls).toBeLessThanOrEqual(160 * 9);
+  expect([6, 7, 8, 9].map((k) => figure('a', k).position.x)).toEqual(
+    [-3.9, 3.9, -6.5, 6.5].map((x) => expect.closeTo(x, 2)),
+  );
+  // The village changed around: the yard stays where it is.
+  hooks.surroundings = () => 'changed';
+  sites.refresh();
+  run(sites, 41, 2);
+  expect(hooks.free).not.toHaveBeenCalled();
+  sites.dispose();
+});
+
+it('reads a track kept at one sample out of two as the whole one', () => {
+  const whole = decodeTrack(track(1)),
+    half = decodeTrack(encodeTrack(whole, 2)),
+    point = () => ({ x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, gesture: Gesture.Idle });
+  expect(half.samples).toBe(Math.ceil(whole.samples / 2));
+  for (const at of [3.05, 19, 24.3, 61, 99]) {
+    const a = sampleTrack(whole, at, point()),
+      b = sampleTrack(half, at, point());
+    expect(b.gesture).toBe(a.gesture);
+    for (const axis of ['x', 'y', 'z', 'tz'] as const) expect(b[axis]).toBeCloseTo(a[axis], 2);
+  }
 });
 
 it('spreads the placing of a yard over the frames', async () => {
