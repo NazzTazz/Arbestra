@@ -105,7 +105,8 @@ export function bake(code: ConstructionCode, level: ConstructionLevel) {
     });
   });
   const site = root.metadata.constructionSite as ConstructionSiteData;
-  return { engine, scene, kit, root, meshes, pieces, site, tracks: site.builders.map(decodeTrack) };
+  const tracks = [...site.builders, ...(site.rebel ? [site.rebel] : [])].map(decodeTrack);
+  return { engine, scene, kit, root, meshes, pieces, site, tracks };
 }
 export type Baked = ReturnType<typeof bake>;
 
@@ -162,6 +163,7 @@ export function contacts({ pieces, tracks, site }: Baked, step = 0.1) {
   for (let t = 0; t <= site.seconds; t += step)
     for (const [builder, track] of tracks.entries()) {
       const s = stance(track, t);
+      if (s.gesture === Gesture.Away) continue;
       positions++;
       for (const p of solid) {
         if (p.birth - 0.15 > t || p.death < t || s.y + 0.03 >= p.y + p.hy || s.y + height <= p.y - p.hy) continue;
@@ -196,6 +198,7 @@ export function overflow({ pieces, tracks, site }: Baked) {
   for (const track of tracks)
     for (let t = 0; t <= site.seconds; t += TRACK_STEP) {
       const s = stance(track, t);
+      if (s.gesture === Gesture.Away) continue;
       x = Math.max(x, Math.abs(s.x) + s.reachX);
       z = Math.max(z, Math.abs(s.z) + s.reachZ);
       speed = Math.max(speed, s.speed);

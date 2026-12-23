@@ -2407,7 +2407,8 @@ export class BabylonVillageScene {
                 ? this.#createFactoryBuilding(site, plans.get(key)!)
                 : site.building?.type === 'town-hall' && (site.building.targetLevel ?? site.building.level) >= 2
                   ? this.#createTownHall(site)
-                  : site.building?.status === 'under-construction' && site.building.type !== 'sawmill'
+                  : site.building?.status === 'under-construction' &&
+                      !['sawmill', 'stonemason'].includes(site.building.type)
                     ? this.#createConstructionSite(site)
                     : site.footprint?.buildingType === 'garden'
                       ? this.#createGardenExtension(site)
@@ -4323,6 +4324,11 @@ export class BabylonVillageScene {
       const body = new BabylonMesh(`stonemason-${site.building.id}`, this.#scene);
       body.position.copyFrom(this.#universityCentre(site));
       body.rotation.y = ((site.building.quarterTurns ?? 0) * Math.PI) / 2;
+      // Its trodden yard and the stocks around it need no shadow of the finished workshop.
+      if (site.building.status === 'under-construction') {
+        this.#constructionSites.add(body, 'stonemason-1-chantier', site.building.id);
+        return this.#registerStructure(body);
+      }
       this.#timberThatch ??= new TimberThatch(this.#scene);
       if (buildingAssets['stonemason-1-finished']) this.#loadBuildingAsset(body, 'stonemason-1-finished');
       else

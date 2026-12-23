@@ -354,11 +354,14 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
   let masonry: Mesh | undefined;
   for (const [material, pieces] of batches) {
     const mesh = new Mesh(`stonemason-${material.name}`, kit.scene);
+    // Merging grows the first piece: they are counted before.
+    const buildingPieces = pieces.map((p) => ({ name: p.name, count: p.getTotalVertices() }));
     BuildingGeometry.merge(pieces).applyToMesh(mesh);
     mesh.material = material;
     mesh.parent = root;
     mesh.isPickable = false;
     mesh.receiveShadows = true;
+    if (kit.recordPieces) mesh.metadata = { buildingPieces };
     if (material === kit.stone) masonry = mesh;
   }
   if (!works && masonry) {

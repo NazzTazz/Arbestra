@@ -33,15 +33,22 @@ export interface FigureLook {
   style: number;
 }
 /** What a builder holds. */
-export const Held = { Nothing: 0, Mallet: 10, Block: 11, Plank: 12 } as const;
+export const Held = { Nothing: 0, Mallet: 10, Block: 11, Plank: 12, Brush: 13 } as const;
 export type Held = (typeof Held)[keyof typeof Held];
 
 /** The parts of a figurine: its body, its waist, then its limbs as buildWorkerFigure lists them. */
-const RIGHT_ARM = 3;
+const WAIST = 1,
+  LEFT_ARM = 2,
+  RIGHT_ARM = 3;
 /** Colours a vertex takes: the instance's three, then the same for everybody. */
 const SLOTS = ['skin', 'clothes', 'hair', 'pants', 'white', 'stone', 'timber'] as const;
 type Slot = (typeof SLOTS)[number];
 const LOOK_BASE = 8;
+/** The clothes of a rebel: these, a beret and a scarf over the nose, where a crew wears its caps. */
+export const REBEL_CLOTHES = LOOK_BASE - 1;
+const REBEL_TUNIC = { r: 0.17, g: 0.15, b: 0.2 };
+/** Who wears a piece. */
+const Worn = { All: 0, Crew: 1, Rebel: 2 } as const;
 
 const FIGURE = 'crewVertex';
 const LIMBS = 'crewLimbs';
@@ -49,7 +56,7 @@ const LOOK = 'crewLook';
 
 /**
  * Where a vertex of a figurine is, in the figurine's frame; exported whole so that a shadow pass can
- * bend the same way. `vertex`: part, slot, and the option it belongs to (0: worn by all).
+ * bend the same way. `vertex`: part, slot, the option it belongs to (0: none), who wears it.
  * `limbs`: left arm, right arm, left leg, right leg. `look`: waist, hair style, colours, held.
  */
 export const crewMotionGlsl = (pivots: readonly Vector3[]): string => `
@@ -58,6 +65,8 @@ vec3 crewLean(vec3 v, float angle) {
   return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
 }
 bool crewHides(vec4 vertex, vec4 look) {
+  bool rebel = mod(floor(look.z / ${LOOK_BASE}.0), ${LOOK_BASE}.0) > ${REBEL_CLOTHES - 1}.5;
+  if (vertex.w > 0.5 && (vertex.w > 1.5) != rebel) return true;
   return vertex.z > 0.5 && abs(vertex.z - look.y) > 0.5 && abs(vertex.z - look.w) > 0.5;
 }
 float crewAngle(float part, vec4 limbs) {
@@ -130,7 +139,7 @@ function tintGlsl(materials: FigureMaterials): string {
 vec3 crewTint(float slot, float packed) {
   float i;
   if (slot < 0.5) { i = mod(packed, ${LOOK_BASE}.0); return ${pick(materials.skin)}; }
-  if (slot < 1.5) { i = mod(floor(packed / ${LOOK_BASE}.0), ${LOOK_BASE}.0); return ${pick(materials.clothes)}; }
+  if (slot < 1.5) { i = mod(floor(packed / ${LOOK_BASE}.0), ${LOOK_BASE}.0); return i > ${REBEL_CLOTHES - 1}.5 ? ${glsl({ x: REBEL_TUNIC.r, y: REBEL_TUNIC.g, z: REBEL_TUNIC.b })} : ${pick(materials.clothes)}; }
   if (slot < 2.5) { i = floor(packed / ${LOOK_BASE ** 2}.0); return ${pick(materials.hair)}; }
   ${fixed.join('\n  ')}
   return vec3(1.0);
@@ -142,13 +151,20 @@ const packed = (look: FigureLook) => look.skin + LOOK_BASE * look.clothes + LOOK
 /** Every piece any builder may wear or hold, as one geometry, with the pivots of the parts. */
 function figureGeometry(scene: Scene): { data: VertexData; vertices: Float32Array; pivots: Vector3[] } {
   const root = new TransformNode('construction-crew-figure', scene),
-    all: Array<{ data: VertexData; part: number; slot: Slot; option: number }> = [],
+    all: Array<{ data: VertexData; part: number; slot: Slot; option: number; worn?: number }> = [],
     worn: Array<[VillagerPiece, PieceTint, TransformNode]> = [],
     rig = buildWorkerFigure(root, (...piece) => worn.push(piece), HAIR_STYLES[0]!, 'bonnet'),
     parts = [root, rig.waist, ...rig.limbs];
   for (const [name, tint, node] of worn) {
     const part = parts.indexOf(node);
-    if (tint !== 'hair') all.push({ data: villagerPieceData(name), part, slot: tint, option: 0 });
+    if (tint !== 'hair')
+      all.push({
+        data: villagerPieceData(name),
+        part,
+        slot: tint,
+        option: 0,
+        worn: name === 'chapeau-bonnet' ? Worn.Crew : Worn.All,
+      });
     else
       HAIR_STYLES.forEach((style, i) =>
         all.push({ data: villagerPieceData(`cheveux-${style}`), part, slot: 'hair', option: i + 1 }),
@@ -164,19 +180,37 @@ function figureGeometry(scene: Scene): { data: VertexData; vertices: Float32Arra
     data.transform(Matrix.Translation(at[0], at[1], at[2]));
     all.push({ data, part: 0, slot, option });
   }
+  const beret = villagerPieceData('chapeau-beret').clone();
+  beret.colors = Array.from(beret.colors!, (v, i) => (i % 4 < 3 ? v * 0.4 : v));
+  all.push({ data: beret, part: WAIST, slot: 'white', option: 0, worn: Worn.Rebel });
+  // The scarf and its knot; the brush, its hairs and, in the other hand, the pot of paint.
+  const RED = [0.74, 0.1, 0.08, 1];
+  for (const [part, size, at, slot, colour, option] of [
+    [WAIST, [0.216, 0.075, 0.224], [0, 0.272, 0.002], 'white', RED, 0],
+    [WAIST, [0.05, 0.05, 0.05], [0, 0.265, -0.13], 'white', RED, 0],
+    [RIGHT_ARM, [0.024, 0.34, 0.024], [0, -0.36, 0], 'timber', [1, 1, 1, 1], Held.Brush],
+    [RIGHT_ARM, [0.11, 0.09, 0.045], [0, -0.57, 0], 'white', RED, Held.Brush],
+    [LEFT_ARM, [0.12, 0.11, 0.12], [0, -0.33, 0], 'white', [0.36, 0.26, 0.17, 1], Held.Brush],
+    [LEFT_ARM, [0.095, 0.02, 0.095], [0, -0.272, 0], 'white', RED, Held.Brush],
+  ] as const) {
+    const data = CreateBoxVertexData({ width: size[0], height: size[1], depth: size[2] });
+    data.transform(Matrix.Translation(at[0], at[1], at[2]));
+    data.colors = Array.from({ length: data.positions!.length / 3 }, () => [...colour]).flat();
+    all.push({ data, part, slot, option, worn: Worn.Rebel });
+  }
   const pivots = parts.map((node) => node.position.clone()),
     positions: number[] = [],
     normals: number[] = [],
     colors: number[] = [],
     indices: number[] = [],
     vertices: number[] = [];
-  for (const { data, part, slot, option } of all) {
+  for (const { data, part, slot, option, worn = Worn.All } of all) {
     const first = positions.length / 3,
       count = data.positions!.length / 3;
     for (const v of data.positions!) positions.push(v);
     for (const v of data.normals!) normals.push(v);
     for (const i of data.indices!) indices.push(first + i);
-    for (let v = 0; v < count; v++) vertices.push(part, SLOTS.indexOf(slot), option, 0);
+    for (let v = 0; v < count; v++) vertices.push(part, SLOTS.indexOf(slot), option, worn);
     if (data.colors) for (const v of data.colors) colors.push(v);
     else for (let v = 0; v < count; v++) colors.push(1, 1, 1, 1);
   }

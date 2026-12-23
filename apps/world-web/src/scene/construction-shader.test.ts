@@ -71,6 +71,33 @@ it('expands each piece onto its vertices, its trajectory turned into the mesh fr
   }
 });
 
+it('gives a painted wall its coats instead of a trajectory', async () => {
+  const { engine, scene, container, wall, site } = setup();
+  try {
+    wall.metadata.construction = {
+      role: 'paint',
+      pieces: [24, 50, NEVER, 0, 0, 0, 0, 1, 1],
+      paint: { black: 50, blackSeconds: 3, colours: 54, coloursSeconds: 4 },
+    };
+    prepareConstruction(container);
+    expect(wall.isVerticesDataPresent('constructionTime')).toBe(false);
+    const paint = wall.getVerticesData('constructionPaint')!;
+    expect(paint).toHaveLength(24 * 4);
+    expect([...paint.slice(23 * 4)]).toEqual([50, 3, 54, 4]);
+    site('a').instancedBuffers[CONSTRUCTION_CLOCK] = constructionClock(52);
+    await draw(scene);
+    const subMesh = wall.subMeshes[0]!,
+      defines = subMesh.materialDefines as unknown as Record<string, unknown>;
+    expect([defines.CONSTRUCTION, defines.CONSTRUCTION_PAINT]).toEqual([false, true]);
+    expect(subMesh.effect!.getAttributesNames()).toEqual(
+      expect.arrayContaining(['constructionPaint', CONSTRUCTION_CLOCK]),
+    );
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
 it('refuses pieces that do not cover the mesh', () => {
   const { engine, scene, container, wall } = setup();
   try {

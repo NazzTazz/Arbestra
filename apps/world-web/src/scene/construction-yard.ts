@@ -450,6 +450,18 @@ export function carrierDuring(crew: Crew, index: number, since: number, out: Car
   return 'wood';
 }
 
+/** The first moment from `until` on at which a carrier waits by its last stock, empty-handed: it can stay
+ * there for good. */
+export function carrierRest({ carriers, turns }: Crew, index: number, until: number): number {
+  const round = carriers.wood[index] ?? carriers.stone[index];
+  if (!round) return until;
+  const { period, offset, route } = round,
+    back = (2 * route.length) / CARRIER_SPEED + HANDOVER + 0.05,
+    from = carriers.wood[index] ? Math.max(until, turns[index]?.start ?? 0) : until,
+    into = wrap(from + offset, period);
+  return into >= back && into < period - PICK ? from : from + wrap(back - into, period);
+}
+
 const still = (): CarrierPose => ({ x: 0, z: 0, face: 0, moving: false, loaded: false });
 function apart(a: Carrier, b: Carrier): boolean {
   const p = still(),

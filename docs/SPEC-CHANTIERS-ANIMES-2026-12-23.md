@@ -1,7 +1,7 @@
-# Chantiers animés — maisons, scierie et hôtel de ville se construisent pièce par pièce
+# Chantiers animés — maisons, scierie, hôtel de ville et tailleur de pierre se construisent pièce par pièce
 
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
-- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : livré sur dev, à valider** (§10).
+- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : validé le 23 décembre** (§10). **Tailleur de pierre : livré sur dev, à valider** (§11).
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.
 - **Demande** : Tristan, 23 décembre : « franchement très réussi, ça me va. lance l'implémentation ingame, avec adaptation de l'emplacement des stocks de matériaux en fonction des cases disponibles dans les villages. on ne mobilise pas d'habitants. »
 - **Remplace**, pour les maisons seulement, la règle « une seule étape `travaux`, mesh fixe » de [SPEC-FACTORY-BATIMENTS](SPEC-FACTORY-BATIMENTS.md).
@@ -265,4 +265,47 @@ Coût : 0,3 à 2 ms de processeur par image avec un chantier et deux moulins à 
 
 Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,7 s à la deuxième ; l'écart disparaît dès la troisième. Une seule série, dans cet ordre : cause non mesurée.
 
-**Reste à voir** : recette de Tristan ; achèvement en jeu ; scène de jour ; fluidité sur son poste.
+**Recette de Tristan** : validée le 23 décembre sur dev. **Reste à voir** : la fluidité sur son poste.
+
+## 11. Tailleur de pierre
+
+**Demandé** par Tristan le 23 décembre, après sa recette de l'hôtel de ville : « lance le chantier animé du tailleur de pierre, en prenant en compte que le tag sur la facade arrière devrait etre fait en dernier, par un villageois rebelle ».
+
+**Un seul chantier** : la construction, 60 s au serveur, inchangées. Jusqu'ici, un tailleur en travaux s'affichait comme une simple caisse en bois. Déroulé, en secondes :
+
+| Début | Étape |
+| --- | --- |
+| 2 | échafaudage et murs, étage par étage ; un cintre en bois porte chaque arche jusqu'à sa dernière pierre |
+| 22 | charpente |
+| 27 | couverture |
+| 41 | dépose de l'échafaudage, puis bancs et pierres de la cour ; un tréteau reste « oublié » derrière |
+| 47 | tout est posé : l'équipe range ses outils, les porteurs s'arrêtent à leur stock |
+| 48 à 59 | **le tag** : un sixième villageois (béret, foulard rouge, pinceau et pot) sort de sous le toit, vérifie que personne ne regarde, saute sur le tréteau, peint le noir dans un sens et les couleurs au retour, lève les bras et repart se cacher |
+
+**Choix de l'implémentation, à juger à la recette** : le costume du rebelle, le tréteau oublié, les deux couches, les bras levés. Comme les autres bâtisseurs, ce villageois est un affichage : aucun habitant n'est mobilisé.
+
+**Code.** `construction-stonemason.ts` porte l'ordre de pose et le trajet du rebelle. Le modèle de chantier gagne deux données facultatives, `rebel` (un troisième trajet) et `rest` (la fin du travail de l'équipe), et un rôle de mesh, `paint` : le tag est découvert dans le shader, coup de pinceau après coup de pinceau, sous le pinceau. Les trois modèles fixes `stonemason-1-works*` (0,59 Mo) laissent la place à `stonemason-1-chantier` (0,75 Mo). Les dix chantiers des maisons, de la scierie et de l'hôtel de ville, recalculés avec le code d'avant et celui d'après, sont identiques.
+
+**Preuves** (23 décembre, dev local).
+
+- Compilateur : 1 148 pièces, aucun contact entre un villageois et une pièce présente ; débordement 2,705 m et 2,786 m du centre pour un mur voisin à 2,91 m ; 3,56 m/s au plus (le saut sur le tréteau) ; tag commencé près de trois secondes après la dernière pièce ; le résultat a exactement les sommets du modèle fini, tag compris.
+- Raccord : dernière image du chantier et modèle fini, quatre vues, 0, 19, 80 et 3 pixels d'écart sur 1,2 million (témoin : 0).
+- En jeu, à Bressuire, dans Chrome sur le portable, de nuit : murs, tag en cours, puis la fin en temps réel ; le rebelle est présent 12 s, puis toute l'équipe s'efface. L'état « en travaux » était substitué par un serveur de contrôle, sans commande ni changement en base. **Non joués** : la commande réelle et la scène de jour.
+
+**Mesure avant (client de l'hôtel de ville) et après**, clients compilés en production, portable en Wi-Fi, même cadre, 60 s qui couvrent les finitions et le tag. « Avant », le chantier était la caisse en bois :
+
+| | Avant | Après |
+| --- | --- | --- |
+| Village prêt, première ouverture | 4,9 s | 6,7 s |
+| Village prêt, caches chauds, deux séries | 4,2 – 4,5 s | 5,0 – 4,5 s |
+| Cadence | 59,9 – 59,9 i/s | 59,9 – 60,0 i/s |
+| Processeur par image, médiane | 12,6 – 12,2 ms | 13,6 – 12,6 ms |
+| Processeur par image, 95e centile | 16,5 – 16,1 ms | 17,5 – 16,4 ms |
+| Image la plus longue pendant les 60 s | 67 – 33 ms | 34 – 33 ms |
+| Images de plus de 200 ms au chargement | 4 | 4 |
+
+- **Budget dépassé avant comme après** : dans les cinq secondes qui suivent « village prêt », hors des 60 s mesurées, deux images de 117 et 150 ms (budget : 100 ms). La tranche n'y change rien.
+- Le portable était nettement plus lent que lors de la mesure du §10 (3,2 ms de médiane) : cause non mesurée. Seul l'écart entre les deux clients se lit ici.
+- Le calcul des équipes n'a pas été mesuré à part ; il compte une figurine de plus pendant 12 s, et un test borne ses lectures du terrain.
+
+**Reste à voir** : recette de Tristan ; commande réelle et achèvement ; scène de jour ; fluidité sur son poste.

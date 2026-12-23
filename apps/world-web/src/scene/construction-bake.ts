@@ -23,11 +23,13 @@ import {
 } from './construction-format';
 import { category, planConstruction, type Box, type Piece } from './construction-plan';
 import { planSawmill } from './construction-sawmill';
+import { planStonemason } from './construction-stonemason';
 import { planTownHall } from './construction-town-hall';
 import { buildSawmill } from './sawmill-factory';
+import { buildStonemason } from './stonemason-factory';
 import { buildTownHallMarket } from './town-hall-market-factory';
 
-export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams' | 'sawmill' | 'town-hall';
+export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams' | 'sawmill' | 'town-hall' | 'stonemason';
 /** Level 3: the sawmill only. */
 export type ConstructionLevel = 1 | 2 | 3;
 /** Nominal duration of the works of each level. */
@@ -95,8 +97,9 @@ function piecesOf(root: Mesh, stone: Material): ModelPiece[] {
 }
 
 /**
- * A town hall's market is an assembly of placed meshes: the same vertices as one merged mesh a
- * material, in the building's frame. Its glass is left to the finished hall.
+ * A town hall's market and a stonemason's workshop are assemblies of placed meshes: the same
+ * vertices as one merged mesh a material, in the building's frame. What is transparent stays apart:
+ * the glass is left to the finished hall, the tag to its rebel.
  */
 function flattened(source: Mesh, name: string): Mesh {
   const root = new Mesh(name, source.getScene()),
@@ -197,8 +200,9 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     const root = new Mesh(name, kit.scene);
     if (code === 'sawmill') buildSawmill(root, kit, of);
     else if (code === 'town-hall' && of === 2) buildTownHallMarket(root, kit, 'finished', null, false, 'shell');
+    else if (code === 'stonemason') buildStonemason(root, kit, 'finished', false);
     else kit.build(root, factoryPlan(code, of, 'finished'));
-    return code === 'town-hall' ? flattened(root, name) : root;
+    return code === 'town-hall' || code === 'stonemason' ? flattened(root, name) : root;
   };
   const root = model('construction-asset', level),
     finished = piecesOf(root, kit.stone);
@@ -213,12 +217,14 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     removed = before.filter((piece) => !after.has(piece.key));
   }
   const seconds = code === 'town-hall' ? TOWN_HALL_SECONDS : CONSTRUCTION_SECONDS[level];
-  const plan =
-    code === 'town-hall'
-      ? planTownHall({ added, removed, seconds })
-      : code === 'sawmill'
-        ? planSawmill({ level, added, removed, seconds })
-        : planConstruction({ model: finished, added: new Set(added), removed, seconds });
+  const stonemason = code === 'stonemason' ? planStonemason({ added, seconds }) : null,
+    plan =
+      stonemason ??
+      (code === 'town-hall'
+        ? planTownHall({ added, removed, seconds })
+        : code === 'sawmill'
+          ? planSawmill({ level, added, removed, seconds })
+          : planConstruction({ model: finished, added: new Set(added), removed, seconds }));
 
   const names = new Map<Mesh, string[]>();
   // The finished model, then what is taken down of the previous one, material by material.
@@ -266,6 +272,31 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
   boxes('scaffold', kit.wood, plan.scaffold);
   boxes('stone-stock', kit.stone, plan.stoneStock, (box) => (box.name === 'pallet' ? PALLET_TINT : WHITE));
   boxes('wood-stock', kit.wood, plan.woodStock);
+  if (stonemason) {
+    const tag = kit.scene.getMeshByName('stonemason-perlin-tag') as Mesh,
+      { paint } = stonemason;
+    tag.parent = root;
+    tag.metadata = {
+      construction: {
+        role: 'paint',
+        pieces: timing({
+          count: tag.getTotalVertices(),
+          birth: paint.black,
+          death: NEVER,
+          from: [0, 0, 0, 0],
+          slow: 1,
+          cut: 1,
+        }),
+        paint: {
+          black: millimetre(paint.black),
+          blackSeconds: paint.blackSeconds,
+          colours: millimetre(paint.colours),
+          coloursSeconds: paint.coloursSeconds,
+        },
+      } satisfies ConstructionMeshData,
+    };
+    names.set(tag, [tag.name]);
+  }
 
   const { apron } = plan;
   const site: ConstructionSiteData = {
@@ -281,6 +312,7 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     phases: plan.phases.map(({ label, at }) => ({ label, at: millimetre(at) })),
     woodFrom: millimetre(plan.woodFrom),
     builders: [encodeTrack(plan.tracks[0]), encodeTrack(plan.tracks[1])],
+    ...(stonemason && { rebel: encodeTrack(stonemason.rebel), rest: millimetre(stonemason.rest) }),
   };
   root.metadata = { constructionSite: site };
   return { root, names };

@@ -31,6 +31,7 @@ import {
   alongRoute,
   CARRIER_SPEED,
   carrierDuring,
+  carrierRest,
   rectGap,
   sharedSides,
   stockRect,
@@ -40,7 +41,7 @@ import {
   type Yard,
 } from './construction-yard';
 import { refreshStaticHierarchy } from './static-transforms';
-import { CrewFigures, Held, type FigureLook, type FigureMaterials } from './crew-figures';
+import { CrewFigures, Held, REBEL_CLOTHES, type FigureLook, type FigureMaterials } from './crew-figures';
 import { HAIR_STYLES } from './worker-figure';
 import { ease, gestureSeed, mixPose, newPose, StrikePlan, walkPose, type Pose } from './worker-gestures';
 import { workerAppearance } from './worker-motion';
@@ -57,8 +58,9 @@ export interface SiteHooks {
 
 /** Sites with a crew at once, the nearest in view; the others rise without builders. */
 const TEAMS = 6;
-/** Two builders, two carriers and a mason. */
-const TEAM_SIZE = 5;
+/** Two builders, two carriers, a mason and, at some works, a rebel. */
+const TEAM_SIZE = 6;
+const REBEL = 5;
 /** Room for one figure, its load and the frame of lag of the frustum planes. */
 const FIGURE_REACH = 0.9;
 /** A figurine's origin above its soles. */
@@ -74,7 +76,8 @@ interface Asset {
   /** Furthest a builder goes from the middle of the works; carriers go as far as the stocks. */
   reach: number;
   data: ConstructionSiteData;
-  tracks: [BuilderTrack, BuilderTrack];
+  /** The two builders', then the rebel's if there is one. */
+  tracks: [BuilderTrack, BuilderTrack, BuilderTrack?];
 }
 interface Figure {
   /** Where it stands; nothing hangs from it, all the figures being one mesh. */
@@ -99,7 +102,7 @@ interface Site {
   /** The building's frame without its mesh: stocks and crew, which are never picked. */
   node: TransformNode;
   crew: TransformNode;
-  /** Builders 0 and 1, carriers 2 and 3, mason 4; built when first shown. */
+  /** Builders 0 and 1, carriers 2 and 3, mason 4, rebel 5; built when first shown. */
   figures: Array<Figure | undefined>;
   asset: Asset | null;
   /** Instances that read the clock: the model's own, and the demolition red's copies. */
@@ -129,9 +132,12 @@ function assetOf(container: AssetContainer, key: string): Asset {
     | undefined;
   if (data?.version !== CONSTRUCTION_VERSION) throw new Error(`Unsupported construction model: ${key}`);
   const tracks: Asset['tracks'] = [decodeTrack(data.builders[0]), decodeTrack(data.builders[1])];
+  if (data.rebel) tracks.push(decodeTrack(data.rebel));
   let reach = 0;
-  for (const { samples, x, y, z } of tracks)
-    for (let i = 0; i < samples; i++) reach = Math.max(reach, Math.hypot(x[i]!, y[i]!, z[i]!));
+  for (const track of tracks)
+    if (track)
+      for (let i = 0; i < track.samples; i++)
+        reach = Math.max(reach, Math.hypot(track.x[i]!, track.y[i]!, track.z[i]!));
   asset = { data, tracks, reach };
   prepareConstruction(container);
   assets.set(container, asset);
@@ -488,22 +494,27 @@ export class ConstructionSites {
       // Walking and striking go at their own pace, however long the works last.
       elapsed = (now - dates.start!) / 1000,
       // Real seconds since the works turned to timber.
-      since = ((dates.end! - dates.start!) / 1000 / data.seconds) * (site.seconds - data.woodFrom);
+      pace = (dates.end! - dates.start!) / 1000 / data.seconds,
+      since = pace * (site.seconds - data.woodFrom),
+      over = data.rest !== undefined && site.seconds > data.rest ? pace * (data.rest - data.woodFrom) : Infinity;
     for (let builder = 0; builder < 2; builder++)
       if (site.hidden[builder]) this.#hide(site, builder);
       else this.#builder(site, builder, elapsed);
     for (let k = 0; k < 2; k++) {
-      const stock = site.yard && carrierDuring(site.yard, k, since, this.#carrier);
+      const at = over < Infinity && site.yard ? Math.min(since, carrierRest(site.yard, k, over)) : since,
+        stock = site.yard && carrierDuring(site.yard, k, at, this.#carrier);
       if (stock) this.#carry(site, 2 + k, this.#carrier, stock === 'wood');
       else this.#hide(site, 2 + k);
     }
-    this.#mason(site, elapsed, since);
+    this.#mason(site, elapsed, since, over < Infinity);
+    if (site.asset!.tracks[2]) this.#builder(site, REBEL, elapsed, site.asset!.tracks[2]);
   }
 
-  #builder(site: Site, index: number, elapsed: number): void {
-    const figure = this.#figure(site, index);
-    const point = sampleTrack(site.asset!.tracks[index]!, site.seconds, this.#point),
+  #builder(site: Site, index: number, elapsed: number, track = site.asset!.tracks[index]!): void {
+    const point = sampleTrack(track, site.seconds, this.#point),
       next = this.#next;
+    if (point.gesture === Gesture.Away) return this.#hide(site, index);
+    const figure = this.#figure(site, index);
     let y = point.y;
     if (point.y < CLIMBED) y += this.#terrain(site, point.x, point.z) * (1 - Math.max(0, point.y) / CLIMBED);
     const moved = this.#step(figure, point.x, point.z);
@@ -527,8 +538,17 @@ export class ConstructionSites {
       const q = Math.sin(point.y * 22);
       pose(next, -2.1 - q * 0.45, -2.1 + q * 0.45, 0.05, -0.45 + q * 0.4, -0.45 - q * 0.4);
     } else if (point.gesture === Gesture.Walk) walkPose(figure.walk, false, next);
+    else if (point.gesture === Gesture.Paint) {
+      // The brush points at what it paints, and the pot follows.
+      const rise = point.ty - point.y,
+        lean = rise < 0.4 ? 0.25 : 0.05;
+      walkPose(figure.walk, false, next);
+      next.bR = -Math.max(0.35, Math.min(2.8, Math.PI / 2 + Math.atan2(rise - 0.46, 0.33))) - lean;
+      next.bL = -0.45 - lean;
+      next.buste = lean;
+    } else if (point.gesture === Gesture.Cheer) pose(next, -2.9, -2.6, -0.08, 0.1, -0.1);
     else pose(next, 0, 0, 0, 0, 0);
-    figure.held = point.gesture === Gesture.Hammer ? Held.Mallet : Held.Nothing;
+    figure.held = index === REBEL ? Held.Brush : point.gesture === Gesture.Hammer ? Held.Mallet : Held.Nothing;
     this.#apply(site, figure, point.x, y, point.z, face);
   }
 
@@ -546,8 +566,9 @@ export class ConstructionSites {
     this.#apply(site, figure, at.x, this.#terrain(site, at.x, at.z), at.z, at.face);
   }
 
-  /** At the stone until the works turn to timber, then over to it when the way is clear, if there is one. */
-  #mason(site: Site, elapsed: number, since: number): void {
+  /** At the stone until the works turn to timber, then over to it when the way is clear, if there is one.
+   * `over`: nothing is left to cut. */
+  #mason(site: Site, elapsed: number, since: number, over: boolean): void {
     const posts = site.yard?.mason,
       { woodFrom } = site.asset!.data,
       stone = woodFrom >= 0 ? posts?.stone : null,
@@ -570,8 +591,9 @@ export class ConstructionSites {
     }
     this.#step(figure, x, z);
     if (walking) walkPose(figure.walk, false, next);
+    else if (over) pose(next, 0, 0, 0, 0, 0);
     else figure.plan.pose(elapsed, Infinity, next);
-    figure.held = walking ? Held.Nothing : Held.Mallet;
+    figure.held = walking || over ? Held.Nothing : Held.Mallet;
     this.#apply(site, figure, x, this.#terrain(site, x, z), z, face);
   }
 
@@ -628,7 +650,12 @@ export class ConstructionSites {
     root.parent = site.crew;
     return (site.figures[index] = {
       root,
-      look: { skin, clothes, hair, style: (skin + hair + index) % HAIR_STYLES.length },
+      look: {
+        skin,
+        clothes: index === REBEL ? REBEL_CLOTHES : clothes,
+        hair,
+        style: (skin + hair + index) % HAIR_STYLES.length,
+      },
       held: Held.Nothing,
       plan: new StrikePlan(gestureSeed(site.id, index), 'masse'),
       pose: newPose(),

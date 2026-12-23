@@ -13,7 +13,7 @@ const distant = process.argv.includes('--lod');
 const constructionOnly = process.argv.includes('--construction-only');
 const selected = new Set(process.argv.slice(2).filter((arg) => !arg.startsWith('--')));
 // These have one animated `chantier` asset a level, in place of `works` models.
-const animated = new Set(['dwelling', 'dwelling-logs', 'dwelling-beams', 'sawmill', 'town-hall']);
+const animated = new Set(['dwelling', 'dwelling-logs', 'dwelling-beams', 'sawmill', 'town-hall', 'stonemason']);
 // Every village starts with this one: it is never built.
 const given = (code, level) => code === 'town-hall' && level === 1;
 const recipes = [

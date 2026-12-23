@@ -13,7 +13,13 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { RegisterClass } from '@babylonjs/core/Misc/typeStore';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { Scene } from '@babylonjs/core/scene';
-import { PIECE_FLIGHT, PIECE_STRIDE, type ConstructionMeshData } from './construction-format';
+import {
+  PAINT_STROKES,
+  PIECE_FLIGHT,
+  PIECE_STRIDE,
+  type ConstructionMeshData,
+  type PaintTiming,
+} from './construction-format';
 
 export const CONSTRUCTION_CLOCK = 'constructionNow';
 /** The instance value for `seconds` of nominal works, shifted so that an instance nobody set (0)
@@ -34,31 +40,66 @@ vec3 constructionPosition(vec3 at, vec4 from, vec4 time, float clock) {
 }
 `;
 
+/** The share of a coat at which the brush reaches a point of the picture (0 to 1 both ways): it goes
+ * up and down while it moves on, and what it has passed stays painted. */
+export const CONSTRUCTION_COAT_GLSL = `
+float constructionCoat(vec2 at) {
+  float reach = at.x * ${PAINT_STROKES}.0 - 1.0;
+  float turn = 2.0 * max(0.0, ceil((reach - 2.0 + at.y) * 0.5));
+  return (turn + at.y >= reach ? turn + at.y : turn + 2.0 - at.y) / ${PAINT_STROKES}.0;
+}
+`;
+
 export class ConstructionPlugin extends MaterialPluginBase {
   constructor(material: Material) {
-    super(material, 'Construction', 200, { CONSTRUCTION: false });
+    super(material, 'Construction', 200, { CONSTRUCTION: false, CONSTRUCTION_PAINT: false });
     this._enable(true);
   }
   override getClassName(): string {
     return 'ConstructionPlugin';
   }
   override prepareDefines(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh): void {
-    (defines as unknown as { CONSTRUCTION: boolean }).CONSTRUCTION = mesh.isVerticesDataPresent('constructionTime');
+    const own = defines as unknown as { CONSTRUCTION: boolean; CONSTRUCTION_PAINT: boolean };
+    own.CONSTRUCTION = mesh.isVerticesDataPresent('constructionTime');
+    own.CONSTRUCTION_PAINT = mesh.isVerticesDataPresent('constructionPaint');
   }
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh): void {
     if (mesh.isVerticesDataPresent('constructionTime'))
       attributes.push('constructionFrom', 'constructionTime', CONSTRUCTION_CLOCK);
+    if (mesh.isVerticesDataPresent('constructionPaint')) attributes.push('constructionPaint', CONSTRUCTION_CLOCK);
   }
   override getCustomCode(shaderType: string) {
-    if (shaderType !== 'vertex') return null;
+    if (shaderType !== 'vertex')
+      return {
+        CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef CONSTRUCTION_PAINT
+varying vec4 vConstructionPaint;
+${CONSTRUCTION_COAT_GLSL}#endif`,
+        // Speckled edges, as paint has.
+        CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `#ifdef CONSTRUCTION_PAINT
+float constructionDry = 0.18 * fract(sin(dot(floor(vDiffuseUV * vec2(260.0, 130.0)), vec2(12.9898, 78.233))) * 43758.5453);
+alpha *= smoothstep(0.0, 0.1, vConstructionPaint.x - constructionDry - vConstructionPaint.y * constructionCoat(vDiffuseUV));
+baseColor.rgb *= mix(0.06, 1.0, smoothstep(0.0, 0.1, vConstructionPaint.z - constructionDry - vConstructionPaint.w * constructionCoat(vec2(1.0 - vDiffuseUV.x, vDiffuseUV.y))));
+#endif`,
+      };
     return {
       CUSTOM_VERTEX_DEFINITIONS: `#ifdef CONSTRUCTION
 attribute vec4 constructionFrom;
 attribute vec4 constructionTime;
 attribute float ${CONSTRUCTION_CLOCK};
-${CONSTRUCTION_MOTION_GLSL}#endif`,
+${CONSTRUCTION_MOTION_GLSL}#endif
+#ifdef CONSTRUCTION_PAINT
+attribute vec4 constructionPaint;
+attribute float ${CONSTRUCTION_CLOCK};
+varying vec4 vConstructionPaint;
+#endif`,
       CUSTOM_VERTEX_UPDATE_POSITION: `#ifdef CONSTRUCTION
 positionUpdated = constructionPosition(positionUpdated, constructionFrom, constructionTime, ${CONSTRUCTION_CLOCK});
+#endif
+#ifdef CONSTRUCTION_PAINT
+// Seconds since each coat began, and the seconds it takes.
+float constructionPainted = ${CONSTRUCTION_CLOCK} > 0.0 ? ${CONSTRUCTION_CLOCK} - 1.0 : ${FINISHED}.0;
+vConstructionPaint = vec4(constructionPainted - constructionPaint.x, constructionPaint.y, constructionPainted - constructionPaint.z, constructionPaint.w);
+if (vConstructionPaint.x <= 0.0) positionUpdated = vec3(0.0, -50.0, 0.0);
 #endif`,
     };
   }
@@ -104,6 +145,12 @@ function uploadPieces(mesh: Mesh, pieces: readonly number[]): void {
   mesh.setVerticesData('constructionTime', time, false, 4);
 }
 
+function uploadPaint(mesh: Mesh, { black, blackSeconds, colours, coloursSeconds }: PaintTiming): void {
+  const data = new Float32Array(mesh.getTotalVertices() * 4);
+  for (let at = 0; at < data.length; at += 4) data.set([black, blackSeconds, colours, coloursSeconds], at);
+  mesh.setVerticesData('constructionPaint', data, false, 4);
+}
+
 function giveClock(mesh: Mesh): void {
   mesh.registerInstancedBuffer(CONSTRUCTION_CLOCK, 1);
   // A clone (the demolition red) gets no per-instance buffer: without its own, it would show the finished house.
@@ -117,7 +164,8 @@ export function prepareConstruction(container: AssetContainer): void {
   for (const mesh of container.meshes) {
     const data = mesh.metadata?.construction as ConstructionMeshData | undefined;
     if (!data || !(mesh instanceof Mesh)) continue;
-    uploadPieces(mesh, data.pieces);
+    if (data.paint) uploadPaint(mesh, data.paint);
+    else uploadPieces(mesh, data.pieces);
     const material = mesh.material;
     if (material && !material.pluginManager?.getPlugin('Construction')) new ConstructionPlugin(material);
     giveClock(mesh);

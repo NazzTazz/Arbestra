@@ -13,7 +13,15 @@ import { Scene } from '@babylonjs/core/scene';
 import type { VillageCell, VillageState } from '@arbestra/contracts';
 import { encodeBuildingAsset } from './building-asset-format';
 import { buildingAssets } from './building-assets';
-import { CONSTRUCTION_VERSION, encodeTrack, Gesture, NEVER, type BuilderTrack } from './construction-format';
+import {
+  CONSTRUCTION_VERSION,
+  decodeTrack,
+  encodeTrack,
+  Gesture,
+  NEVER,
+  type BuilderTrack,
+  type ConstructionSiteData,
+} from './construction-format';
 import { CONSTRUCTION_CLOCK } from './construction-shader';
 import { ConstructionGround, ConstructionSites, type SiteHooks } from './construction-sites';
 import { rectGap } from './construction-yard';
@@ -55,6 +63,8 @@ function track(side: number) {
   return encodeTrack(data);
 }
 const builders: [ReturnType<typeof track>, ReturnType<typeof track>] = [track(-1), track(1)];
+/** What a test adds to the works of the model. */
+let more: Partial<ConstructionSiteData> = {};
 
 function model(scene: Scene) {
   const container = new AssetContainer(scene),
@@ -74,6 +84,7 @@ function model(scene: Scene) {
       phases: [],
       woodFrom: 50,
       builders,
+      ...more,
     },
   };
   container.meshes.push(root);
@@ -122,6 +133,7 @@ afterEach(() => {
   scene.dispose();
   engine.dispose();
   delete buildingAssets[KEY];
+  more = {};
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -259,6 +271,38 @@ it('walks, lays, hammers and carries: builders on their tracks, loads between st
     }
   }
   expect([...loads].sort()).toEqual(['20:stone', '70:timber']);
+  sites.dispose();
+});
+
+it('lets a rebel in for a while, once everybody has stopped', async () => {
+  const own = decodeTrack(track(0));
+  for (let i = 0; i < own.samples; i++) {
+    own.z[i] = 2.3;
+    own.y[i] = 0.56;
+    own.tz[i] = 2;
+    own.gesture[i] = i / 20 < 85 || i / 20 > 95 ? Gesture.Away : Gesture.Paint;
+  }
+  more = { rebel: encodeTrack(own), rest: 75 };
+  const { sites } = await open([works('a')], [[0, 0]]);
+  run(sites, 74, 2);
+  expect(figures('a')).toHaveLength(5);
+  expect(holding(Held.Brush)).toBe(0);
+  heightCalls = 0;
+  run(sites, 90, 1);
+  expect(figures('a')).toHaveLength(6);
+  expect(heightCalls).toBeLessThanOrEqual(61 * 6);
+  expect(holding(Held.Brush)).toBe(1);
+  expect(figure('a', 5).position.y).toBeCloseTo(0.56 + 0.215, 3);
+  // The carriers wait by their stock and the mason has put the mallet down.
+  const carriers = () => [2, 3].map((k) => figure('a', k).position.asArray().join());
+  const before = carriers();
+  for (let k = 0; k < 40; k++) {
+    sites.animate(START + 900_000 + k * 500, true, 1, ORIGIN);
+    expect([holding(Held.Block), holding(Held.Plank), holding(Held.Mallet)]).toEqual([0, 0, 0]);
+  }
+  expect(carriers()).toEqual(before);
+  run(sites, 97, 2);
+  expect(figures('a')).toHaveLength(5);
   sites.dispose();
 });
 

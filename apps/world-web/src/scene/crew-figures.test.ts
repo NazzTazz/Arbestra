@@ -4,7 +4,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
-import { CrewFigures, Held, type FigureLook } from './crew-figures';
+import { CrewFigures, Held, REBEL_CLOTHES, type FigureLook } from './crew-figures';
 import { HAIR_STYLES, villagerPieceData } from './worker-figure';
 
 let scene: Scene;
@@ -60,7 +60,27 @@ it('holds every piece a builder may wear or carry in one mesh', () => {
   // The mallet hangs from the right arm; the loads from the body.
   expect(count((part, _, option) => option === Held.Mallet && part === 3)).toBe(size('outil-masse'));
   for (const load of [Held.Block, Held.Plank]) expect(count((part, _, o) => o === load && part === 0)).toBe(24);
+  // A cap for the crew; for a rebel a beret and a scarf, a brush in one hand and a pot in the other.
+  const worn = (who: number) => {
+    let n = 0;
+    for (let v = 0; v < vertices.length; v += 4)
+      if (vertices[v + 3] === who && vertices[v] === 1 && !vertices[v + 2]) n++;
+    return n;
+  };
+  expect(worn(1)).toBe(size('chapeau-bonnet'));
+  expect(worn(2)).toBe(size('chapeau-beret') + 2 * 24);
+  for (const arm of [2, 3]) expect(count((part, _, o) => o === Held.Brush && part === arm)).toBe(2 * 24);
   expect(scene.transformNodes).toHaveLength(0);
+});
+
+it('dresses a rebel by the clothes alone', () => {
+  const crews = new CrewFigures(scene, materials(), 1),
+    vertex = Object.values(crews.mesh.material!.pluginManager!.getPlugin('Crew')!.getCustomCode('vertex')!).join('\n');
+  crews.add({ x: 0, y: 0, z: 0 }, 0, pose, look({ clothes: REBEL_CLOTHES }), Held.Brush);
+  crews.flush();
+  expect(sent(crews.mesh).crewLook![2]).toBe(1 + 8 * REBEL_CLOTHES + 64);
+  expect(vertex).toContain('bool rebel = mod(floor(look.z / 8.0), 8.0) > 6.5;');
+  crews.dispose();
 });
 
 it('draws the builders of the frame and nobody else', () => {

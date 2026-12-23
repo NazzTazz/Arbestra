@@ -5,6 +5,7 @@ import {
   CARRIER_GAP,
   carrierAt,
   carrierDuring,
+  carrierRest,
   rectGap,
   sharedSides,
   stockRect,
@@ -251,6 +252,21 @@ it.each([
     expect(doings.slice(0, turned).every((doing) => doing.startsWith('stone'))).toBe(true);
     expect(doings.slice(turned).every((doing) => doing.startsWith('wood'))).toBe(true);
   }
+});
+
+it('stops a carrier by its stock, empty-handed, at the end of its round', () => {
+  const yard = buildYard(village(AROUND)),
+    pose = { x: 0, z: 0, face: 0, moving: false, loaded: false };
+  for (const k of [0, 1])
+    for (let until = 20; until < 40; until += 0.37) {
+      const rest = carrierRest(yard, k, until);
+      expect(rest).toBeGreaterThanOrEqual(until);
+      expect(rest).toBeLessThanOrEqual(until + yard.carriers.wood[k]!.period);
+      expect(carrierDuring(yard, k, rest, pose)).toBe('wood');
+      expect([pose.moving, pose.loaded]).toEqual([false, false]);
+      const [start] = yard.carriers.wood[k]!.route.points;
+      expect([pose.x, pose.z]).toEqual([start!.x, start!.z]);
+    }
 });
 
 it('carries timber from the start where there is no stone', () => {

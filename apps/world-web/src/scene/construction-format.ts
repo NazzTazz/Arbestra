@@ -16,7 +16,8 @@ export const NEVER = 1e6;
 /** Seconds a piece takes from the builder's hands to its place. */
 export const PIECE_FLIGHT = 0.45;
 
-export const Gesture = { Idle: 0, Lay: 1, Hammer: 2, Walk: 3, Climb: 4 } as const;
+/** `Away`: nobody is there. `Paint` and `Cheer` are the rebel's (construction-stonemason.ts). */
+export const Gesture = { Idle: 0, Lay: 1, Hammer: 2, Walk: 3, Climb: 4, Away: 5, Paint: 6, Cheer: 7 } as const;
 export type Gesture = (typeof Gesture)[keyof typeof Gesture];
 
 export interface Rect {
@@ -41,10 +42,22 @@ export interface PieceTiming {
 /** `metadata.construction` of each baked mesh. `stock` meshes are centred on
  * their own origin, base at y = 0: the scene places them in the village. */
 export interface ConstructionMeshData {
-  role: 'building' | 'scaffold' | 'stone-stock' | 'wood-stock';
+  role: 'building' | 'scaffold' | 'stone-stock' | 'wood-stock' | 'paint';
   /** 9 numbers a piece: count, birth, death, from x, y, z, hop, slow, cut. */
   pieces: number[];
+  /** Role `paint`: a picture brushed onto a wall. */
+  paint?: PaintTiming;
 }
+/** A coat of black from the first edge of the picture to the last, then the colours on the way back:
+ * when each begins and the seconds it takes. */
+export interface PaintTiming {
+  black: number;
+  blackSeconds: number;
+  colours: number;
+  coloursSeconds: number;
+}
+/** Strokes of the brush in one coat, up and down in turn: the painter's arm and the paint go together. */
+export const PAINT_STROKES = 10;
 export const PIECE_STRIDE = 9;
 
 /** One builder's track: millimetre deltas from sample to sample, run-length gestures. */
@@ -72,6 +85,10 @@ export interface ConstructionSiteData {
   woodFrom: number;
   /** Builder 0 works on -x, builder 1 on +x. */
   builders: [EncodedTrack, EncodedTrack];
+  /** Paints what nobody asked for, once the works are over; `Away` the rest of the time. */
+  rebel?: EncodedTrack;
+  /** When carriers and mason stop, if it is before the end. */
+  rest?: number;
 }
 
 export interface BuilderTrack {
