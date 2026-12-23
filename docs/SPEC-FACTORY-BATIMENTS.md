@@ -233,6 +233,8 @@ La caméra d'arrivée vise le centre réel de l'hôtel de ville ou le point de c
 
 ## Représentations intermédiaires de travaux
 
+**Depuis le 23 décembre 2026, les maisons ont des travaux animés** : pièces posées une à une selon les dates du serveur, échafaudage, bâtisseurs et stocks de matériaux ([spec](SPEC-CHANTIERS-ANIMES-2026-12-23.md)). Pour elles, l'étape unique et le mesh fixe décrits ci-dessous ne s'appliquent plus, et l'échafaudage peut dépasser la case jusqu'au mur d'un voisin. Le reste vaut toujours : seul le serveur termine les travaux, ancre, orientation et entrée ne bougent pas. Les autres bâtiments gardent l'étape `travaux`.
+
 Le niveau métier et le nombre de niveaux habitables sont deux axes distincts : une amélioration peut changer des matériaux, une toiture ou des équipements sans ajouter d'étage. La factory décrit les transitions entre deux recettes achevées, pas une règle automatique « amélioration = étage supplémentaire ».
 
 Pour chaque transition prise en charge, prévoir trois représentations : état acquis, état de travaux, état cible achevé. Le contrat de transition identifie les recettes source/cible et une liste ordonnée d'étapes visuelles ; cette liste contient **une seule étape `travaux`** pour l'instant. Cela permet d'ajouter des étapes plus tard sans créer maintenant de chronologie ou de tâches serveur supplémentaires. Les couples pris en charge sont déclarés explicitement, sans inventer de niveau supérieur pour un bâtiment qui n'en possède pas.

@@ -1,0 +1,247 @@
+/**
+ * Offline construction compiler: the finished model of a house, its plan and
+ * the `<code>-<level>-chantier` asset. Never imported by the player application.
+ * docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md §5, lot A.
+ */
+import '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { Scene } from '@babylonjs/core/scene';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { Material } from '@babylonjs/core/Materials/material';
+import { TimberThatch } from './timber-thatch';
+import { BuildingGeometry } from './building-geometry';
+import { assetBase64, factoryPlan } from './building-bake';
+import {
+  CONSTRUCTION_VERSION,
+  encodeTrack,
+  NEVER,
+  type ConstructionMeshData,
+  type ConstructionSiteData,
+  type PieceTiming,
+} from './construction-format';
+import { category, planConstruction, type Box, type Piece } from './construction-plan';
+
+export type ConstructionCode = 'dwelling' | 'dwelling-logs' | 'dwelling-beams';
+export type ConstructionLevel = 1 | 2;
+/** Nominal duration of the works of each level. */
+export const CONSTRUCTION_SECONDS: Record<ConstructionLevel, number> = { 1: 60, 2: 120 };
+/** The pallet shares the stones' mesh and material: tinted back to oak. */
+const PALLET_TINT = [0.64, 0.5, 0.34, 1];
+const WHITE = [1, 1, 1, 1];
+
+/** A piece of a factory mesh: its vertices, and what the plan needs to know. */
+interface ModelPiece extends Piece {
+  mesh: Mesh;
+  first: number;
+  count: number;
+  /** Same piece in two models: same name, shape and place, to 5 mm. */
+  key: string;
+}
+
+/** The factory's merged meshes are untransformed: vertices are in the building's frame. */
+function piecesOf(root: Mesh, stone: Material): ModelPiece[] {
+  return (root.getChildMeshes(false) as Mesh[]).flatMap((mesh) => {
+    const positions = mesh.getVerticesData('position')!;
+    let next = 0;
+    return (mesh.metadata.buildingPieces as Array<{ name: string; count: number }>).map(({ name, count }) => {
+      const first = next;
+      next += count;
+      const low = [Infinity, Infinity, Infinity],
+        high = [-Infinity, -Infinity, -Infinity];
+      for (let vertex = first; vertex < next; vertex++)
+        for (let axis = 0; axis < 3; axis++) {
+          const value = positions[vertex * 3 + axis]!;
+          low[axis] = Math.min(low[axis]!, value);
+          high[axis] = Math.max(high[axis]!, value);
+        }
+      const centre = low.map((value, axis) => (value + high[axis]!) / 2),
+        half = low.map((value, axis) => (high[axis]! - value) / 2);
+      return {
+        mesh,
+        first,
+        count,
+        key: [name, count, ...[...centre, ...half].map((value) => Math.round(value * 200))].join('|'),
+        name,
+        category: category(name),
+        stone: mesh.material === stone,
+        x: centre[0]!,
+        y: centre[1]!,
+        z: centre[2]!,
+        hx: half[0]!,
+        hy: half[1]!,
+        hz: half[2]!,
+        low: low[1]!,
+        birth: -NEVER,
+        death: NEVER,
+        from: [0, 0.6, 0, 0],
+        slow: 1,
+        cut: 1,
+      };
+    });
+  });
+}
+
+/** The vertices and triangles of some pieces of one merged mesh, in that order. */
+function excerpt(mesh: Mesh, pieces: readonly ModelPiece[]) {
+  const source = VertexData.ExtractFromMesh(mesh, false, true),
+    moved = new Map<number, number>();
+  for (const piece of pieces)
+    for (let vertex = piece.first; vertex < piece.first + piece.count; vertex++) moved.set(vertex, moved.size);
+  const take = (values: ArrayLike<number> | null | undefined, size: number) => {
+    if (!values) return null;
+    const out: number[] = [];
+    for (const vertex of moved.keys()) for (let i = 0; i < size; i++) out.push(values[vertex * size + i]!);
+    return out;
+  };
+  const indices: number[] = [];
+  for (let i = 0; i < source.indices!.length; i += 3)
+    if (moved.has(source.indices![i]!))
+      for (let corner = 0; corner < 3; corner++) indices.push(moved.get(source.indices![i + corner]!)!);
+  const data = new VertexData();
+  data.positions = take(source.positions, 3);
+  data.normals = take(source.normals, 3);
+  data.uvs = take(source.uvs, 2);
+  data.colors = take(source.colors, 4);
+  data.indices = indices;
+  return data;
+}
+
+const millimetre = (value: number) => Math.round(value * 1000) / 1000;
+/** `PIECE_STRIDE` numbers, in the order of `ConstructionMeshData.pieces`. */
+const timing = ({ count, birth, death, from, slow, cut }: PieceTiming) => [
+  count,
+  ...[birth, death, ...from, slow, cut].map(millimetre),
+];
+const constructionData = (role: ConstructionMeshData['role'], pieces: readonly PieceTiming[]) => ({
+  construction: { role, pieces: pieces.flatMap(timing) } satisfies ConstructionMeshData,
+});
+
+/** One mesh of boxes, one piece each. */
+function boxMesh(
+  root: Mesh,
+  role: ConstructionMeshData['role'],
+  material: Material,
+  boxes: readonly Box[],
+  tint?: (box: Box) => number[],
+) {
+  const parts = boxes.map((box) => {
+    const part = BuildingGeometry.box(box.name, { width: box.sx, height: box.sy, depth: box.sz });
+    part.position.set(box.x, box.y, box.z);
+    if (tint) part.setVerticesData('color', Array.from({ length: part.getTotalVertices() }, () => tint(box)).flat());
+    return part;
+  });
+  const counts = parts.map((part) => part.getTotalVertices());
+  const mesh = new Mesh(`${root.name}-${role}`, root.getScene());
+  BuildingGeometry.merge(parts).applyToMesh(mesh);
+  mesh.parent = root;
+  mesh.material = material;
+  mesh.receiveShadows = true;
+  mesh.metadata = constructionData(
+    role,
+    boxes.map((box, i) => ({ ...box, count: counts[i]!, slow: 1 })),
+  );
+  return mesh;
+}
+
+/** The asset's hierarchy, in the kit's scene, and the piece names behind each mesh. */
+export function buildConstruction(kit: TimberThatch, code: ConstructionCode, level: ConstructionLevel) {
+  kit.lod = 0;
+  kit.recordPieces = true;
+  const model = (name: string, of: number) => {
+    const root = new Mesh(name, kit.scene);
+    kit.build(root, factoryPlan(code, of, 'finished'));
+    return root;
+  };
+  const root = model('construction-asset', level),
+    finished = piecesOf(root, kit.stone);
+  let added = finished,
+    removed: ModelPiece[] = [];
+  const previous = level === 2 ? model('construction-previous', 1) : null;
+  if (previous) {
+    const before = piecesOf(previous, kit.stone),
+      after = new Set(finished.map((piece) => piece.key)),
+      had = new Set(before.map((piece) => piece.key));
+    added = finished.filter((piece) => !had.has(piece.key));
+    removed = before.filter((piece) => !after.has(piece.key));
+  }
+  const seconds = CONSTRUCTION_SECONDS[level];
+  const plan = planConstruction({ model: finished, added: new Set(added), removed, seconds });
+
+  const names = new Map<Mesh, string[]>();
+  // The finished model, then what is taken down of the previous one, material by material.
+  const unplaced = new Set(removed);
+  for (const mesh of root.getChildMeshes(false) as Mesh[]) {
+    const own = finished.filter((piece) => piece.mesh === mesh),
+      gone = removed.filter((piece) => piece.mesh.material === mesh.material);
+    if (gone.length) {
+      const data = VertexData.ExtractFromMesh(mesh, false, true);
+      data.merge(
+        [...new Set(gone.map((piece) => piece.mesh))].map((source) =>
+          excerpt(
+            source,
+            gone.filter((piece) => piece.mesh === source),
+          ),
+        ),
+        true,
+      );
+      data.applyToMesh(mesh);
+      for (const piece of gone) unplaced.delete(piece);
+    }
+    const pieces = [...own, ...gone];
+    mesh.metadata = constructionData('building', pieces);
+    names.set(
+      mesh,
+      pieces.map((piece) => piece.name),
+    );
+  }
+  if (unplaced.size) throw new Error('Removed pieces have no finished mesh of their material');
+  previous?.dispose(false, false);
+
+  const boxes = (
+    role: ConstructionMeshData['role'],
+    material: Material,
+    list: Box[],
+    tint?: (box: Box) => number[],
+  ) => {
+    if (list.length)
+      names.set(
+        boxMesh(root, role, material, list, tint),
+        list.map((box) => box.name),
+      );
+  };
+  boxes('scaffold', kit.wood, plan.scaffold);
+  boxes('stone-stock', kit.stone, plan.stoneStock, (box) => (box.name === 'pallet' ? PALLET_TINT : WHITE));
+  boxes('wood-stock', kit.wood, plan.woodStock);
+
+  const { apron } = plan;
+  const site: ConstructionSiteData = {
+    version: CONSTRUCTION_VERSION,
+    seconds,
+    apron: {
+      x0: millimetre(apron.x0),
+      x1: millimetre(apron.x1),
+      z0: millimetre(apron.z0),
+      z1: millimetre(apron.z1),
+    },
+    gates: plan.gates.map(({ x, z }) => ({ x: millimetre(x), z: millimetre(z) })),
+    phases: plan.phases.map(({ label, at }) => ({ label, at: millimetre(at) })),
+    woodFrom: millimetre(plan.woodFrom),
+    builders: [encodeTrack(plan.tracks[0]), encodeTrack(plan.tracks[1])],
+  };
+  root.metadata = { constructionSite: site };
+  return { root, names };
+}
+
+/** Compiler script entry point: the asset file, in base64. */
+export function bakeConstruction(code: ConstructionCode, level: ConstructionLevel) {
+  const canvas = document.createElement('canvas'),
+    engine = new Engine(canvas),
+    scene = new Scene(engine);
+  try {
+    return assetBase64(buildConstruction(new TimberThatch(scene), code, level).root);
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+}

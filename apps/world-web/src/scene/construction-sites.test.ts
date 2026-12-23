@@ -1,0 +1,436 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { AssetContainer } from '@babylonjs/core/assetContainer';
+import { Scene } from '@babylonjs/core/scene';
+import type { VillageCell, VillageState } from '@arbestra/contracts';
+import { encodeBuildingAsset } from './building-asset-format';
+import { buildingAssets } from './building-assets';
+import { CONSTRUCTION_VERSION, encodeTrack, Gesture, NEVER, type BuilderTrack } from './construction-format';
+import { CONSTRUCTION_CLOCK } from './construction-shader';
+import { ConstructionGround, ConstructionSites, type SiteHooks } from './construction-sites';
+import { rectGap } from './construction-yard';
+import { DemolitionTint } from './demolition-tint';
+
+const KEY = 'test-1-chantier',
+  SECONDS = 100,
+  APRON = { x0: -1.66, x1: 1.66, z0: -1.66, z1: 1.66 },
+  START = Date.parse('2026-12-23T10:00:00.000Z'),
+  /** Ten times longer than nominal. */
+  DURATION = 1_000_000;
+
+/** A builder that walks, climbs, lays, hammers, then waits. */
+function track(side: number) {
+  const samples = SECONDS * 20 + 1,
+    data: BuilderTrack = {
+      samples,
+      x: new Float32Array(samples),
+      y: new Float32Array(samples),
+      z: new Float32Array(samples),
+      tx: new Float32Array(samples),
+      ty: new Float32Array(samples),
+      tz: new Float32Array(samples),
+      gesture: new Uint8Array(samples),
+    };
+  for (let i = 0; i < samples; i++) {
+    const s = i / 20,
+      gesture =
+        s < 20 ? Gesture.Walk : s < 30 ? Gesture.Climb : s < 60 ? Gesture.Lay : s < 90 ? Gesture.Hammer : Gesture.Idle;
+    data.x[i] = side * 1.3;
+    data.z[i] = s < 20 ? -1.4 + s / 10 : 0.6;
+    data.y[i] = s < 20 ? 0 : s < 30 ? (s - 20) / 8 : 1.25;
+    data.tx[i] = 0;
+    data.ty[i] = data.y[i]! + 0.5;
+    data.tz[i] = data.z[i]!;
+    data.gesture[i] = gesture;
+  }
+  return encodeTrack(data);
+}
+const builders: [ReturnType<typeof track>, ReturnType<typeof track>] = [track(-1), track(1)];
+
+function model(scene: Scene) {
+  const container = new AssetContainer(scene),
+    root = new Mesh('template', scene),
+    material = new StandardMaterial('stone', scene);
+  root.metadata = {
+    constructionSite: {
+      version: CONSTRUCTION_VERSION,
+      seconds: SECONDS,
+      apron: APRON,
+      gates: [
+        { x: -0.63, z: -1.85 },
+        { x: 0.63, z: -1.85 },
+        { x: -0.63, z: 1.85 },
+        { x: 0.63, z: 1.85 },
+      ],
+      phases: [],
+      woodFrom: 50,
+      builders,
+    },
+  };
+  container.meshes.push(root);
+  for (const role of ['building', 'scaffold', 'stone-stock', 'wood-stock'] as const) {
+    const mesh = MeshBuilder.CreateBox(role, {}, scene);
+    mesh.parent = root;
+    mesh.material = material;
+    mesh.metadata = { construction: { role, pieces: [24, -NEVER, NEVER, 0, 0, 0, 0, 1, 1] } };
+    container.meshes.push(mesh);
+  }
+  container.materials.push(material);
+  container.removeAllFromScene();
+  return container;
+}
+
+let engine: NullEngine, scene: Scene, hooks: SiteHooks & { free: ReturnType<typeof vi.fn> };
+let heightCalls = 0;
+
+beforeEach(() => {
+  engine = new NullEngine();
+  scene = new Scene(engine);
+  scene.activeCamera = new ArcRotateCamera('camera', 0, 1, 20, Vector3.Zero(), scene);
+  buildingAssets[KEY] = { url: 'test', bytes: 0 };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(encodeBuildingAsset({ meshes: [] }).slice().buffer, { headers: { 'content-encoding': 'gzip' } }),
+    ),
+  );
+  vi.spyOn(SceneLoader, 'LoadAssetContainerAsync').mockImplementation(async () => model(scene));
+  heightCalls = 0;
+  hooks = {
+    free: vi.fn(() => true),
+    path: () => false,
+    height: () => {
+      heightCalls++;
+      return 0;
+    },
+    surroundings: () => 'same',
+  };
+});
+afterEach(() => {
+  scene.dispose();
+  engine.dispose();
+  delete buildingAssets[KEY];
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const materials = () => {
+  const material = (name: string) => new StandardMaterial(name, scene);
+  return {
+    skin: [0, 1, 2].map((i) => material(`skin-${i}`)),
+    clothes: [0, 1, 2, 3, 4].map((i) => material(`clothes-${i}`)),
+    hair: [0, 1, 2].map((i) => material(`hair-${i}`)),
+    pants: material('pants'),
+    white: material('white'),
+    stone: material('load-stone'),
+    timber: material('load-timber'),
+  };
+};
+const works = (id: string, started = START): VillageCell =>
+  ({
+    building: {
+      id,
+      status: 'under-construction',
+      constructionStartedAt: new Date(started).toISOString(),
+      constructionCompletesAt: new Date(started + DURATION).toISOString(),
+    },
+  }) as unknown as VillageCell;
+const ORIGIN = { x: 0, z: 0 };
+async function open(cells: VillageCell[], places: Array<[number, number, number?]>, sites = newSites()) {
+  sites.publish(cells);
+  const roots = cells.map((cell, i) => {
+    const root = new Mesh(`factory-${cell.building!.id}`, scene),
+      [x, z, turns = 0] = places[i]!;
+    root.position.set(x, 0, z);
+    root.rotation.y = (turns * Math.PI) / 2;
+    root.metadata = { siteId: cell.building!.id };
+    sites.add(root, KEY, cell.building!.id);
+    return root;
+  });
+  await vi.waitFor(() => expect(roots.every((r) => r.metadata.assetState === 'ready')).toBe(true));
+  return { sites, roots };
+}
+function newSites() {
+  return new ConstructionSites(scene, materials(), hooks);
+}
+/** Frames a sixtieth apart from `at` nominal seconds of works started at `START`. */
+function run(sites: ConstructionSites, at: number, frames: number, view = ORIGIN) {
+  for (let frame = 0; frame < frames; frame++) sites.animate(START + at * 10_000 + frame * 16, true, 1, view);
+}
+const part = (root: Mesh, name: string) =>
+  root.getChildMeshes().find((m) => m.name.endsWith(name)) as unknown as InstancedMesh;
+const stock = (id: string, kind: 'stone' | 'wood') =>
+  scene
+    .getTransformNodeByName(`construction-${id}`)!
+    .getChildMeshes(true, (n) => n.name.endsWith(`-${kind}-stock`))[0]!;
+const figures = (id: string) =>
+  scene.getTransformNodeByName(`construction-${id}-crew`)!.getChildren((n) => n.isEnabled(), true);
+const figure = (id: string, index: number) => scene.getTransformNodeByName(`construction-${id}-figure-${index}`)!;
+
+it('sets each works to its own time from the server dates, and stops at the finished house', async () => {
+  const { sites, roots } = await open(
+    [works('a'), works('b', START - 300_000)],
+    [
+      [-5, 0],
+      [5, 0],
+    ],
+  );
+  // One yard a frame.
+  run(sites, 40, 2);
+  const clock = (root: Mesh) => part(root, '-building').instancedBuffers[CONSTRUCTION_CLOCK] as number;
+  expect(clock(roots[0]!)).toBeCloseTo(41, 2);
+  expect(clock(roots[1]!)).toBeCloseTo(71, 2);
+  // The same model, hence the same source: two clocks all the same.
+  expect(part(roots[0]!, '-building').sourceMesh).toBe(part(roots[1]!, '-building').sourceMesh);
+  expect(stock('a', 'stone').isEnabled()).toBe(true);
+  expect((stock('a', 'wood') as InstancedMesh).instancedBuffers[CONSTRUCTION_CLOCK]).toBeCloseTo(41, 2);
+  run(sites, 500, 2);
+  expect(clock(roots[0]!)).toBe(SECONDS + 1);
+  expect(scene.getTransformNodeByName('construction-a-crew')!.isEnabled()).toBe(false);
+});
+
+it('shows a reloaded page the same works, at the same point', async () => {
+  const first = await open([works('a')], [[0, 0]]);
+  run(first.sites, 25, 120);
+  const seen = () =>
+    [0, 1, 2, 3, 4].map((i) =>
+      figure('a', i)
+        ?.position.asArray()
+        .map((v) => v.toFixed(2)),
+    );
+  const before = seen();
+  first.sites.dispose();
+  first.roots[0]!.dispose(false, false);
+  const second = await open([works('a')], [[0, 0]]);
+  run(second.sites, 25, 120);
+  expect(seen()).toEqual(before);
+  second.sites.dispose();
+});
+
+it('walks, lays, hammers and carries: builders on their tracks, loads between stock and works', async () => {
+  const { sites } = await open([works('a')], [[0, 0]]);
+  const enabled = (i: number, name: string) =>
+    figure('a', i)
+      .getChildMeshes(false, (n) => n.name.includes(name))
+      .some((m) => m.isEnabled());
+  run(sites, 10, 2);
+  expect(figures('a')).toHaveLength(5);
+  expect(figure('a', 0).position.x).toBeCloseTo(-1.3, 3);
+  expect(figure('a', 0).position.y).toBeCloseTo(0.215, 3);
+  expect(enabled(0, 'outil-masse')).toBe(false);
+  run(sites, 45, 2);
+  expect(figure('a', 1).position.y).toBeCloseTo(1.25 + 0.215, 3);
+  run(sites, 70, 2);
+  expect(enabled(0, 'outil-masse')).toBe(true);
+  // Carriers take stone, then timber, and never carry both.
+  const loads = new Set<string>();
+  for (const at of [20, 70]) {
+    for (let k = 0; k < 40; k++) {
+      sites.animate(START + at * 10_000 + k * 500, true, 1, ORIGIN);
+      if (enabled(2, '-box')) {
+        const load = figure('a', 2).getChildMeshes(false, (n) => n.name.endsWith('-box') && n.isEnabled());
+        expect(load).toHaveLength(1);
+        loads.add(`${at}:${(load[0] as InstancedMesh).sourceMesh.material!.name}`);
+      }
+    }
+  }
+  expect([...loads].sort()).toEqual(['20:load-stone', '70:load-timber']);
+  sites.dispose();
+});
+
+it('keeps a turned house and its stocks on free ground', async () => {
+  // Only the east of the house is free, whatever way it faces.
+  hooks.free.mockImplementation((x: number, _: number, r: number) => x - r > 1.7);
+  const { sites } = await open([works('a')], [[0, 0, 1]]);
+  run(sites, 40, 2);
+  for (const kind of ['stone', 'wood'] as const) {
+    const mesh = stock('a', kind);
+    expect(mesh.isEnabled()).toBe(true);
+    mesh.computeWorldMatrix(true);
+    expect(mesh.getAbsolutePosition().x).toBeGreaterThan(1.9);
+  }
+  sites.dispose();
+});
+
+it('leaves two builders alone when nothing is free', async () => {
+  hooks.free.mockReturnValue(false);
+  const { sites } = await open([works('a')], [[0, 0]]);
+  run(sites, 40, 2);
+  expect(figures('a').map((f) => f.name)).toEqual(['construction-a-figure-0', 'construction-a-figure-1']);
+  expect(stock('a', 'stone').isEnabled()).toBe(false);
+  expect(stock('a', 'wood').isEnabled()).toBe(false);
+  sites.dispose();
+});
+
+it('gives the passage between two works to the older one, and keeps their stocks apart', async () => {
+  const { sites } = await open(
+    [works('young', START), works('old', START - 100_000)],
+    [
+      [0, 0],
+      [2.5, 0],
+    ],
+  );
+  run(sites, 40, 4);
+  const names = (id: string) => figures(id).map((f) => f.name.split('-').at(-1));
+  expect(names('old')).toContain('1');
+  expect(names('old')).toContain('0');
+  // The younger works on the west keeps its +x builder out of the shared passage.
+  expect(names('young')).toContain('0');
+  expect(names('young')).not.toContain('1');
+  for (const mine of ['stone', 'wood'] as const)
+    for (const other of ['stone', 'wood'] as const) {
+      const a = stock('young', mine),
+        b = stock('old', other);
+      a.computeWorldMatrix(true);
+      b.computeWorldMatrix(true);
+      const bounds = b.getBoundingInfo().boundingBox,
+        p = a.getAbsolutePosition();
+      expect(
+        rectGap(p.x, p.z, {
+          x0: bounds.minimumWorld.x,
+          x1: bounds.maximumWorld.x,
+          z0: bounds.minimumWorld.z,
+          z1: bounds.maximumWorld.z,
+        }),
+      ).toBeGreaterThan(0);
+    }
+  sites.dispose();
+});
+
+it('animates six teams at most, the nearest, at a bounded cost a frame', async () => {
+  const cells = Array.from({ length: 10 }, (_, i) => works(`w${i}`, START + i)),
+    { sites, roots } = await open(
+      cells,
+      cells.map((_, i) => [i * 20, 0]),
+    );
+  run(sites, 40, 10);
+  const placed = hooks.free.mock.calls.length;
+  expect(placed).toBeGreaterThan(0);
+  for (let frame = 0; frame < 200; frame++) {
+    // A publication a second: nothing moved, nothing is placed again.
+    if (frame % 60 === 0) sites.publish(cells);
+    heightCalls = 0;
+    sites.animate(START + 40 * 10_000 + frame * 16, true, 1, { x: 180, z: 0 });
+    const shown = roots.flatMap((_, i) =>
+      scene.getTransformNodeByName(`construction-w${i}-crew`)!.isEnabled() ? [{ i, team: figures(`w${i}`) }] : [],
+    );
+    expect(shown.map((s) => s.i)).toEqual([4, 5, 6, 7, 8, 9]);
+    expect(heightCalls).toBeLessThanOrEqual(shown.reduce((n, s) => n + s.team.length, 0));
+  }
+  expect(hooks.free.mock.calls.length).toBe(placed);
+  sites.dispose();
+});
+
+it('hides every team when villagers are still, and fades them with the zoom', async () => {
+  const { sites } = await open([works('a')], [[0, 0]]);
+  run(sites, 40, 2);
+  const source = (figure('a', 0).getChildMeshes()[0] as InstancedMesh).sourceMesh;
+  sites.animate(START + 400_100, true, 0.5, ORIGIN);
+  expect(source.visibility).toBe(0.5);
+  sites.animate(START + 400_200, false, 0.5, ORIGIN);
+  expect(scene.getTransformNodeByName('construction-a-crew')!.isEnabled()).toBe(false);
+  sites.dispose();
+});
+
+it('follows a rebase of the local frame without placing again', async () => {
+  const { sites, roots } = await open([works('a')], [[10, 0]]);
+  run(sites, 40, 2);
+  const mesh = stock('a', 'wood'),
+    before = mesh.computeWorldMatrix(true).getTranslation().clone(),
+    calls = hooks.free.mock.calls.length;
+  roots[0]!.position.x -= 7.5;
+  sites.refresh();
+  run(sites, 40, 2);
+  expect(mesh.computeWorldMatrix(true).getTranslation().x).toBeCloseTo(before.x - 7.5, 5);
+  expect(hooks.free.mock.calls.length).toBe(calls);
+  sites.dispose();
+});
+
+it('dresses the demolition red in the same moment of the works', async () => {
+  const { sites, roots } = await open([works('a')], [[0, 0]]);
+  run(sites, 40, 2);
+  const tint = new DemolitionTint(scene);
+  tint.tint('building:a', roots);
+  sites.follow(roots[0]!);
+  const copy = part(roots[0]!, '-building').getChildMeshes()[0] as InstancedMesh;
+  expect(copy.instancedBuffers[CONSTRUCTION_CLOCK]).toBeCloseTo(41, 2);
+  run(sites, 60, 1);
+  expect(copy.instancedBuffers[CONSTRUCTION_CLOCK]).toBeCloseTo(61, 6);
+  tint.dispose();
+  run(sites, 70, 1);
+  sites.dispose();
+});
+
+it('leaves nothing behind a works that ends, is cancelled or is demolished', async () => {
+  const { sites, roots } = await open(
+    [works('a'), works('b')],
+    [
+      [0, 0],
+      [20, 0],
+    ],
+  );
+  run(sites, 40, 4);
+  const left = () => [
+    ...scene.meshes.filter((m) => m instanceof InstancedMesh),
+    ...scene.transformNodes.filter((n) => n.name.startsWith('construction-')),
+  ];
+  expect(left().length).toBeGreaterThan(0);
+  roots[0]!.dispose(false, false);
+  expect(left().some((n) => n.name.startsWith('construction-a'))).toBe(false);
+  run(sites, 41, 2);
+  sites.dispose();
+  roots[1]!.dispose(false, false);
+  expect(left()).toEqual([]);
+  expect(scene.meshes.filter((m) => m.name.startsWith('construction-'))).toEqual([]);
+});
+
+it('ignores a model that arrives after its works are gone', async () => {
+  const sites = newSites();
+  sites.publish([works('a')]);
+  const root = new Mesh('factory-a', scene);
+  sites.add(root, KEY, 'a');
+  root.dispose(false, false);
+  await vi.waitFor(() => expect(SceneLoader.LoadAssetContainerAsync).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(scene.meshes.filter((m) => m instanceof InstancedMesh)).toEqual([]);
+  expect(scene.getTransformNodeByName('construction-a')).toBeNull();
+  sites.animate(START, true, 1, ORIGIN);
+  sites.dispose();
+});
+
+it('reads paths and neighbours from a publication, round the torus', () => {
+  const state = {
+      world: { widthCells: 10, heightCells: 10 },
+      cells: [{ cellX: 9, cellY: 0, building: { id: 'house' }, footprint: null }],
+      region: {
+        features: [
+          { id: 'rock', type: 'stone', cellX: 1, cellY: 1, deposit: { cleared: false } },
+          { id: 'grove', type: 'woodland', cellX: 2, cellY: 0, deposit: null },
+          { id: 'gone', type: 'stone', cellX: 0, cellY: 2, deposit: { cleared: true } },
+        ],
+      },
+      roadCells: [{ cellX: 0, cellY: 9 }],
+    } as unknown as VillageState,
+    ground = (equipment: Array<{ x: number; y: number }> = []) =>
+      new ConstructionGround(state, [{ cells: [{ cellX: 2, cellY: 2 }] }] as never, equipment),
+    revision = () => 1;
+  expect(ground().path(10, -1)).toBe(true);
+  expect(ground().path(2.2, 1.8)).toBe(true);
+  expect(ground().path(5, 5)).toBe(false);
+  expect([ground().rock(11, 1), ground().rock(2, 0), ground().rock(0, 2)]).toEqual([true, false, false]);
+  const around = ground().signature(0, 0, revision);
+  expect(around).toContain('house');
+  expect(around).toContain('rock');
+  expect(ground().signature(0, 0, revision)).toBe(around);
+  expect(ground([{ x: 8, y: 8 }]).signature(0, 0, revision)).not.toBe(around);
+  expect(ground().signature(0, 0, (x) => (x === 8 ? 2 : 1))).not.toBe(around);
+  expect(ground().signature(5, 5, revision)).not.toContain('house');
+});

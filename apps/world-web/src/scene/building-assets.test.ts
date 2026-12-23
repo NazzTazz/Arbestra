@@ -11,7 +11,14 @@ import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Ray } from '@babylonjs/core/Culling/ray';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { bakedPlanKey, instantiateBakedBuilding, loadBakedBuilding } from './building-assets';
+import {
+  bakedPlanKey,
+  buildingAssets,
+  constructionKey,
+  instantiateBakedBuilding,
+  loadBakedBuilding,
+  preloadBakedBuilding,
+} from './building-assets';
 import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
 import { encodeBuildingAsset } from './building-asset-format';
 
@@ -239,5 +246,60 @@ it('shares ready source textures while keeping preview material changes private'
   } finally {
     scene.dispose();
     engine.dispose();
+  }
+});
+
+it('animates the works of a house only when its own model has been compiled', () => {
+  const plan = (status: 'under-construction' | 'completed', level: number, targetLevel: number | null) => {
+    const resolved = recipeFor({
+      visualLayout: { recipe: 'stone-house', version: 1, quarterTurns: 1, entranceFace: '-z', offset: [0, 0] },
+      level,
+      targetLevel,
+      status,
+    })!;
+    return buildingPlan({
+      id: 'house',
+      anchor: { cellX: 0, cellY: 0 },
+      cells: [{ cellX: 0, cellY: 0 }],
+      world: { widthCells: 512, heightCells: 256 },
+      ...resolved,
+    });
+  };
+  const manifest = { ...buildingAssets },
+    asset = { url: 'x', bytes: 0 };
+  try {
+    delete buildingAssets['dwelling-1-chantier'];
+    delete buildingAssets['dwelling-2-chantier'];
+    expect(constructionKey(plan('under-construction', 1, null))).toBeNull();
+    buildingAssets['dwelling-1-chantier'] = buildingAssets['dwelling-2-chantier'] = asset;
+    expect(constructionKey(plan('under-construction', 1, null))).toBe('dwelling-1-chantier');
+    expect(constructionKey(plan('under-construction', 1, 2))).toBe('dwelling-2-chantier');
+    expect(constructionKey(plan('completed', 1, null))).toBeNull();
+    expect(constructionKey({ ...plan('under-construction', 1, null), murets: [{} as never] })).toBeNull();
+  } finally {
+    for (const key of Object.keys(buildingAssets)) delete buildingAssets[key];
+    Object.assign(buildingAssets, manifest);
+  }
+});
+
+it('fetches a finished house and its distant variants ahead of completion', async () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    fetcher = vi.fn(
+      async () =>
+        new Response(encodeBuildingAsset({ meshes: [] }).slice().buffer, { headers: { 'content-encoding': 'gzip' } }),
+    );
+  vi.stubGlobal('fetch', fetcher);
+  vi.spyOn(SceneLoader, 'LoadAssetContainerAsync').mockImplementation(async () => new AssetContainer(scene));
+  try {
+    preloadBakedBuilding(scene, 'dwelling-1-finished');
+    preloadBakedBuilding(scene, 'dwelling-1-finished');
+    preloadBakedBuilding(scene, 'unknown-9-finished');
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  } finally {
+    scene.dispose();
+    engine.dispose();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
 });

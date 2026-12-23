@@ -32,7 +32,14 @@ import { WORKER_COLOURS } from './worker-figure';
 import { TimberThatch } from './timber-thatch';
 import { barracksPreviewPlacement, buildBarracks } from './barracks-factory';
 import { buildUniversityMonuments } from './university-factory';
-import { clonePreviewMaterial, bakedPlanKey, loadBakedBuilding, buildingAssets } from './building-assets';
+import {
+  clonePreviewMaterial,
+  bakedPlanKey,
+  constructionKey,
+  loadBakedBuilding,
+  buildingAssets,
+} from './building-assets';
+import { ConstructionGround, ConstructionSites } from './construction-sites';
 import { buildInfrastructurePresentation } from './infrastructure-factory';
 import { InfrastructureRenderer, type InfrastructureGesture } from './infrastructure-renderer';
 import { RoadCellSurfaces } from './road-cell-surfaces';
@@ -231,6 +238,9 @@ export class BabylonVillageScene {
   readonly #waterRippleTexture: DynamicTexture;
   readonly #waterRippleMaterial: StandardMaterial;
   readonly #workers: VillageWorkers;
+  readonly #constructionSites: ConstructionSites;
+  /** Paths and obstacles round the works, built when a stock first needs them. */
+  #constructionGround: { inputs: unknown[]; ground: ConstructionGround } | null = null;
   readonly #inhabitantCamera: InhabitantCamera;
   #selectedRepresentative: string | null = null;
   readonly #buildingJobs: Array<{ parent: Mesh; steps: Generator<void, Mesh, unknown>; siteId: string }> = [];
@@ -536,6 +546,7 @@ export class BabylonVillageScene {
       if (!root) return;
       this.#demolitionBuildings.set(id, root);
       tint.tint(`building:${id}`, [root]);
+      this.#constructionSites.follow(root);
     }
   }
   public demolitionClear() {
@@ -570,6 +581,7 @@ export class BabylonVillageScene {
       if (!current || (current === root && this.#demolitionTint?.count(`building:${id}`))) continue;
       this.#demolitionBuildings.set(id, current);
       this.#demolitionTint?.tint(`building:${id}`, [current]);
+      this.#constructionSites.follow(current);
     }
   }
   public terrainVertexHeight(x: number, y: number) {
@@ -1596,6 +1608,40 @@ export class BabylonVillageScene {
           Math.hypot(point.x - this.#camera.target.x, point.z - this.#camera.target.z) < 35 && this.#camera.radius < 95,
       },
     );
+    this.#constructionSites = new ConstructionSites(this.#scene, this.#workers.materials, {
+      free: (x, z, radius) => {
+        const ground = this.#groundForConstruction(),
+          space = this.#space;
+        if (!ground || !space || !this.#stageFree({ x, z }, radius, workerSpatial)) return false;
+        // Stages know trunks, buildings, water and lamps; a rock also keeps a stock off its cell.
+        return [-radius, radius].every((dx) =>
+          [-radius, radius].every((dz) => {
+            const cell = space.inverse(x + dx, z + dz);
+            return !ground.rock(cell.cellX, cell.cellY);
+          }),
+        );
+      },
+      path: (x, z) => {
+        const ground = this.#groundForConstruction();
+        if (!ground || !this.#space) return false;
+        const cell = this.#space.inverse(x, z);
+        return ground.path(cell.cellX, cell.cellY);
+      },
+      height: (x, z) => {
+        if (!this.#space || !this.#store) return null;
+        const cell = this.#space.inverse(x, z);
+        return this.#store.ground(cell.cellX, cell.cellY)?.height ?? null;
+      },
+      surroundings: (x, z) => {
+        const ground = this.#groundForConstruction(),
+          store = this.#store;
+        if (!ground || !store || !this.#space) return '';
+        const cell = this.#space.inverse(x, z);
+        return ground.signature(Math.round(cell.cellX), Math.round(cell.cellY), (cx, cy) =>
+          store.groundCellRevision(cx, cy),
+        );
+      },
+    });
     this.#inhabitantCamera = new InhabitantCamera(
       this.#scene,
       this.#camera,
@@ -1877,11 +1923,10 @@ export class BabylonVillageScene {
         this.#regionalOverview.setPresentationLight(this.#presentationLight);
         frame?.mark('environment');
         if (this.#mode !== 'world') {
-          this.#workers.animate(
-            workerServerNow,
-            villagersAnimated(this.#initialLoad.ready, this.#mode, this.#camera.radius),
-          );
+          const figuresMove = villagersAnimated(this.#initialLoad.ready, this.#mode, this.#camera.radius);
+          this.#workers.animate(workerServerNow, figuresMove);
           const figureBlend = 1 - Math.max(0, Math.min(1, (this.#camera.radius - 110) / 50));
+          this.#constructionSites.animate(workerServerNow, figuresMove, figureBlend, this.#camera.target);
           if (this.#selectedRepresentative && this.#workers.selectedRepresentative === null) {
             this.#selectedRepresentative = null;
             this.#inhabitantCamera.stop();
@@ -2287,6 +2332,7 @@ export class BabylonVillageScene {
       );
       this.#fullGardenSites = new Set(plots.filter((plot) => plot.full && !plot.harvest).map(cellKey));
       this.#workers.sync(state, Date.now() - this.#serverOffsetMs);
+      this.#constructionSites.publish(state.cells);
       // Prepare the baked legacy substrate once, but project route meshes only on complete ground.
       if (this.#initialLoad.ready) this.#updateTravelPaths(state, showTravelPaths, selectedRouteId);
       else {
@@ -4233,8 +4279,23 @@ export class BabylonVillageScene {
   #groundKey(): string {
     return `${this.#renderer?.groundVersion}:${this.#store?.groundRevision}:${this.#space?.version}`;
   }
+  #groundForConstruction(): ConstructionGround | null {
+    const state = this.#state;
+    if (!state) return null;
+    const routes = this.#travelDerived?.displayRoutes,
+      equipment = this.#infrastructureEquipment,
+      inputs = [state.cells, state.region.features, state.roadCells, state.infrastructure, routes, equipment];
+    if (!this.#constructionGround || !sameInputs(this.#constructionGround.inputs, inputs))
+      this.#constructionGround = {
+        inputs,
+        ground: new ConstructionGround(state, routes ?? [], equipment),
+      };
+    return this.#constructionGround.ground;
+  }
   #refreshBuildingGround(): void {
     if (!this.#state) return;
+    // Stocks stand on this ground too.
+    this.#constructionSites.refresh();
     const bases = new Map<string, number>();
     for (const site of this.#state.cells) {
       const id = site.footprint?.buildingId ?? site.building?.id ?? site.id;
@@ -4385,8 +4446,10 @@ export class BabylonVillageScene {
       this.#createContactShadow(body, plan.width + 0.08, plan.depth + 0.08, plan.base);
       return this.#registerStructure(body);
     }
-    const key = bakedPlanKey(plan);
-    if (key) this.#loadBuildingAsset(body, key);
+    const works = constructionKey(plan),
+      key = bakedPlanKey(plan);
+    if (works) this.#constructionSites.add(body, works, site.building!.id);
+    else if (key) this.#loadBuildingAsset(body, key);
     else {
       this.#timberThatch ??= new TimberThatch(this.#scene);
       // Identical houses share one generated template per level of detail.
@@ -5233,6 +5296,7 @@ export class BabylonVillageScene {
         root = this.#buildingCache.get(site?.building?.id ?? site?.footprint?.buildingId ?? '')?.mesh;
       if (!root) return;
       tint.tint('inspect', [root]);
+      this.#constructionSites.follow(root);
     } else {
       const p = space.project(cell);
       tint.patch('inspect', {
@@ -5707,6 +5771,7 @@ export class BabylonVillageScene {
     this.#canvas.removeEventListener('wheel', this.#handleWheel, { capture: true });
     this.#resizeObserver.disconnect();
     this.#inhabitantCamera.dispose();
+    this.#constructionSites.dispose();
     this.#workers.dispose();
     this.#resourceHalos.dispose();
     this.#treeHalos.dispose();

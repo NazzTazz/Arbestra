@@ -31,54 +31,54 @@
     "bytes": 323771,
     "thumbnail": "/buildings/dwelling-1-1ed9cf4318aba2d3.png"
   },
-  "dwelling-1-works": {
-    "url": "/buildings/dwelling-1-works-cdfc1a74d25d6c42.abmesh.gz",
-    "bytes": 158880
+  "dwelling-1-chantier": {
+    "url": "/buildings/dwelling-1-chantier-d9e0c0c9d7212952.abmesh.gz",
+    "bytes": 356401
   },
   "dwelling-2-finished": {
     "url": "/buildings/dwelling-2-finished-35442de0c51b5d0d.abmesh.gz",
     "bytes": 355963,
     "thumbnail": "/buildings/dwelling-2-ce1a7f6187903cca.png"
   },
-  "dwelling-2-works": {
-    "url": "/buildings/dwelling-2-works-00034058eb6608ce.abmesh.gz",
-    "bytes": 184728
+  "dwelling-2-chantier": {
+    "url": "/buildings/dwelling-2-chantier-5c2e86e3b3c6de8d.abmesh.gz",
+    "bytes": 446413
   },
   "dwelling-logs-1-finished": {
     "url": "/buildings/dwelling-logs-1-finished-0ed46398523084f0.abmesh.gz",
     "bytes": 311438,
     "thumbnail": "/buildings/dwelling-logs-1-e23554d9e144b582.png"
   },
-  "dwelling-logs-1-works": {
-    "url": "/buildings/dwelling-logs-1-works-51ca8c1067b39144.abmesh.gz",
-    "bytes": 148208
+  "dwelling-logs-1-chantier": {
+    "url": "/buildings/dwelling-logs-1-chantier-537c14fdb0f079a0.abmesh.gz",
+    "bytes": 339919
   },
   "dwelling-logs-2-finished": {
     "url": "/buildings/dwelling-logs-2-finished-2b236609eeedc46a.abmesh.gz",
     "bytes": 329160,
     "thumbnail": "/buildings/dwelling-logs-2-ddd619d23c52a7b3.png"
   },
-  "dwelling-logs-2-works": {
-    "url": "/buildings/dwelling-logs-2-works-38d40b7a934d89cd.abmesh.gz",
-    "bytes": 159012
+  "dwelling-logs-2-chantier": {
+    "url": "/buildings/dwelling-logs-2-chantier-1a72f44763e60032.abmesh.gz",
+    "bytes": 411737
   },
   "dwelling-beams-1-finished": {
     "url": "/buildings/dwelling-beams-1-finished-8587eeee5ef1ac70.abmesh.gz",
     "bytes": 310855,
     "thumbnail": "/buildings/dwelling-beams-1-6eb9d4207f671754.png"
   },
-  "dwelling-beams-1-works": {
-    "url": "/buildings/dwelling-beams-1-works-ddce8446bd9356ba.abmesh.gz",
-    "bytes": 148538
+  "dwelling-beams-1-chantier": {
+    "url": "/buildings/dwelling-beams-1-chantier-2b2691285b428aad.abmesh.gz",
+    "bytes": 339297
   },
   "dwelling-beams-2-finished": {
     "url": "/buildings/dwelling-beams-2-finished-6a3f49e81c26ff16.abmesh.gz",
     "bytes": 328927,
     "thumbnail": "/buildings/dwelling-beams-2-7380249119477002.png"
   },
-  "dwelling-beams-2-works": {
-    "url": "/buildings/dwelling-beams-2-works-fd71b5462ba6fc52.abmesh.gz",
-    "bytes": 159680
+  "dwelling-beams-2-chantier": {
+    "url": "/buildings/dwelling-beams-2-chantier-d0c66f1cd4860f5b.abmesh.gz",
+    "bytes": 410373
   },
   "town-hall-1-finished": {
     "url": "/buildings/town-hall-1-finished-a6ddeeecb7b6388b.abmesh.gz",
@@ -145,14 +145,6 @@
     "url": "/buildings/dwelling-1-finished-lod2-cb040fee1dbddd60.abmesh.gz",
     "bytes": 270131
   },
-  "dwelling-1-works-lod1": {
-    "url": "/buildings/dwelling-1-works-lod1-1d8f3ded2e5458cd.abmesh.gz",
-    "bytes": 145631
-  },
-  "dwelling-1-works-lod2": {
-    "url": "/buildings/dwelling-1-works-lod2-ea97ebcf461610b7.abmesh.gz",
-    "bytes": 139264
-  },
   "dwelling-2-finished-lod1": {
     "url": "/buildings/dwelling-2-finished-lod1-b3a1c6e5e648191a.abmesh.gz",
     "bytes": 302431
@@ -160,14 +152,6 @@
   "dwelling-2-finished-lod2": {
     "url": "/buildings/dwelling-2-finished-lod2-948a1a0604190232.abmesh.gz",
     "bytes": 281192
-  },
-  "dwelling-2-works-lod1": {
-    "url": "/buildings/dwelling-2-works-lod1-820b4476b284a591.abmesh.gz",
-    "bytes": 153911
-  },
-  "dwelling-2-works-lod2": {
-    "url": "/buildings/dwelling-2-works-lod2-550629a4cb920091.abmesh.gz",
-    "bytes": 145797
   },
   "dwelling-logs-1-finished-lod1": {
     "url": "/buildings/dwelling-logs-1-finished-lod1-33b3db1b045a96d4.abmesh.gz",
@@ -177,14 +161,6 @@
     "url": "/buildings/dwelling-logs-1-finished-lod2-8e8dc65f490633df.abmesh.gz",
     "bytes": 271412
   },
-  "dwelling-logs-1-works-lod1": {
-    "url": "/buildings/dwelling-logs-1-works-lod1-7fc49885254912b4.abmesh.gz",
-    "bytes": 144265
-  },
-  "dwelling-logs-1-works-lod2": {
-    "url": "/buildings/dwelling-logs-1-works-lod2-d2f8652b3bb86d4c.abmesh.gz",
-    "bytes": 138991
-  },
   "dwelling-logs-2-finished-lod1": {
     "url": "/buildings/dwelling-logs-2-finished-lod1-6e939885bd313c96.abmesh.gz",
     "bytes": 305183
@@ -192,14 +168,6 @@
   "dwelling-logs-2-finished-lod2": {
     "url": "/buildings/dwelling-logs-2-finished-lod2-d45974be74395445.abmesh.gz",
     "bytes": 285238
-  },
-  "dwelling-logs-2-works-lod1": {
-    "url": "/buildings/dwelling-logs-2-works-lod1-ddc65be172292327.abmesh.gz",
-    "bytes": 153673
-  },
-  "dwelling-logs-2-works-lod2": {
-    "url": "/buildings/dwelling-logs-2-works-lod2-5f696253b0f7c940.abmesh.gz",
-    "bytes": 147768
   },
   "dwelling-beams-1-finished-lod1": {
     "url": "/buildings/dwelling-beams-1-finished-lod1-63c9391265605cee.abmesh.gz",
@@ -209,14 +177,6 @@
     "url": "/buildings/dwelling-beams-1-finished-lod2-1ca56cfa435c599c.abmesh.gz",
     "bytes": 267162
   },
-  "dwelling-beams-1-works-lod1": {
-    "url": "/buildings/dwelling-beams-1-works-lod1-70b5609f4f1b580c.abmesh.gz",
-    "bytes": 147024
-  },
-  "dwelling-beams-1-works-lod2": {
-    "url": "/buildings/dwelling-beams-1-works-lod2-c37e4485a4cd8102.abmesh.gz",
-    "bytes": 136142
-  },
   "dwelling-beams-2-finished-lod1": {
     "url": "/buildings/dwelling-beams-2-finished-lod1-bee304e28bc49301.abmesh.gz",
     "bytes": 312091
@@ -224,14 +184,6 @@
   "dwelling-beams-2-finished-lod2": {
     "url": "/buildings/dwelling-beams-2-finished-lod2-1de9c2eec3bf0c14.abmesh.gz",
     "bytes": 277043
-  },
-  "dwelling-beams-2-works-lod1": {
-    "url": "/buildings/dwelling-beams-2-works-lod1-6a68aa362fbf31bd.abmesh.gz",
-    "bytes": 157969
-  },
-  "dwelling-beams-2-works-lod2": {
-    "url": "/buildings/dwelling-beams-2-works-lod2-13e0b9c7a3a93f8e.abmesh.gz",
-    "bytes": 141815
   },
   "town-hall-1-finished-lod1": {
     "url": "/buildings/town-hall-1-finished-lod1-281c38755cb48847.abmesh.gz",

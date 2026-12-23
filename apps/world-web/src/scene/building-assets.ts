@@ -45,7 +45,7 @@ export function instantiateBakedBuilding(container: AssetContainer, parent: Mesh
 }
 
 /** One download/geometry allocation per recipe per scene. Instances share geometry/materials. */
-async function bakedContainer(scene: Scene, key: string): Promise<AssetContainer> {
+export async function bakedContainer(scene: Scene, key: string): Promise<AssetContainer> {
   const asset = buildingAssets[key];
   if (!asset) throw new Error(`Missing building asset: ${key}`);
   let cache = scenes.get(scene);
@@ -136,8 +136,14 @@ export async function loadBakedBuilding(
   }
 }
 
-/** Both previews and confirmed buildings must match the baked recipe, not just its type. */
-export function bakedPlanKey(plan: BuildingPlan): string | null {
+/** Fetches a model and its distant variants before they are needed. */
+export function preloadBakedBuilding(scene: Scene, key: string): void {
+  for (const variant of [key, `${key}-lod1`, `${key}-lod2`])
+    if (buildingAssets[variant]) void bakedContainer(scene, variant).catch(() => {});
+}
+
+/** The model of this recipe and `phase`, if the plan is one the compiler can have built. */
+function recipeKey(plan: BuildingPlan, phase: string): string | null {
   const code =
     plan.recipe.id === 'town-hall'
       ? 'town-hall'
@@ -146,13 +152,23 @@ export function bakedPlanKey(plan: BuildingPlan): string | null {
         : plan.recipe.id === 'beam-house'
           ? 'dwelling-beams'
           : 'dwelling';
-  const key = code + '-' + plan.recipe.levels + '-' + plan.phase;
+  const key = code + '-' + plan.recipe.levels + '-' + phase;
   return buildingAssets[key] &&
     plan.recipe.entrance.face === (code === 'town-hall' ? '-x' : '-z') &&
     !plan.murets.length &&
     (plan.phase !== 'works' || plan.sourceLevels === Math.max(0, plan.recipe.levels - 1))
     ? key
     : null;
+}
+
+/** Both previews and confirmed buildings must match the baked recipe, not just its type. */
+export function bakedPlanKey(plan: BuildingPlan): string | null {
+  return recipeKey(plan, plan.phase);
+}
+
+/** The animated works of a house under construction, when they have been compiled. */
+export function constructionKey(plan: BuildingPlan): string | null {
+  return plan.phase === 'works' ? recipeKey(plan, 'chantier') : null;
 }
 
 /** A preview owns transparency, while immutable textures stay shared with the recipe. */

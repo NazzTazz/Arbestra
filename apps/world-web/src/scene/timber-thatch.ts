@@ -186,6 +186,8 @@ export class TimberThatch {
   distantMasonry = false;
   /** Factory quality, fixed for one build: close / peripheral / distant. */
   lod: 0 | 1 | 2 = 0;
+  /** Offline construction compiler only: each merged mesh lists its pieces in `metadata.buildingPieces`. */
+  recordPieces = false;
   constructor(readonly scene: Scene) {
     this.wood = this.material('hall-oak', '#ded5c8');
     this.boards = this.material('hall-roof-boards', '#d7cbb9');
@@ -1019,7 +1021,13 @@ export class TimberThatch {
         while (end < parts.length && (end === start || total + parts[end]!.getTotalVertices() <= batchVertices))
           total += parts[end++]!.getTotalVertices();
         const merged = new Mesh(`${parent.name}-${mat.name}${start ? `-${start}` : ''}`, this.scene);
-        BuildingGeometry.merge(parts.slice(start, end)).applyToMesh(merged);
+        const batch = parts.slice(start, end);
+        // Listed before merging, which grows the first part.
+        if (this.recordPieces)
+          merged.metadata = {
+            buildingPieces: batch.map((part) => ({ name: part.name, count: part.getTotalVertices() })),
+          };
+        BuildingGeometry.merge(batch).applyToMesh(merged);
         merged.parent = parent;
         merged.material = mat;
         merged.receiveShadows = true;

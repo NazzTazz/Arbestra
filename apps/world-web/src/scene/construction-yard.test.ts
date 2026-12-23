@@ -1,0 +1,216 @@
+import { expect, it, vi } from 'vitest';
+import {
+  alongRoute,
+  buildYard,
+  CARRIER_GAP,
+  carrierAt,
+  rectGap,
+  sharedSides,
+  stockRect,
+  type CarrierPose,
+  type StockKind,
+  type Yard,
+  type YardInput,
+} from './construction-yard';
+
+const APRON = { x0: -1.66, x1: 1.66, z0: -1.66, z1: 1.66 };
+// Near the ladders, in front and behind.
+const GATES = [
+  { x: -0.63, z: -1.85 },
+  { x: 0.63, z: -1.85 },
+  { x: -0.63, z: 1.85 },
+  { x: 0.63, z: 1.85 },
+];
+const AROUND = ['-1:-1', '0:-1', '1:-1', '-1:0', '1:0', '-1:1', '0:1', '1:1'];
+const cell = (v: number) => Math.round(v / 2.5);
+const cellOf = (p: { x: number; z: number }) => `${cell(p.x)}:${cell(p.z)}`;
+
+/** A village of 2.5 m cells around the works; the scene's test of five points. */
+function village(open: readonly string[], more: Partial<YardInput> = {}): YardInput {
+  const cells = new Set(['0:0', ...open]);
+  return {
+    apron: APRON,
+    gates: GATES,
+    stone: true,
+    wood: true,
+    free: (x, z, r) =>
+      [
+        [0, 0],
+        [-r, -r],
+        [r, r],
+        [-r, r],
+        [r, -r],
+      ].every(([dx, dz]) => cells.has(cellOf({ x: x + dx!, z: z + dz! }))),
+    path: () => false,
+    height: () => 0,
+    ...more,
+  };
+}
+const corners = (kind: StockKind, yard: Yard) => {
+  const rect = stockRect(kind, yard[kind]!);
+  return [
+    { x: rect.x0, z: rect.z0 },
+    { x: rect.x1, z: rect.z0 },
+    { x: rect.x0, z: rect.z1 },
+    { x: rect.x1, z: rect.z1 },
+  ];
+};
+const walked = (route: { points: unknown[]; at: number[]; length: number }) => {
+  const points: Array<{ x: number; z: number }> = [],
+    at = { x: 0, z: 0, face: 0 };
+  for (let d = 0; d <= route.length + 0.05; d += 0.05) {
+    alongRoute(route as Parameters<typeof alongRoute>[0], d, at);
+    points.push({ x: at.x, z: at.z });
+  }
+  return points;
+};
+
+/** What every yard owes the village, whatever its shape. */
+function expectSound(input: YardInput, yard: Yard) {
+  const stocks = (['stone', 'wood'] as const).filter((kind) => yard[kind]).map((kind) => stockRect(kind, yard[kind]!));
+  for (const kind of ['stone', 'wood'] as const) {
+    if (!yard[kind]) continue;
+    for (const p of corners(kind, yard)) {
+      expect(input.free(p.x, p.z, 0.05)).toBe(true);
+      expect(rectGap(p.x, p.z, input.apron)).toBeGreaterThan(0);
+    }
+    for (const carrier of yard.carriers[kind])
+      for (const p of walked(carrier.route)) {
+        expect(rectGap(p.x, p.z, input.apron)).toBeGreaterThan(-1e-9);
+        for (const rect of stocks) expect(rectGap(p.x, p.z, rect)).toBeGreaterThan(0.05);
+      }
+    const post = yard.mason[kind];
+    if (!post) continue;
+    for (const carrier of yard.carriers[kind])
+      for (const p of walked(carrier.route))
+        expect(Math.hypot(p.x - post.x, p.z - post.z)).toBeGreaterThan(CARRIER_GAP - 0.1);
+  }
+  if (stocks.length === 2) {
+    const [a, b] = stocks as [(typeof stocks)[number], (typeof stocks)[number]];
+    expect(a.x0 >= b.x1 || a.x1 <= b.x0 || a.z0 >= b.z1 || a.z1 <= b.z0).toBe(true);
+  }
+  for (const phase of ['stone', 'wood'] as const) {
+    const [a, b] = yard.carriers[phase];
+    if (!a || !b) continue;
+    const p: CarrierPose = { x: 0, z: 0, face: 0, moving: false, loaded: false },
+      q = { ...p };
+    expect(a.period).toBe(b.period);
+    for (let t = 0; t < a.period * 3; t += 0.07) {
+      carrierAt(a, t, p);
+      carrierAt(b, t, q);
+      expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThan(CARRIER_GAP - 0.05);
+    }
+  }
+}
+
+it('places both stocks, two carriers and the mason around an open house', () => {
+  const free = vi.fn(village(AROUND).free),
+    input = village(AROUND, { free }),
+    yard = buildYard(input);
+  expect(free.mock.calls.length).toBeLessThanOrEqual(51 * 51);
+  expectSound(input, yard);
+  expect(yard.stone).not.toBeNull();
+  expect(yard.wood).not.toBeNull();
+  expect(yard.carriers.stone).toHaveLength(2);
+  expect(yard.carriers.wood).toHaveLength(2);
+  // Two different delivery points.
+  const [a, b] = yard.carriers.wood.map((c) => c.route.points.at(-1)!);
+  expect(a).not.toEqual(b);
+  expect(yard.mason.stone).not.toBeNull();
+  expect(yard.mason.wood).not.toBeNull();
+  expect(yard.mason.walk).not.toBeNull();
+  // Beside the works, not two cells away.
+  for (const kind of ['stone', 'wood'] as const) expect(rectGap(yard[kind]!.x, yard[kind]!.z, APRON)).toBeLessThan(1.5);
+});
+
+it('gives the same yard for the same village', () => {
+  expect(buildYard(village(AROUND))).toEqual(buildYard(village(AROUND)));
+});
+
+it('keeps off a road in front when anything else is free, and uses it when nothing is', () => {
+  const road = (x: number, z: number) => cell(z) === -1,
+    open = village(AROUND, { path: road }),
+    yard = buildYard(open);
+  expectSound(open, yard);
+  for (const kind of ['stone', 'wood'] as const)
+    for (const p of [yard[kind]!, ...corners(kind, yard)]) expect(road(p.x, p.z)).toBe(false);
+  const only = village(['-1:-1', '0:-1', '1:-1'], { path: road }),
+    squeezed = buildYard(only);
+  expectSound(only, squeezed);
+  expect(squeezed.stone && road(squeezed.stone.x, squeezed.stone.z)).toBe(true);
+  expect(squeezed.wood && road(squeezed.wood.x, squeezed.wood.z)).toBe(true);
+});
+
+it.each([
+  ['behind', '0:1'],
+  ['beside', '1:0'],
+  ['cornerwise', '1:1'],
+])('uses the only free cell, %s', (_, only) => {
+  const input = village([only]),
+    yard = buildYard(input);
+  expectSound(input, yard);
+  expect(yard.stone && cellOf(yard.stone)).toBe(only);
+  expect(yard.wood && cellOf(yard.wood)).toBe(only);
+  expect(yard.mason.stone ?? yard.mason.wood).not.toBeNull();
+  // Carriers need a delivery point they can walk to: the ladders are front and back.
+  if (only === '0:1') expect(yard.carriers.wood.length).toBeGreaterThan(0);
+  else expect(yard.carriers.wood).toHaveLength(0);
+});
+
+it('leaves the builders alone when nothing is free', () => {
+  const yard = buildYard(village([]));
+  expect(yard).toEqual({
+    stone: null,
+    wood: null,
+    carriers: { stone: [], wood: [] },
+    mason: { stone: null, wood: null, walk: null },
+  });
+});
+
+it('keeps one stock when the other has no place', () => {
+  // Room for the pallet and a worker, not for the long timber.
+  const input = village([], {
+      free: (x, z, r) => x - r >= -0.5 && x + r <= 0.75 && z - r >= 1.75 && z + r <= 2.75,
+    }),
+    yard = buildYard(input);
+  expect(yard.stone).not.toBeNull();
+  expect(yard.wood).toBeNull();
+  expect(yard.carriers.wood).toHaveLength(0);
+  expect(yard.mason.wood).toBeNull();
+});
+
+it('prefers level ground and refuses ground that is not loaded', () => {
+  const slope = (x: number) => (x > 0 ? x * 0.4 : 0),
+    input = village(AROUND, { height: (x) => slope(x) }),
+    yard = buildYard(input);
+  expectSound(input, yard);
+  for (const kind of ['stone', 'wood'] as const)
+    for (const p of corners(kind, yard)) expect(slope(p.x)).toBeLessThan(0.1);
+  const unloaded = buildYard(village(AROUND, { height: () => null }));
+  expect(unloaded.stone).toBeNull();
+  expect(unloaded.wood).toBeNull();
+});
+
+it('walks out with a load, hands it over and comes back empty', () => {
+  const [carrier] = buildYard(village(AROUND)).carriers.wood,
+    { route, period, offset } = carrier!,
+    out: CarrierPose = { x: 0, z: 0, face: 0, moving: false, loaded: false },
+    at = (u: number) => ({ ...carrierAt(carrier!, u - offset + period, out) });
+  const start = route.points[0]!,
+    gate = route.points.at(-1)!;
+  expect(at(0.01)).toMatchObject({ moving: true, loaded: true });
+  expect(Math.hypot(at(0.01).x - start.x, at(0.01).z - start.z)).toBeLessThan(0.05);
+  expect(at(route.length + 0.1)).toMatchObject({ x: gate.x, z: gate.z, moving: false, loaded: true });
+  expect(at(route.length + 0.5)).toMatchObject({ moving: false, loaded: false });
+  expect(at(route.length + 1)).toMatchObject({ moving: true, loaded: false });
+  expect(at(period - 0.1)).toMatchObject({ x: start.x, z: start.z, moving: false, loaded: true });
+});
+
+it('keeps one builder out of a passage shared with an older works next door', () => {
+  const at = (x: number, z: number) => ({ x0: APRON.x0 + x, x1: APRON.x1 + x, z0: APRON.z0 + z, z1: APRON.z1 + z });
+  expect(sharedSides(APRON, [at(2.5, 0)])).toEqual([false, true]);
+  expect(sharedSides(APRON, [at(-2.5, 0)])).toEqual([true, false]);
+  expect(sharedSides(APRON, [at(2.5, 0), at(-2.5, 0)])).toEqual([true, true]);
+  // In front, cornerwise or two cells away, nothing is shared.
+  expect(sharedSides(APRON, [at(0, 2.5), at(2.5, 2.5), at(5, 0)])).toEqual([false, false]);
+});
