@@ -184,6 +184,8 @@ Le pare-feu doit autoriser Node.js en entrée pour ces ports depuis le réseau l
 
 ### Installation rapide sur un autre PC Windows
 
+Pour un poste vide, installé par Claude du début à la fin : [INSTALLATION-POSTE-WINDOWS](INSTALLATION-POSTE-WINDOWS.md).
+
 `scripts/dev-setup-windows.ps1` enchaîne les étapes du [guide de contribution](../CONTRIBUTING.md#installer-le-projet-en-local) : vérification de Node 24 et de PostgreSQL 17 (natif, ou `-Docker`), `pnpm install`, copie des `.env`, création du rôle `arbestra` et des bases `arbestra` et `arbestra_test`, puis migrations et seed. `-Dump <fichier>` restaure une sauvegarde `pg_dump -Fc` à la place du seed, puis applique les migrations manquantes ; `-Start` lance `corepack pnpm dev`. Le script est réexécutable et ne vide jamais une base déjà remplie.
 
 ```powershell

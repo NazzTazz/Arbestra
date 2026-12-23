@@ -38,7 +38,7 @@ $testDbName = 'arbestra_test'
 
 Step 'Prérequis'
 if (-not (Has 'git')) { Fail 'Git manquant : winget install -e --id Git.Git' }
-if (-not (Has 'node')) { Fail 'Node.js manquant : winget install -e --id OpenJS.NodeJS (version 24 ou plus), puis rouvrir le terminal' }
+if (-not (Has 'node')) { Fail 'Node.js manquant : winget install -e --id OpenJS.NodeJS.24 (Node 26 est livré sans Corepack), puis rouvrir le terminal' }
 $nodeMajor = [int]((node --version).TrimStart('v').Split('.')[0])
 if ($nodeMajor -lt 24) { Fail "Node $(node --version) trop ancien : il faut Node 24 ou plus" }
 Write-Host "Node $(node --version)"
