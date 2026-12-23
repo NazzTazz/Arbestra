@@ -30,12 +30,11 @@ import { CONSTRUCTION_CLOCK, constructionClock, prepareConstruction } from './co
 import {
   alongRoute,
   CARRIER_SPEED,
-  carrierAt,
+  carrierDuring,
   rectGap,
   sharedSides,
   stockRect,
   yardSteps,
-  type Carrier,
   type CarrierPose,
   type StockKind,
   type Yard,
@@ -274,6 +273,13 @@ export class ConstructionSites {
     this.#crews?.flush();
   }
 
+  /** The local frame moved with its camera: so do the planes of the last render, which `animate` reads
+   * before the next one. */
+  shift(x: number, z: number): void {
+    const planes = this.scene.frustumPlanes as Plane[] | undefined;
+    if (planes) for (const plane of planes) plane.d += plane.normal.x * x + plane.normal.z * z;
+  }
+
   /** Six plane tests, for a site then for each of its figures: what is out of the picture is neither
    * animated nor handed to Babylon. */
   #sees(x: number, y: number, z: number, reach: number): boolean {
@@ -439,11 +445,12 @@ export class ConstructionSites {
   /** Puts the stocks where the yard has them. */
   #settle(site: Site, yard: Yard, height: (x: number, z: number) => number | null): void {
     site.yard = yard;
-    const { carriers, mason } = yard;
+    const { carriers, turns, mason } = yard;
     site.reach = Math.max(
       BUILDER_REACH,
       ...[
         ...[...carriers.stone, ...carriers.wood].flatMap((carrier) => carrier.route.points),
+        ...turns.flatMap((turn) => turn.walk?.points ?? []),
         ...(mason.walk?.points ?? []),
         ...[mason.stone, mason.wood].filter((post) => post !== null),
       ].map((p) => Math.hypot(p.x, p.z)),
@@ -475,17 +482,17 @@ export class ConstructionSites {
       dates = this.#dates.get(site.id)!,
       // Walking and striking go at their own pace, however long the works last.
       elapsed = (now - dates.start!) / 1000,
-      timber = data.woodFrom < 0 || site.seconds > data.woodFrom,
-      carriers = site.yard?.carriers[timber ? 'wood' : 'stone'];
+      // Real seconds since the works turned to timber.
+      since = ((dates.end! - dates.start!) / 1000 / data.seconds) * (site.seconds - data.woodFrom);
     for (let builder = 0; builder < 2; builder++)
       if (site.hidden[builder]) this.#hide(site, builder);
       else this.#builder(site, builder, elapsed);
     for (let k = 0; k < 2; k++) {
-      const carrier = carriers?.[k];
-      if (carrier) this.#carry(site, 2 + k, carrier, timber, elapsed);
+      const stock = site.yard && carrierDuring(site.yard, k, since, this.#carrier);
+      if (stock) this.#carry(site, 2 + k, this.#carrier, stock === 'wood');
       else this.#hide(site, 2 + k);
     }
-    this.#mason(site, elapsed, ((dates.end! - dates.start!) / 1000 / data.seconds) * (site.seconds - data.woodFrom));
+    this.#mason(site, elapsed, since);
   }
 
   #builder(site: Site, index: number, elapsed: number): void {
@@ -520,9 +527,8 @@ export class ConstructionSites {
     this.#apply(site, figure, point.x, y, point.z, face);
   }
 
-  #carry(site: Site, index: number, carrier: Carrier, timber: boolean, elapsed: number): void {
-    const figure = this.#figure(site, index);
-    const at = carrierAt(carrier, elapsed, this.#carrier),
+  #carry(site: Site, index: number, at: CarrierPose, timber: boolean): void {
+    const figure = this.#figure(site, index),
       next = this.#next;
     this.#step(figure, at.x, at.z);
     if (at.moving) {
@@ -535,13 +541,14 @@ export class ConstructionSites {
     this.#apply(site, figure, at.x, this.#terrain(site, at.x, at.z), at.z, at.face);
   }
 
-  /** At the stone until the carriers turn to timber, then over to the timber, if there is a way. */
+  /** At the stone until the works turn to timber, then over to it when the way is clear, if there is one. */
   #mason(site: Site, elapsed: number, since: number): void {
     const posts = site.yard?.mason,
       { woodFrom } = site.asset!.data,
       stone = woodFrom >= 0 ? posts?.stone : null,
       wood = posts?.wood,
-      moved = woodFrom < 0 || site.seconds > woodFrom;
+      walked = (since - (posts?.leave ?? 0)) * CARRIER_SPEED,
+      moved = woodFrom < 0 || walked > 0;
     const post = stone && !(moved && wood && posts!.walk) ? stone : wood;
     if (!post) return this.#hide(site, 4);
     const figure = this.#figure(site, 4);
@@ -549,9 +556,9 @@ export class ConstructionSites {
     let x = post.x,
       z = post.z,
       face = post.face;
-    const walking = moved && !!stone && !!wood && !!posts!.walk && since * CARRIER_SPEED < posts!.walk.length;
+    const walking = moved && !!stone && !!wood && !!posts!.walk && walked < posts!.walk.length;
     if (walking) {
-      const at = alongRoute(posts!.walk!, since * CARRIER_SPEED, this.#carrier);
+      const at = alongRoute(posts!.walk!, walked, this.#carrier);
       x = at.x;
       z = at.z;
       face = at.face;

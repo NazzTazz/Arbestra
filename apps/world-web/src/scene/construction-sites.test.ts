@@ -459,6 +459,52 @@ it('follows a rebase of the local frame without placing again', async () => {
   sites.dispose();
 });
 
+it('draws the same crew in the frame that rebases the local frame', async () => {
+  const { sites, roots } = await open(
+    [works('a'), works('behind')],
+    [
+      [0, 0],
+      [0, 300],
+    ],
+  );
+  run(sites, 40, 2);
+  scene.render();
+  const camera = scene.activeCamera as ArcRotateCamera,
+    frame = (at: number) => {
+      sites.animate(START + 400_000 + at, true, 1, camera.target);
+      return drawn().length;
+    };
+  expect(frame(16)).toBe(5);
+  // As the scene does: everything moves by a chunk, and the next render is still to come.
+  camera.target.x -= 80;
+  camera.position.x -= 80;
+  for (const root of roots) root.position.x -= 80;
+  sites.shift(80, 0);
+  expect(frame(32)).toBe(5);
+  expect(figures('a')).toHaveLength(5);
+  scene.render();
+  expect(frame(48)).toBe(5);
+  sites.dispose();
+});
+
+it('walks every figure from the stone to the timber, without a jump', async () => {
+  const { sites } = await open([works('a')], [[0, 0]]);
+  run(sites, 48, 2);
+  const at = () => [2, 3, 4].map((k) => figure('a', k).position.clone());
+  let last = at(),
+    furthest = 0;
+  for (let ms = 32; ms < 60_000; ms += 40) {
+    sites.animate(START + 480_000 + ms, true, 1, ORIGIN);
+    expect(figures('a')).toHaveLength(5);
+    const now = at();
+    now.forEach((p, k) => (furthest = Math.max(furthest, Vector3.Distance(p, last[k]!))));
+    last = now;
+  }
+  // A metre a second.
+  expect(furthest).toBeLessThan(0.06);
+  sites.dispose();
+});
+
 it('dresses the demolition red in the same moment of the works', async () => {
   const { sites, roots } = await open([works('a')], [[0, 0]]);
   run(sites, 40, 2);

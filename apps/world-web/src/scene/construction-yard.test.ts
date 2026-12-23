@@ -4,6 +4,7 @@ import {
   buildYard,
   CARRIER_GAP,
   carrierAt,
+  carrierDuring,
   rectGap,
   sharedSides,
   stockRect,
@@ -89,6 +90,12 @@ function expectSound(input: YardInput, yard: Yard) {
     const [a, b] = stocks as [(typeof stocks)[number], (typeof stocks)[number]];
     expect(a.x0 >= b.x1 || a.x1 <= b.x0 || a.z0 >= b.z1 || a.z1 <= b.z0).toBe(true);
   }
+  for (const { walk } of yard.turns)
+    if (walk)
+      for (const p of walked(walk)) {
+        expect(rectGap(p.x, p.z, input.apron)).toBeGreaterThan(-1e-9);
+        for (const rect of stocks) expect(rectGap(p.x, p.z, rect)).toBeGreaterThan(0.05);
+      }
   for (const phase of ['stone', 'wood'] as const) {
     const [a, b] = yard.carriers[phase];
     if (!a || !b) continue;
@@ -163,7 +170,8 @@ it('leaves the builders alone when nothing is free', () => {
     stone: null,
     wood: null,
     carriers: { stone: [], wood: [] },
-    mason: { stone: null, wood: null, walk: null },
+    turns: [],
+    mason: { stone: null, wood: null, walk: null, leave: 0 },
   });
 });
 
@@ -204,6 +212,52 @@ it('walks out with a load, hands it over and comes back empty', () => {
   expect(at(route.length + 0.5)).toMatchObject({ moving: false, loaded: false });
   expect(at(route.length + 1)).toMatchObject({ moving: true, loaded: false });
   expect(at(period - 0.1)).toMatchObject({ x: start.x, z: start.z, moving: false, loaded: true });
+});
+
+it.each([
+  ['an open house', AROUND],
+  ['a street in front', ['-1:-1', '0:-1', '1:-1']],
+  ['the back alone', ['0:1']],
+])('takes both carriers from stone to timber on foot, apart from each other and the mason: %s', (_, open) => {
+  const yard = buildYard(village(open)),
+    crew = [0, 1].map(() => ({ x: 0, z: 0, face: 0, moving: false, loaded: false })),
+    mason = { x: 0, z: 0, face: 0 },
+    step = 0.05;
+  expect(yard.carriers.stone.length).toBeGreaterThan(0);
+  expect(yard.turns.every((turn) => turn.walk)).toBe(true);
+  let before: Array<{ x: number; z: number }> = [];
+  const seen: string[][] = yard.turns.map(() => []);
+  for (let t = -30; t < 60; t += step) {
+    yard.turns.forEach((_, k) => {
+      const pose = crew[k]!,
+        stock = carrierDuring(yard, k, t, pose),
+        doing = `${stock}${pose.loaded ? ' loaded' : ''}`;
+      expect(stock).not.toBeNull();
+      if (seen[k]!.at(-1) !== doing) seen[k]!.push(doing);
+      if (before[k]) expect(Math.hypot(pose.x - before[k].x, pose.z - before[k].z)).toBeLessThan(step + 1e-6);
+      if (yard.mason.walk) {
+        alongRoute(yard.mason.walk, t - yard.mason.leave, mason);
+        expect(Math.hypot(pose.x - mason.x, pose.z - mason.z)).toBeGreaterThan(CARRIER_GAP - 0.1);
+      }
+    });
+    if (yard.turns.length > 1)
+      expect(Math.hypot(crew[0]!.x - crew[1]!.x, crew[0]!.z - crew[1]!.z)).toBeGreaterThan(CARRIER_GAP - 0.1);
+    before = crew.map(({ x, z }) => ({ x, z }));
+  }
+  // Never timber in hand before the walk, nor stone after it.
+  for (const doings of seen) {
+    const turned = doings.indexOf('wood');
+    expect(turned).toBeGreaterThan(0);
+    expect(doings.slice(0, turned).every((doing) => doing.startsWith('stone'))).toBe(true);
+    expect(doings.slice(turned).every((doing) => doing.startsWith('wood'))).toBe(true);
+  }
+});
+
+it('carries timber from the start where there is no stone', () => {
+  const yard = buildYard(village(AROUND, { stone: false })),
+    pose: CarrierPose = { x: 0, z: 0, face: 0, moving: false, loaded: false };
+  expect(yard.carriers.wood).toHaveLength(2);
+  for (const k of [0, 1]) expect(carrierDuring(yard, k, 0.01, pose)).toBe('wood');
 });
 
 it('still finds grass for the house in the middle of a row', () => {

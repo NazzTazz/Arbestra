@@ -75,8 +75,8 @@ Fonctions pures, dans le repère du bâtiment. Entrées : emprise au sol et poin
 
 1. **Recherche** : grille de 0,25 jusqu'à deux cases autour du chantier. Parcours en largeur depuis les points de livraison accessibles, rayon de corps 0,2, hors emprise du chantier.
 2. **Choix** : la place libre la plus proche à pied, avec malus sur une route ou un sentier et sur un sol inégal ; la place entière du stock doit être libre, marge comprise. Palette de pierre 0,62 × 0,50 ; bois 0,75 × 1,20, dans les deux sens. Le résultat est déterministe.
-3. **Porteurs** : un trajet par porteur, vers deux points de livraison différents. Le décalage est choisi pour qu'ils restent à au moins 0,42 l'un de l'autre ; sinon un seul porteur.
-4. **Tailleur** : debout contre un stock, hors des trajets ; il va de la pierre au bois par un chemin libre.
+3. **Porteurs** : un trajet par porteur, vers deux points de livraison différents. Le décalage est choisi pour qu'ils restent à au moins 0,42 l'un de l'autre ; sinon un seul porteur. **De la pierre au bois** (maisons de pierre) : après sa dernière livraison, chaque porteur marche jusqu'au bois et y attend son tour. Qui prend quel trajet, et quand, est choisi pour qu'ils ne se frôlent pas, au plus tôt. Sans passage entre les deux stocks, il disparaît après sa livraison et réapparaît au bois.
+4. **Tailleur** : debout contre un stock, hors des trajets ; il va de la pierre au bois par un chemin libre, en contournant les trajets des porteurs s'il a la place, et part quand la voie est libre.
 5. **Repli** : si rien ne convient, pas de stock, pas de porteur, pas de tailleur. Le chantier continue avec ses deux bâtisseurs. Un stock de bois sans place n'empêche pas celui de pierre, et inversement.
 6. **Chantiers mitoyens** : deux chantiers côte à côte partagent le même passage. `sharedSides` désigne les bâtisseurs à masquer, chez le chantier le plus récent, pour qu'un seul travaille entre les deux murs.
 7. **Tests** : façade libre ; façade sur route ; une seule case libre à l'arrière, sur le côté, en diagonale ; rien de libre ; deux chantiers voisins ; terrain en pente ; mêmes entrées, mêmes sorties.
@@ -145,6 +145,14 @@ Limites de cette mesure : au premier chargement, le client d'avant avait déjà 
 **Poste moins puissant** (i7-1065G7, MX230). La version livrée n'y a pas de mesure valable : le poste servait à autre chose et l'onglet était en arrière-plan. Les versions intermédiaires y perdaient nettement, chantiers à l'écran : 46,8 contre 33,2 i/s sur 60 s de jour (équipes dessinées pièce par pièce, une image isolée de 632 ms non expliquée), puis 6 à 8 ms de processeur de plus par image de nuit (calcul allégé, encore une trentaine de dessins). Le dessin unique vise cet écart ; son effet sur ce type de machine **reste à constater**. Les maisons en travaux elles-mêmes gardent environ 26 dessins, et leurs stocks 4.
 
 **Dessin unique contrôlé** : sur 600 points tirés au hasard, la position et la normale calculées par la carte graphique s'écartent de moins de 0,000 001 m de celles de la figurine articulée d'origine. À l'écran, de près et de loin, de nuit : bâtisseurs sur les échafaudages, tailleur, porteur de madrier, porteur de pierre (à moitié caché par un mur) ; ils suivent le recentrage du repère et disparaissent avec la vue de loin.
+
+**Corrigé après la revue de code** (23 décembre, au-dessus de `a565827`) :
+
+- Au recentrage du repère (tous les 80 m), toutes les équipes disparaissaient pendant une image : la visibilité était jugée avec les plans de champ d'avant le déplacement. Ils sont déplacés avec le repère. Reproduit sur une scène rendue : 5 bâtisseurs, 0, puis 5 ; désormais 5, 5, 5.
+- Au passage de la pierre au bois, les deux porteurs sautaient de 2 à 3 m. Ils y vont à pied (§5, lot B). Sur 400 villages tirés au hasard, 296 ont des porteurs aux deux stocks : aucun saut ; 16 n'ont pas de passage entre les stocks. Dans les 280 autres, deux porteurs passent à moins de 0,32 l'un de l'autre dans 8 cas, le tailleur et un porteur dans 14 (197 avant).
+- Coût du placement sur 300 de ces villages : 1,9 puis 2,6 ms au total (médiane), étalées sur plusieurs images ; aucune étape au-dessus de 2 ms (1,5 ms au pire).
+
+Ces deux corrections n'ont été ni regardées ni mesurées dans un navigateur : le PC du travail n'était pas connecté.
 
 **Durée des travaux en dev** : `CONSTRUCTION_DURATION_MS=3000` dans `.env` joue tout le chantier en 3 s, vingt fois trop vite. Lancer l'API avec cette variable vide pour juger l'animation.
 

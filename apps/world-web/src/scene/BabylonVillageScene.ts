@@ -4687,6 +4687,7 @@ export class BabylonVillageScene {
     this.#camera.position.x -= shift.x;
     this.#camera.position.z -= shift.z;
     this.#workers.shift(shift.x, shift.z);
+    this.#constructionSites.shift(shift.x, shift.z);
     this.#demolitionTint?.shift(shift.x, shift.z);
     this.#inspectTint?.shift(shift.x, shift.z);
     this.#inspectHalo?.shift(shift.x, shift.z);
