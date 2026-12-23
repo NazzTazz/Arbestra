@@ -1,7 +1,7 @@
 # Chantiers animés — les maisons se construisent pièce par pièce
 
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
-- **Statut** : implémentée, à valider (recette de Tristan) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md).
+- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md).
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.
 - **Demande** : Tristan, 23 décembre : « franchement très réussi, ça me va. lance l'implémentation ingame, avec adaptation de l'emplacement des stocks de matériaux en fonction des cases disponibles dans les villages. on ne mobilise pas d'habitants. »
 - **Remplace**, pour les maisons seulement, la règle « une seule étape `travaux`, mesh fixe » de [SPEC-FACTORY-BATIMENTS](SPEC-FACTORY-BATIMENTS.md).

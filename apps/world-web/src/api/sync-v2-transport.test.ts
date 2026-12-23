@@ -12,7 +12,7 @@ import {
 import { SyncV2Transport } from './sync-v2-transport';
 import { SYNC_V2_VILLAGE_INCLUDE } from './sync-v2-initial';
 import { offerIndexRevision, offersOnlyBatch } from './processing-v2';
-import { SyncV2SessionExpired } from './sync-v2-session';
+import { SYNC_V2_SILENCE_MS, SyncV2SessionExpired } from './sync-v2-session';
 const worldId = '11111111-1111-4111-8111-111111111111',
   villageId = '22222222-2222-4222-8222-222222222222';
 const epoch = '33333333-3333-4333-8333-333333333333',
@@ -562,6 +562,62 @@ it('reopens a new generation when a stream epoch was replaced, instead of reread
   }
 });
 
+it('reopens a stream gone silent without an error, from the applied cursors, and keeps one that only beats', async () => {
+  // An API restarted behind a proxy, a laptop back from sleep: the socket stays open and carries nothing more.
+  vi.useFakeTimers();
+  const streams: Array<{ cursors: string[]; send: (wire: string) => void; cancelled: boolean }> = [];
+  const request: typeof fetch = async (url, init) => {
+    if (!String(url).endsWith('/sync/stream')) return json(bootstrap(transport.generation));
+    const read = JSON.parse(String(init?.body)) as SyncV2ReadRequest;
+    const stream: (typeof streams)[number] = {
+      cursors: read.cursors.map((cursor) => cursor.revision),
+      send: () => undefined,
+      cancelled: false,
+    };
+    streams.push(stream);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream.send = (wire) => controller.enqueue(new TextEncoder().encode(wire));
+      },
+      cancel() {
+        stream.cancelled = true;
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  };
+  const transport: SyncV2Transport = new SyncV2Transport('aube', worldId, villageId, {
+    storage: memory(),
+    request,
+    publish: () => undefined,
+    expired: () => {
+      throw Error('Unexpected expiration');
+    },
+  });
+  try {
+    await transport.start();
+    await vi.advanceTimersByTimeAsync(0);
+    // The server beats every 30 s when nothing is published: that stream is alive.
+    for (let beat = 0; beat < 10; beat++) {
+      await vi.advanceTimersByTimeAsync(30_000);
+      streams[0]!.send('event: heartbeat\ndata: {}\n\n');
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(streams).toHaveLength(1);
+    expect(streams[0]!.cancelled).toBe(false);
+    // Then nothing more: two beats missed, and it is opened again where the state stands.
+    await vi.advanceTimersByTimeAsync(SYNC_V2_SILENCE_MS + 2000);
+    expect(streams[0]!.cancelled).toBe(true);
+    expect(streams).toHaveLength(2);
+    expect(streams[1]!.cursors).toEqual(streams[0]!.cursors);
+    // A closed transport leaves no clock behind.
+    transport.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    transport.close();
+    vi.useRealTimers();
+  }
+});
 it('resubscribes on demand with one new generation and one stream, however often it is asked meanwhile', async () => {
   // T3c: the desire chunks are the ones the server resolves at a bootstrap, so a window that grew
   // needs another. The old session's listener must not outlive it (it would fight the new one for

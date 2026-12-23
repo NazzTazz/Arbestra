@@ -67,6 +67,10 @@ export function terrainEditRefusals(value: unknown): TerrainEditRefusal[] {
   });
 }
 
+/** Silence after which a stream is taken for dead: two of the server's 30 s heartbeats missed. A restarted
+ * API behind a proxy, or a laptop back from sleep, leaves a socket open that carries nothing and never fails. */
+export const SYNC_V2_SILENCE_MS = 75_000;
+
 export interface AppliedSyncCursor {
   kind: string;
   key: string;
@@ -151,6 +155,13 @@ export class SyncV2Session {
     const controller = new AbortController();
     this.controller = controller;
     const current = () => !this.closed && this.controller === controller && !controller.signal.aborted;
+    // Aborted, the attempt ends like a stream the server closed: the lifecycle owner opens the next one.
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(silence);
+      silence = setTimeout(() => controller.abort(), SYNC_V2_SILENCE_MS);
+    };
+    heard();
     try {
       const response = await this.request(url, {
         method: 'POST',
@@ -178,6 +189,7 @@ export class SyncV2Session {
         signal: controller.signal,
         current,
         onEvent: (event) => {
+          heard();
           if (event.event === 'heartbeat') return;
           if (event.event === 'expired') throw new SyncV2SessionExpired();
           if (event.event === 'reset') throw new SyncV2ResyncRequired();
@@ -188,6 +200,7 @@ export class SyncV2Session {
     } catch (error) {
       if (current()) throw error;
     } finally {
+      clearTimeout(silence);
       if (this.controller === controller) this.controller = null;
     }
   }
