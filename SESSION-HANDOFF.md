@@ -1,12 +1,12 @@
-# Reprise — état au 22 décembre 2026
+# Reprise — état au 23 décembre 2026
 
 Index court : une ligne par chantier, le détail est dans la spec ou l'inventaire liés. Preuves, mesures et incidents des tranches : [archive du 30 octobre](docs/HANDOFF-ARCHIVE-2026-10-30.md) (et [celle du 23](docs/HANDOFF-ARCHIVE-2026-10-23.md)). Changelog des versions alpha : [docs/CHANGELOG-ALPHA.md](docs/CHANGELOG-ALPHA.md). Rapports, incidents et specs clos : [docs/old/](docs/old/README.md).
 
 ## Environnements
 
-- **Pause** : développement en pause depuis le 24 novembre, reprise prévue en 2027. Aucune tranche n'est engagée ; d'ici là, seulement de petits travaux demandés par Tristan.
-- **À la reprise** : Tristan choisit la suite, rien ci-dessous n'est un ordre. Candidats : R3 à redessiner ([spec des trajets](docs/SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) §9), écran de chargement ([mesure](docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md) en fin d'audit), recettes en attente ci-dessous.
-- **Branche** `wip/v2-commandes-bornees`, poussée, en avance sur `main` (resté à `alpha-2026.11.05.1`, 5 novembre).
+- **Reprise** le 23 décembre 2026, après la pause commencée le 24 novembre. Tranche en cours : les chantiers animés (« À valider » ci-dessous).
+- **Ensuite** : Tristan choisit, rien ci-dessous n'est un ordre. Candidats : chantiers animés des autres bâtiments ([spec](docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md)), R3 à redessiner ([spec des trajets](docs/SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) §9), écran de chargement ([mesure](docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md) en fin d'audit), recettes en attente ci-dessous.
+- **Branches** : `wip/chantiers-animes` (en cours), issue de `wip/v2-commandes-bornees` ; toutes deux poussées, en avance sur `main` (resté à `alpha-2026.11.05.1`, 5 novembre).
 - **Alpha** : `alpha-2026.11.05.1` (5 novembre : routes en pente, verrous par zone, R3 et R1 des verrous ; migrations jusqu'à 081 ; [changelog](docs/CHANGELOG-ALPHA.md)).
 - **Staging** : `staging-2026.12.22.2` (22 décembre, même commit `6461a3a` que `staging-2026.12.10.2`, remis après un aller-retour de mesure à `d3424da` ; migrations jusqu'à 087) ; sa base est une **copie de l'alpha du 10 décembre** (banc de mesure du rendu : monde renommé « Copie Alpha », sessions vidées) ; l'ancienne base (village Test forgé à 4 509 cohortes, bots du test de charge) est conservée sur le VPS sous `arbestra_staging_old_20261210` ; campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
 - **Dev local** : API lancée avec `JOURNEY_ENABLED=1` (journal des parcours actif) ; pour une recette, script `dev:recette` de l'API (sans surveillance de fichiers, donc sans redémarrage intempestif) ; `TRAVEL_ROUTES_LEGACY=0` ; migrations du dépôt jusqu'à 087 (prochain numéro libre : 088) ; `rc1-dev` converti en sommets partagés le 31 octobre comme l'alpha (sauvegarde préalable dans `../arbestra-backups/`).
@@ -34,6 +34,7 @@ Ordre proposé et dépendances : [feuille de route](docs/ROADMAP.md) (4 novembre
 
 ## À valider (recette de Tristan)
 
+- **Chantiers animés des maisons** (23 décembre, [spec](docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md), preuves et mesures §8) : pierre, rondins, madriers, construction et niveau 2 ; bâtisseurs et stocks de matériaux visuels, sans habitant mobilisé. À voir en priorité : les paliers d'échelle, plus étroits que dans la maquette, et les rangs de maisons construites ensemble.
 - **Campagne de mesures dans le tiroir de dev** (3 novembre, staging et alpha, [guide](docs/GUIDE-DEVELOPPEUR.md) §6) : à lancer par Tristan (MX230) et sur la machine d'un ami ; comparer les JSON.
 
 Validés le 5 novembre et déployés sur l'alpha : verrous par zone, R3 et R1 ([carte](docs/VERROUS-2026-11-04.md), relus deux fois en contre-revue ; R2 lié à la refonte des trajets) ; sur staging, routes manuelles qui suivent le terrain, pierre comprise, et jonction avec les routes automatiques ([spec voirie §4.6](docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md)). Validés le 3 novembre sur dev : outil de terraformation (§7 à §7.14, correctifs de rendu et vue régionale compris), serveur sans V1 et 426 (I.3), défrichage à une minute par souche, flux V2 réveillé par NOTIFY (080), nouveautés de l'Oracle (081), marché relu par l'index des offres, retour immédiat des labels de récolte.

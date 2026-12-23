@@ -3,6 +3,7 @@ import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Plane } from '@babylonjs/core/Maths/math.plane';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -17,6 +18,7 @@ import { CONSTRUCTION_CLOCK } from './construction-shader';
 import { ConstructionGround, ConstructionSites, type SiteHooks } from './construction-sites';
 import { rectGap } from './construction-yard';
 import { DemolitionTint } from './demolition-tint';
+import { Held } from './crew-figures';
 
 const KEY = 'test-1-chantier',
   SECONDS = 100,
@@ -164,7 +166,7 @@ function newSites() {
   return new ConstructionSites(scene, materials(), hooks);
 }
 /** Frames a sixtieth apart from `at` nominal seconds of works started at `START`, once every yard
- * is placed and every figure built. */
+ * is placed. */
 function run(sites: ConstructionSites, at: number, frames: number, view = ORIGIN) {
   for (let frame = 0; frame < 60; frame++) sites.animate(START + at * 10_000, true, 1, view);
   for (let frame = 0; frame < frames; frame++) sites.animate(START + at * 10_000 + frame * 16, true, 1, view);
@@ -177,6 +179,23 @@ const stock = (id: string, kind: 'stone' | 'wood') =>
     .getChildMeshes(true, (n) => n.name.endsWith(`-${kind}-stock`))[0]!;
 const figures = (id: string) =>
   scene.getTransformNodeByName(`construction-${id}-crew`)!.getChildren((n) => n.isEnabled(), true);
+/** The builders drawn in the last frame: where, and what they hold. */
+function drawn() {
+  const mesh = scene.getMeshByName('construction-crews') as Mesh | null;
+  if (!mesh?.isEnabled()) return [];
+  const inner = mesh as unknown as {
+      _userThinInstanceBuffersStorage: { data: { crewLook: Float32Array } };
+      _thinInstanceDataStorage: { matrixData: Float32Array };
+    },
+    at = inner._thinInstanceDataStorage.matrixData,
+    look = inner._userThinInstanceBuffersStorage.data.crewLook;
+  return Array.from({ length: mesh.thinInstanceCount }, (_, k) => ({
+    x: at[16 * k + 12]!,
+    z: at[16 * k + 14]!,
+    held: look[4 * k + 3]!,
+  }));
+}
+const holding = (held: Held) => drawn().filter((builder) => builder.held === held).length;
 const figure = (id: string, index: number) => scene.getTransformNodeByName(`construction-${id}-figure-${index}`)!;
 
 it('sets each works to its own time from the server dates, and stops at the finished house', async () => {
@@ -220,36 +239,30 @@ it('shows a reloaded page the same works, at the same point', async () => {
 
 it('walks, lays, hammers and carries: builders on their tracks, loads between stock and works', async () => {
   const { sites } = await open([works('a')], [[0, 0]]);
-  const enabled = (i: number, name: string) =>
-    figure('a', i)
-      .getChildMeshes(false, (n) => n.name.includes(name))
-      .some((m) => m.isEnabled());
   run(sites, 10, 2);
   expect(figures('a')).toHaveLength(5);
   expect(figure('a', 0).position.x).toBeCloseTo(-1.3, 3);
   expect(figure('a', 0).position.y).toBeCloseTo(0.215, 3);
-  expect(enabled(0, 'outil-masse')).toBe(false);
+  // The mason alone strikes.
+  expect(holding(Held.Mallet)).toBe(1);
   run(sites, 45, 2);
   expect(figure('a', 1).position.y).toBeCloseTo(1.25 + 0.215, 3);
   run(sites, 70, 2);
-  expect(enabled(0, 'outil-masse')).toBe(true);
+  expect(holding(Held.Mallet)).toBeGreaterThan(1);
   // Carriers take stone, then timber, and never carry both.
   const loads = new Set<string>();
   for (const at of [20, 70]) {
     for (let k = 0; k < 40; k++) {
       sites.animate(START + at * 10_000 + k * 500, true, 1, ORIGIN);
-      if (enabled(2, '-box')) {
-        const load = figure('a', 2).getChildMeshes(false, (n) => n.name.endsWith('-box') && n.isEnabled());
-        expect(load).toHaveLength(1);
-        loads.add(`${at}:${(load[0] as InstancedMesh).sourceMesh.material!.name}`);
-      }
+      if (holding(Held.Block)) loads.add(`${at}:stone`);
+      if (holding(Held.Plank)) loads.add(`${at}:timber`);
     }
   }
-  expect([...loads].sort()).toEqual(['20:load-stone', '70:load-timber']);
+  expect([...loads].sort()).toEqual(['20:stone', '70:timber']);
   sites.dispose();
 });
 
-it('spreads a yard and its crew over the frames', async () => {
+it('spreads the placing of a yard over the frames', async () => {
   const { sites } = await open([works('a')], [[0, 0]]);
   // Each look at the clock is a millisecond later: two or three short steps a frame.
   let clock = 0;
@@ -257,11 +270,9 @@ it('spreads a yard and its crew over the frames', async () => {
   let most = 0,
     placed = 0;
   for (let frame = 1; !placed && frame < 2000; frame++) {
-    const asked = hooks.free.mock.calls.length,
-      built = figures('a').length;
+    const asked = hooks.free.mock.calls.length;
     sites.animate(START + 400_000, true, 1, ORIGIN);
     most = Math.max(most, hooks.free.mock.calls.length - asked);
-    expect(figures('a').length - built).toBeLessThanOrEqual(1);
     if (stock('a', 'wood').isEnabled()) placed = frame;
   }
   expect(placed).toBeGreaterThan(50);
@@ -370,13 +381,66 @@ it('animates six teams at most, the nearest, at a bounded cost a frame', async (
   sites.dispose();
 });
 
+it('draws every crew in one mesh, each builder where its figure is', async () => {
+  const { sites, roots } = await open(
+    [works('a'), works('b')],
+    [
+      [-10, 0],
+      [10, 0, 1],
+    ],
+  );
+  run(sites, 40, 2);
+  expect([figures('a').length, figures('b').length]).toEqual([5, 5]);
+  // However many crews, one mesh to sort and one draw.
+  expect(scene.meshes.filter((m) => /crew|figure/.test(m.name))).toHaveLength(1);
+  const at = (p: { x: number; z: number }) => `${p.x.toFixed(2)},${p.z.toFixed(2)}`,
+    figuresAt = ['a', 'b'].flatMap((id) => [0, 1, 2, 3, 4].map((k) => at(figure(id, k).getAbsolutePosition())));
+  expect(new Set(figuresAt).size).toBe(10);
+  expect(drawn().map(at).sort()).toEqual(figuresAt.sort());
+  // Nothing is left behind once the works are gone.
+  for (const root of roots) root.dispose(false, false);
+  sites.animate(START + 400_100, true, 1, ORIGIN);
+  expect(drawn()).toHaveLength(0);
+  sites.dispose();
+});
+
+it('animates no crew out of the picture', async () => {
+  const { sites } = await open(
+    [works('seen'), works('behind')],
+    [
+      [0, 0],
+      [-40, 0],
+    ],
+  );
+  // One plane: only what lies east of x = -10 is in the picture.
+  vi.spyOn(scene, 'frustumPlanes', 'get').mockReturnValue([new Plane(1, 0, 0, 10)]);
+  run(sites, 40, 2);
+  expect(figures('seen')).toHaveLength(5);
+  expect(scene.getTransformNodeByName('construction-behind-crew')!.isEnabled()).toBe(false);
+  heightCalls = 0;
+  sites.animate(START + 400_100, true, 1, { x: -40, z: 0 });
+  expect(heightCalls).toBeLessThanOrEqual(5);
+  // Its works go on: only the crew is off.
+  expect(stock('behind', 'wood').isEnabled()).toBe(true);
+  // At the edge of the picture, only the figures that are in it.
+  vi.spyOn(scene, 'frustumPlanes', 'get').mockReturnValue([new Plane(1, 0, 0, 0)]);
+  run(sites, 40, 2);
+  expect(drawn().every(({ x }) => x > -0.9)).toBe(true);
+  const [west, east] = [figure('seen', 0), figure('seen', 1)];
+  expect([west.position.x, east.position.x]).toEqual([expect.closeTo(-1.3), expect.closeTo(1.3)]);
+  expect([west.isEnabled(), east.isEnabled()]).toEqual([false, true]);
+  sites.dispose();
+});
+
 it('hides every team when villagers are still, and fades them with the zoom', async () => {
   const { sites } = await open([works('a')], [[0, 0]]);
   run(sites, 40, 2);
-  const source = (figure('a', 0).getChildMeshes()[0] as InstancedMesh).sourceMesh;
+  const crews = scene.getMeshByName('construction-crews')!;
+  expect([crews.visibility, drawn().length]).toEqual([1, 5]);
   sites.animate(START + 400_100, true, 0.5, ORIGIN);
-  expect(source.visibility).toBe(0.5);
+  expect(crews.visibility).toBe(0.5);
   sites.animate(START + 400_200, false, 0.5, ORIGIN);
+  expect(drawn()).toHaveLength(0);
   expect(scene.getTransformNodeByName('construction-a-crew')!.isEnabled()).toBe(false);
   sites.dispose();
 });

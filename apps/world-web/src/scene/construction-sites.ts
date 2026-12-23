@@ -6,11 +6,10 @@
  */
 import { infrastructurePlanSurface, type TravelRoute, type VillageCell, type VillageState } from '@arbestra/contracts';
 import '@babylonjs/core/Meshes/instancedMesh';
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import type { Plane } from '@babylonjs/core/Maths/math.plane';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { Scene } from '@babylonjs/core/scene';
@@ -42,21 +41,11 @@ import {
   type Yard,
 } from './construction-yard';
 import { refreshStaticHierarchy } from './static-transforms';
-import { buildWorkerFigure, HAIR_STYLES, villagerPieceData, type PieceTint, type VillagerPiece } from './worker-figure';
-import type { VillagerRig } from './worker-figure';
+import { CrewFigures, Held, type FigureLook, type FigureMaterials } from './crew-figures';
+import { HAIR_STYLES } from './worker-figure';
 import { ease, gestureSeed, mixPose, newPose, StrikePlan, walkPose, type Pose } from './worker-gestures';
 import { workerAppearance } from './worker-motion';
 
-/** The village's figurine materials, shared with its villagers. */
-export interface FigureMaterials {
-  skin: StandardMaterial[];
-  clothes: StandardMaterial[];
-  hair: StandardMaterial[];
-  pants: StandardMaterial;
-  white: StandardMaterial;
-  stone: StandardMaterial;
-  timber: StandardMaterial;
-}
 /** All in scene coordinates. */
 export interface SiteHooks {
   /** Ground a body of this radius can stand on. */
@@ -67,8 +56,14 @@ export interface SiteHooks {
   surroundings(x: number, z: number): string;
 }
 
-/** Sites with a crew at once, the nearest to the view; the others rise without builders. */
+/** Sites with a crew at once, the nearest in view; the others rise without builders. */
 const TEAMS = 6;
+/** Two builders, two carriers and a mason. */
+const TEAM_SIZE = 5;
+/** Builders stay within this distance of the middle of the works; carriers go as far as the stocks. */
+const BUILDER_REACH = 2.6;
+/** Room for one figure, its load and the frame of lag of the frustum planes. */
+const FIGURE_REACH = 0.9;
 /** A figurine's origin above its soles. */
 const FEET = 0.215;
 /** Above this a builder stands on the scaffold, not on the terrain. */
@@ -83,11 +78,10 @@ interface Asset {
   tracks: [BuilderTrack, BuilderTrack];
 }
 interface Figure {
+  /** Where it stands; nothing hangs from it, all the figures being one mesh. */
   root: TransformNode;
-  rig: VillagerRig;
-  tool: InstancedMesh;
-  block: InstancedMesh;
-  plank: InstancedMesh;
+  look: FigureLook;
+  held: Held;
   plan: StrikePlan;
   pose: Pose;
   walk: number;
@@ -100,6 +94,7 @@ interface Figure {
 interface Site {
   id: string;
   root: Mesh;
+  angle: number;
   cos: number;
   sin: number;
   /** The building's frame without its mesh: stocks and crew, which are never picked. */
@@ -118,6 +113,8 @@ interface Site {
   context: string;
   stale: boolean;
   hidden: [boolean, boolean];
+  /** Furthest a figure goes from the middle of the works. */
+  reach: number;
 }
 interface Dates {
   start: number | null;
@@ -141,18 +138,18 @@ function assetOf(container: AssetContainer, key: string): Asset {
 export class ConstructionSites {
   readonly #sites = new Map<AbstractMesh, Site>();
   readonly #dates = new Map<string, Dates>();
-  readonly #sources = new Map<string, Mesh>();
   readonly #nearest: Site[] = [];
   readonly #distances: number[] = [];
   readonly #point: BuilderPoint = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, gesture: Gesture.Idle };
   readonly #carrier: CarrierPose = { x: 0, z: 0, face: 0, moving: false, loaded: false };
+  readonly #at = { x: 0, y: 0, z: 0 };
   readonly #next = newPose();
   readonly #low = newPose();
   readonly #high = newPose();
   /** The yard being worked out, over as many frames as it takes. */
   #job: { site: Site; steps: Generator<void, Yard>; done: (yard: Yard) => void } | null = null;
-  /** A figure was built this frame: the next one waits for the next frame. */
-  #built = false;
+  /** Built with the first crew in the picture. */
+  #crews: CrewFigures | null = null;
   #blend = 1;
   #last = 0;
   /** Smoothing of this frame, whatever its length. */
@@ -194,6 +191,7 @@ export class ConstructionSites {
     const site: Site = {
       id: buildingId,
       root,
+      angle,
       cos: Math.cos(angle),
       sin: Math.sin(angle),
       node,
@@ -209,6 +207,7 @@ export class ConstructionSites {
       context: '',
       stale: true,
       hidden: [false, false],
+      reach: BUILDER_REACH,
     };
     this.#sites.set(root, site);
     root.onDisposeObservable.addOnce(() => this.#remove(root));
@@ -232,16 +231,15 @@ export class ConstructionSites {
   }
 
   animate(now: number, figures: boolean, blend: number, view: { x: number; z: number }): void {
-    if (!this.#sites.size) return;
+    if (!this.#sites.size) return this.#crews?.flush();
     const dt = Math.max(0, Math.min(0.1, (now - this.#last) / 1000));
     this.#last = now;
     this.#turn = 1 - 0.75 ** (dt * 60);
     this.#bend = 1 - 0.65 ** (dt * 60);
     if (blend !== this.#blend) {
       this.#blend = blend;
-      for (const source of this.#sources.values()) source.visibility = blend;
+      if (this.#crews) this.#crews.mesh.visibility = blend;
     }
-    this.#built = false;
     this.#place();
     const nearest = this.#nearest,
       distances = this.#distances;
@@ -255,6 +253,8 @@ export class ConstructionSites {
       if (clock !== site.clock) this.#setClock(site, clock);
       const done = site.seconds / site.asset.data.seconds;
       if (!figures || blend <= 0 || done <= 0.002 || done >= 0.998) continue;
+      const { x, y, z } = site.root.position;
+      if (!this.#sees(x, y, z, site.reach + FIGURE_REACH)) continue;
       const distance = (site.root.position.x - view.x) ** 2 + (site.root.position.z - view.z) ** 2;
       let at = nearest.length;
       while (at > 0 && distances[at - 1]! > distance) at--;
@@ -271,12 +271,22 @@ export class ConstructionSites {
       }
       if (shown) this.#work(site, now);
     }
+    this.#crews?.flush();
+  }
+
+  /** Six plane tests, for a site then for each of its figures: what is out of the picture is neither
+   * animated nor handed to Babylon. */
+  #sees(x: number, y: number, z: number, reach: number): boolean {
+    const planes = this.scene.frustumPlanes as readonly Plane[] | undefined;
+    if (!planes) return true;
+    for (const { normal, d } of planes) if (normal.x * x + normal.y * y + normal.z * z + d < -reach) return false;
+    return true;
   }
 
   dispose(): void {
     for (const root of [...this.#sites.keys()]) this.#remove(root);
-    for (const source of this.#sources.values()) source.dispose(false, false);
-    this.#sources.clear();
+    this.#crews?.dispose();
+    this.#crews = null;
   }
 
   #remove(root: AbstractMesh): void {
@@ -429,6 +439,15 @@ export class ConstructionSites {
   /** Puts the stocks where the yard has them. */
   #settle(site: Site, yard: Yard, height: (x: number, z: number) => number | null): void {
     site.yard = yard;
+    const { carriers, mason } = yard;
+    site.reach = Math.max(
+      BUILDER_REACH,
+      ...[
+        ...[...carriers.stone, ...carriers.wood].flatMap((carrier) => carrier.route.points),
+        ...(mason.walk?.points ?? []),
+        ...[mason.stone, mason.wood].filter((post) => post !== null),
+      ].map((p) => Math.hypot(p.x, p.z)),
+    );
     for (const kind of ['stone', 'wood'] as const) {
       const mesh = site.stocks[kind],
         place = yard[kind];
@@ -470,8 +489,7 @@ export class ConstructionSites {
   }
 
   #builder(site: Site, index: number, elapsed: number): void {
-    const figure = this.#show(site, index);
-    if (!figure) return;
+    const figure = this.#figure(site, index);
     const point = sampleTrack(site.asset!.tracks[index]!, site.seconds, this.#point),
       next = this.#next;
     let y = point.y;
@@ -498,15 +516,12 @@ export class ConstructionSites {
       pose(next, -2.1 - q * 0.45, -2.1 + q * 0.45, 0.05, -0.45 + q * 0.4, -0.45 - q * 0.4);
     } else if (point.gesture === Gesture.Walk) walkPose(figure.walk, false, next);
     else pose(next, 0, 0, 0, 0, 0);
-    enable(figure.tool, point.gesture === Gesture.Hammer);
-    enable(figure.block, false);
-    enable(figure.plank, false);
-    this.#apply(figure, point.x, y, point.z, face);
+    figure.held = point.gesture === Gesture.Hammer ? Held.Mallet : Held.Nothing;
+    this.#apply(site, figure, point.x, y, point.z, face);
   }
 
   #carry(site: Site, index: number, carrier: Carrier, timber: boolean, elapsed: number): void {
-    const figure = this.#show(site, index);
-    if (!figure) return;
+    const figure = this.#figure(site, index);
     const at = carrierAt(carrier, elapsed, this.#carrier),
       next = this.#next;
     this.#step(figure, at.x, at.z);
@@ -516,10 +531,8 @@ export class ConstructionSites {
     } else if (!at.loaded) pose(next, 0, 0, 0, 0, 0);
     else if (timber) pose(next, -2.5, 0, 0, 0, 0);
     else pose(next, -0.9, -0.9, -0.12, 0, 0);
-    enable(figure.tool, false);
-    enable(figure.block, at.loaded && !timber);
-    enable(figure.plank, at.loaded && timber);
-    this.#apply(figure, at.x, this.#terrain(site, at.x, at.z), at.z, at.face);
+    figure.held = !at.loaded ? Held.Nothing : timber ? Held.Plank : Held.Block;
+    this.#apply(site, figure, at.x, this.#terrain(site, at.x, at.z), at.z, at.face);
   }
 
   /** At the stone until the carriers turn to timber, then over to the timber, if there is a way. */
@@ -531,8 +544,7 @@ export class ConstructionSites {
       moved = woodFrom < 0 || site.seconds > woodFrom;
     const post = stone && !(moved && wood && posts!.walk) ? stone : wood;
     if (!post) return this.#hide(site, 4);
-    const figure = this.#show(site, 4);
-    if (!figure) return;
+    const figure = this.#figure(site, 4);
     const next = this.#next;
     let x = post.x,
       z = post.z,
@@ -547,10 +559,8 @@ export class ConstructionSites {
     this.#step(figure, x, z);
     if (walking) walkPose(figure.walk, false, next);
     else figure.plan.pose(elapsed, Infinity, next);
-    enable(figure.tool, !walking);
-    enable(figure.block, false);
-    enable(figure.plank, false);
-    this.#apply(figure, x, this.#terrain(site, x, z), z, face);
+    figure.held = walking ? Held.Nothing : Held.Mallet;
+    this.#apply(site, figure, x, this.#terrain(site, x, z), z, face);
   }
 
   /** Ground under a point of the building's frame, relative to its base. */
@@ -567,9 +577,17 @@ export class ConstructionSites {
     return moved;
   }
 
-  #apply(figure: Figure, x: number, y: number, z: number, face: number): void {
+  /** Poses the figure and has it drawn, if it is in the picture. */
+  #apply(site: Site, figure: Figure, x: number, y: number, z: number, face: number): void {
+    const { position } = site.root,
+      at = this.#at;
+    at.x = position.x + site.cos * x + site.sin * z;
+    at.y = position.y + y + FEET;
+    at.z = position.z - site.sin * x + site.cos * z;
+    if (!this.#sees(at.x, at.y, at.z, FIGURE_REACH)) return this.#rest(figure);
+    if (!figure.root.isEnabled(false)) figure.root.setEnabled(true);
     const next = this.#next,
-      { fresh, pose: current, rig } = figure;
+      { fresh, pose: current } = figure;
     figure.yaw += Math.atan2(Math.sin(face - figure.yaw), Math.cos(face - figure.yaw)) * (fresh ? 1 : this.#turn);
     mixPose(current, next, fresh ? 1 : this.#bend, current);
     figure.fresh = false;
@@ -577,65 +595,29 @@ export class ConstructionSites {
     figure.z = z;
     figure.root.position.set(x, y + FEET, z);
     figure.root.rotation.y = figure.yaw + current.yaw;
-    const { limbs } = rig;
-    limbs[0]!.rotation.x = current.bL;
-    limbs[1]!.rotation.x = current.bR;
-    limbs[2]!.rotation.x = current.jL;
-    limbs[3]!.rotation.x = current.jR;
-    rig.waist.rotation.x = current.buste;
+    this.#crews ??= this.#newCrews();
+    this.#crews.add(at, site.angle + figure.root.rotation.y, current, figure.look, figure.held);
   }
 
   #hide(site: Site, index: number): void {
     const figure = site.figures[index];
-    if (!figure || !figure.root.isEnabled(false)) return;
-    figure.root.setEnabled(false);
+    if (figure) this.#rest(figure);
+  }
+  #rest(figure: Figure): void {
+    figure.fresh = true;
+    if (figure.root.isEnabled(false)) figure.root.setEnabled(false);
   }
 
-  /** The figure, built the first time it is needed: one a frame at most, null until its turn. */
-  #show(site: Site, index: number): Figure | null {
-    let figure = site.figures[index];
-    if (figure) {
-      if (!figure.root.isEnabled(false)) {
-        figure.root.setEnabled(true);
-        figure.fresh = true;
-      }
-      return figure;
-    }
-    if (this.#built) return null;
-    this.#built = true;
+  #figure(site: Site, index: number): Figure {
+    const known = site.figures[index];
+    if (known) return known;
     const root = new TransformNode(`construction-${site.id}-figure-${index}`, this.scene),
-      look = workerAppearance(site.id, index),
-      { materials } = this,
-      tints: Record<PieceTint, StandardMaterial> = {
-        skin: materials.skin[look.skin]!,
-        clothes: materials.clothes[look.clothes]!,
-        hair: materials.hair[look.hair]!,
-        pants: materials.pants,
-        white: materials.white,
-      };
+      { skin, clothes, hair } = workerAppearance(site.id, index);
     root.parent = site.crew;
-    // The figurine only asks each piece to exist: an instance serves as well as a mesh.
-    const piece = (name: VillagerPiece, tint: PieceTint, parent: TransformNode) =>
-      this.#instance(name, tints[tint], parent) as unknown as Mesh;
-    const rig = buildWorkerFigure(
+    return (site.figures[index] = {
       root,
-      piece,
-      HAIR_STYLES[(look.skin + look.hair + index) % HAIR_STYLES.length]!,
-      'bonnet',
-    );
-    const tool = this.#instance('outil-masse', materials.white, rig.limbs[1]!),
-      block = this.#instance('box', materials.stone, root),
-      plank = this.#instance('box', materials.timber, root);
-    block.scaling.set(0.2, 0.12, 0.14);
-    block.position.set(0, 0.17, 0.25);
-    plank.scaling.set(0.1, 0.05, 0.8);
-    plank.position.set(0.15, 0.31, 0);
-    figure = site.figures[index] = {
-      root,
-      rig,
-      tool,
-      block,
-      plank,
+      look: { skin, clothes, hair, style: (skin + hair + index) % HAIR_STYLES.length },
+      held: Held.Nothing,
       plan: new StrikePlan(gestureSeed(site.id, index), 'masse'),
       pose: newPose(),
       walk: index,
@@ -643,30 +625,13 @@ export class ConstructionSites {
       x: 0,
       z: 0,
       fresh: true,
-    };
-    return figure;
+    });
   }
 
-  /** One drawn source per shape and tint, whatever the number of figures. */
-  #instance(shape: VillagerPiece | 'box', material: StandardMaterial, parent: TransformNode): InstancedMesh {
-    const key = `${shape}:${material.uniqueId}`;
-    let source = this.#sources.get(key);
-    if (!source) {
-      if (shape === 'box') source = MeshBuilder.CreateBox(`construction-${key}`, { size: 1 }, this.scene);
-      else {
-        source = new Mesh(`construction-${key}`, this.scene);
-        villagerPieceData(shape).applyToMesh(source);
-      }
-      source.material = material;
-      source.isVisible = false;
-      source.isPickable = false;
-      source.visibility = this.#blend;
-      this.#sources.set(key, source);
-    }
-    const mesh = source.createInstance(`${parent.name}-${shape}`);
-    mesh.parent = parent;
-    mesh.isPickable = false;
-    return mesh;
+  #newCrews(): CrewFigures {
+    const crews = new CrewFigures(this.scene, this.materials, TEAMS * TEAM_SIZE);
+    crews.mesh.visibility = this.#blend;
+    return crews;
   }
 }
 
@@ -677,9 +642,6 @@ function pose(out: Pose, bR: number, bL: number, buste: number, jR: number, jL: 
   out.jR = jR;
   out.jL = jL;
   out.yaw = 0;
-}
-function enable(mesh: InstancedMesh, enabled: boolean): void {
-  if (mesh.isEnabled(false) !== enabled) mesh.setEnabled(enabled);
 }
 /** A rect of a site's frame as a scene rect; sites are turned by quarters. */
 function sceneRect(site: Site, rect: Rect): Rect {

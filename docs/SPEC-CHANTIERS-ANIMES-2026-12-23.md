@@ -1,7 +1,7 @@
 # Chantiers animés — les maisons se construisent pièce par pièce
 
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
-- **Statut** : en cours d'implémentation.
+- **Statut** : à valider (recette de Tristan) ; preuves et mesures §8.
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.
 - **Demande** : Tristan, 23 décembre : « franchement très réussi, ça me va. lance l'implémentation ingame, avec adaptation de l'emplacement des stocks de matériaux en fonction des cases disponibles dans les villages. on ne mobilise pas d'habitants. »
 - **Remplace**, pour les maisons seulement, la règle « une seule étape `travaux`, mesh fixe » de [SPEC-FACTORY-BATIMENTS](SPEC-FACTORY-BATIMENTS.md).
@@ -40,11 +40,13 @@ construction-format.ts  contrat partagé (écrit)   types, encodage des trajets,
 construction-shader.ts  scène                     place ou cache chaque pièce dans la carte graphique
 construction-yard.ts    scène, fonctions pures    stocks et chemins des porteurs selon les cases libres
 construction-sites.ts   scène                     chargement, horloge par chantier, bâtisseurs
+crew-figures.ts         scène                     toutes les équipes en un seul dessin, membres pliés par la carte graphique
 ```
 
 - **Format** : `construction-format.ts` fait foi. Le code du compilateur n'est jamais importé par le jeu.
 - **Une horloge par chantier** : les instances d'un même modèle partagent leur géométrie et leur matériau. L'heure du chantier est un tampon d'instance (`registerInstancedBuffer('constructionNow', 1)`), pas un uniforme : le matériau peut être figé et deux chantiers du même modèle restent indépendants.
 - **Shader réutilisable** : tout le mouvement des pièces tient dans une fonction GLSL unique, exportée, pour pouvoir la rejouer plus tard dans une passe d'ombre.
+- **Équipes en un seul dessin** : un mesh unique contient toutes les pièces qu'un bâtisseur peut porter ; chaque bâtisseur est une instance avec sa place, ses angles et ses teintes. Dessinées comme les villageois, pièce par pièce, six équipes ajoutaient 28 dessins par image, et c'est le processeur qui limite la cadence. La fonction de mouvement (`crewMotionGlsl`) est exportée, elle aussi, pour une passe d'ombre.
 - **Fin des travaux** : seul le serveur termine. L'horloge du client s'arrête à la dernière image du chantier, qui est la maison finie. Le modèle fini est préchargé pendant les travaux pour que le remplacement ne laisse pas de trou.
 
 ## 5. Lots
@@ -82,7 +84,7 @@ Fonctions pures, dans le repère du bâtiment. Entrées : emprise au sol et poin
 ### Lot C — scène
 
 1. `construction-shader.ts` : extension de matériau. Attributs par sommet `constructionFrom`, `constructionTime`, développés au chargement depuis `metadata.construction.pieces`. Attachée aux seuls matériaux des fichiers `chantier`.
-2. `construction-sites.ts`, classe `ConstructionSites` : reçoit la racine créée par la scène, charge le fichier, place les stocks, anime l'équipe. Figures construites avec `buildWorkerFigure`, en instances partagées par pièce et par teinte, avec les teintes du village.
+2. `construction-sites.ts`, classe `ConstructionSites` : reçoit la racine créée par la scène, charge le fichier, place les stocks, anime l'équipe. Figures aux formes de `buildWorkerFigure` et aux teintes du village, dessinées par `crew-figures.ts`.
 3. `BabylonVillageScene.ts` : une maison en travaux dont le plan est celui d'un fichier `chantier` passe par `ConstructionSites` ; sinon, l'affichage actuel reste. Dates lues à chaque publication, sans reconstruire le mesh.
 4. Sol : aux pieds de l'échafaudage et pour les porteurs, la hauteur suit le terrain affiché ; elle s'efface dès qu'un bâtisseur monte.
 5. Le placement n'est recalculé que si le voisinage immédiat ou le sol change, au plus un chantier par image.
@@ -106,4 +108,44 @@ Résultats : §8.
 
 ## 8. Preuves
 
-À compléter.
+Relevées le 23 décembre 2026 sur le dev local (Bressuire, base de dev), chantiers lancés par les vraies commandes.
+
+**Compilateur.** Six transitions, aucun contact entre un bâtisseur et une pièce présente (pas de 0,01 s) ; échafaudage et bâtisseurs à 1,654 m au plus du centre, le mur voisin est à 1,66 ; fichiers de 339 à 446 Ko, à la place de 18 modèles `works`. Écarts avec la maquette : paliers d'échelle en porte-à-faux, sans poteau extérieur ; porteurs à la pierre jusqu'à la fin des murs au niveau 2.
+
+**À l'écran.** Les trois styles, niveau 1 et passage au niveau 2 ; maisons tournées ; rang de trois maisons construites ensemble entre deux ateliers ; maison entre deux jardins, stock de l'autre côté de la rue ; maison encerclée ; achèvement sans disparition.
+
+**Corrigé grâce à ces essais.**
+
+- Les stocks étaient placés avant que les chemins automatiques soient connus : une pile pouvait tomber sur un chemin.
+- La maison du milieu d'un rang n'avait aucun stock alors qu'il restait de l'herbe à deux mètres.
+- Deux chantiers à angle droit gardaient chacun leur bâtisseur dans le même passage.
+- Un placement prenait jusqu'à 308 ms en une image (poste chargé) : il est étalé, environ 2 ms par image.
+- Les équipes hors du champ étaient animées et dessinées : elles ne le sont plus, ni les figurines hors du champ d'une équipe visible.
+- Les équipes à l'écran coûtaient 28 dessins et jusqu'à 3,1 ms de calcul par image : un seul dessin désormais (§4).
+
+**Mesure avant (`5d53773`) et après**, clients compilés en production, vrai Chrome d'un portable à 16 cœurs logiques et carte Intel intégrée (fenêtre 1536 × 735), servi par le PC de dev à travers le Wi-Fi ; mêmes huit chantiers en cours, de nuit ; deux passages par version, dans l'ordre après, avant, après, avant :
+
+| | Avant | Après |
+| --- | --- | --- |
+| Village prêt, premier chargement | 11,1 s | 12,7 s |
+| Village prêt, caches chauds | 3,3 s | 3,4 s |
+| Tâches de plus de 200 ms pendant ce chargement | 3 | 2 |
+| Vue par défaut (12 et 10 s) : cadence | 60,0 et 59,9 i/s | 59,9 et 50,3 i/s |
+| Vue par défaut : processeur par image, médiane | 9,6 et 9,2 ms | 10,4 et 9,1 ms |
+| Chantiers à l'écran (20, 30 et 30 s) : cadence | 59,7, 59,8 et 59,9 i/s | 59,7, 58,9 et 59,9 i/s |
+| Chantiers à l'écran : processeur par image, médiane | 11,8, 11,0 et 11,0 ms | 11,3, 11,3 et 13,2 ms |
+| Chantiers à l'écran : processeur par image, 95e centile | 18,4, 18,3 et 18,0 ms | 18,6, 17,6 et 19,7 ms |
+| Image la plus longue en jeu | 67 ms | 83 ms |
+| Images de plus de 100 ms en jeu | 0 | 0 |
+
+Calcul des équipes, 24 bâtisseurs à l'écran, client de dev, même portable : médiane 0,2 ms par image, 95e centile 0,4 ms, maximum 0,9 ms. Budgets tenus sur ce portable.
+
+Limites de cette mesure : au premier chargement, le client d'avant avait déjà été ouvert quelques secondes, ce qui l'avantage. L'écran plafonne à 60 images par seconde, la cadence cache donc un petit écart, que le temps processeur laisse voir (0 à 2 ms). Le passage à 50,3 i/s en vue par défaut n'est pas expliqué ; son temps processeur est pourtant le plus bas des quatre.
+
+**Poste moins puissant** (i7-1065G7, MX230). La version livrée n'y a pas de mesure valable : le poste servait à autre chose et l'onglet était en arrière-plan. Les versions intermédiaires y perdaient nettement, chantiers à l'écran : 46,8 contre 33,2 i/s sur 60 s de jour (équipes dessinées pièce par pièce, une image isolée de 632 ms non expliquée), puis 6 à 8 ms de processeur de plus par image de nuit (calcul allégé, encore une trentaine de dessins). Le dessin unique vise cet écart ; son effet sur ce type de machine **reste à constater**. Les maisons en travaux elles-mêmes gardent environ 26 dessins, et leurs stocks 4.
+
+**Dessin unique contrôlé** : sur 600 points tirés au hasard, la position et la normale calculées par la carte graphique s'écartent de moins de 0,000 001 m de celles de la figurine articulée d'origine. À l'écran, de près et de loin, de nuit : bâtisseurs sur les échafaudages, tailleur, porteur de madrier, porteur de pierre (à moitié caché par un mur) ; ils suivent le recentrage du repère et disparaissent avec la vue de loin.
+
+**Durée des travaux en dev** : `CONSTRUCTION_DURATION_MS=3000` dans `.env` joue tout le chantier en 3 s, vingt fois trop vite. Lancer l'API avec cette variable vide pour juger l'animation.
+
+**Non vérifié à l'écran** : dessin unique des équipes en plein jour (la version précédente l'a été), démolition d'une maison en chantier, visite du village d'un autre joueur, terrain en forte pente. Limites connues : une pièce pas encore posée reste cliquable à sa place finale ; un arbre abattu à côté ne déplace pas un stock.

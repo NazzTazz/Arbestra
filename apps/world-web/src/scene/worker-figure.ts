@@ -48,7 +48,7 @@ export function villagerPieceData(name: VillagerPiece): VertexData {
   return data;
 }
 
-type Piece = (name: VillagerPiece, tint: PieceTint, parent: TransformNode) => Mesh;
+type Piece = (name: VillagerPiece, tint: PieceTint, parent: TransformNode) => void;
 export interface VillagerRig {
   /** Waist pivot: torso, head and arms lean together around X; legs stay. */
   waist: TransformNode;
