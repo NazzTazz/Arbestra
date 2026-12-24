@@ -1,6 +1,6 @@
 # Trajets de village : le navigateur dessine, le serveur compte
 
-24 décembre 2026, base relue : `d5820f1`. Statut : **décisions du §2 validées par Tristan** (30 novembre et 24 décembre) ; la conception (§4, §5) est la cible technique, à vérifier contre le code par chaque tranche. **Tranches A et B codées, à valider** (§5) ; C non commencée.
+24 décembre 2026, base relue : `d5820f1`. Statut : **décisions du §2 validées par Tristan** (30 novembre et 24 décembre) ; la conception (§4, §5) est la cible technique, à vérifier contre le code par chaque tranche. **Tranches A et B validées par Tristan le 24 décembre** (recette commune sur le dev local, §5) ; C non commencée, sur son accord.
 
 Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) (§8 et §9) pour les trajets de village. C'est un préalable à la prochaine alpha.
 
@@ -86,7 +86,7 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 - **Tests** : mêmes routes avec des entrées mélangées ; passage de la couture du tore ; un seul parcours par changement et aucun sur un changement de stock ; but enfermé sans route et sans nouvel essai ; la présentation n'appelle plus le calcul de trajets.
 - **Critère visuel** : sur la copie de l'alpha, compter les cases de route et les braseros qui diffèrent de l'affichage actuel, puis recette de Tristan.
 
-**Livré le 24 décembre, à valider.**
+**Livré et validé le 24 décembre.**
 
 - Navigateur : `automaticRouteDrawer` est appelé par `applySnapshot` (`App.tsx`) et par `ObservationEntry.tsx`. Ligne « Tracé des routes automatiques » dans les statistiques du tiroir de dev.
 - Serveur : `VillagePresentationReader` n'a plus ni exécuteur ni cache de réseaux ; `state(…, 'none')` ne lit plus la voirie de navigation. `TRAVEL_ROUTES_LEGACY` est ignoré.
@@ -125,7 +125,7 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 - Les motifs `unreachable`, `navigation-budget` et `navigation-busy` ne sont plus produits pour ces missions ; leurs libellés restent pour les chantiers déjà abandonnés.
 - **Tests** : durée exacte et identique entre aperçu et admission ; même maison et même position après un rechargement en cours de trajet ; départ de l'hôtel de ville sans maison terminée et au lot suivant d'un chantier ; dépôt toujours à l'hôtel de ville ; récolte acceptée derrière des douves ; refus de pierre conservés ; construction acceptée sur un passage de récolte et toujours refusée sur celui d'un convoi ; mission engagée avant la tranche terminée à son échéance ; nombre de lectures de chemin par image borné à zéro hors départ.
 
-**Livré le 24 décembre, à valider.**
+**Livré et validé le 24 décembre.**
 
 - Serveur : durées dans `village-trips.ts` ; aucun chemin cherché ni enregistré pour une récolte, un bois ou une pierre. Le code de recherche reste en place, sans appelant pour ces missions, jusqu'à la tranche C.
 - Navigateur : `village-walks.ts` parcourt la région une fois par changement du village, seulement si une équipe en a besoin ; chaque chemin se lit ensuite dans ce parcours. Quatre maisons au plus sont essayées par paire ; au-delà de 1,75 case par seconde, l'habitant réapparaît à son poste à l'heure du serveur.
