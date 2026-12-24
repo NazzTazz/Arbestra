@@ -9,7 +9,7 @@ Une spec décrit une cible à sa date, le code prouve l'existant. Beaucoup d'en-
 - [Guide développeur](../GUIDE-DEVELOPPEUR.md) : carte des modules, cycle d'une commande, synchronisation V2, « où trouver… ».
 - [Parcours de lecture](../APPRENDRE.md) : le même code, expliqué pas à pas à un débutant.
 - [AGENTS.md](../../AGENTS.md) et [workflow des tranches](../AGENT-WORKFLOW.md) : invariants à préserver, vérification, clôture.
-- [Dette technique](../DETTE-TECHNIQUE.md) et [feuille de route](../ROADMAP.md) (proposée le 4 novembre, réordonnable).
+- [Dette technique](../DETTE-TECHNIQUE.md) et [feuille de route 2027](../ROADMAP-2027.md) (ordre validé le 24 décembre).
 
 ## Le système en bref
 

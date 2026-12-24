@@ -14,7 +14,7 @@ Index court : une ligne par chantier, le détail est dans la spec ou l'inventair
 
 ## Backlog (après l'alpha du 31 octobre)
 
-Ordre proposé et dépendances : [feuille de route](docs/ROADMAP.md) (4 novembre).
+Ordre proposé et dépendances : [feuille de route 2027](docs/ROADMAP-2027.md) (24 décembre).
 
 - **Équilibrage économique** ([spec](docs/SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md)) : jardins ÷10, puis repas automatiques et Oracle à réserves ; direction validée le 24 décembre, rien de codé.
 - **Test de charge** : deux passages sur staging le 15 novembre (2, 5, 10 bots), avant et après T1 et T2 (`staging-2026.11.15.1`) : commandes, verrou de navigation et scheduler nettement mieux, la présentation (réseau « tous buts ») reste saturée dès 5 bots ; bots laissés en place ; [résultats](docs/TEST-DE-CHARGE.md) §12 et §13, décisions §9.
