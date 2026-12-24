@@ -139,9 +139,10 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 | Cadence | 58,2 i/s | 59,1 i/s |
 | Processeur par image, médiane et 95e centile | 11,5 et 18,3 ms | 11,2 et 18,2 ms |
 | Image la plus longue | 117 ms | 100 ms |
+| Personnages et eau, 95e centile par image (relevé du tiroir de dev) | 1,5 ms | 1,0 à 1,2 ms |
 
-- **À surveiller** : au tout premier essai de la B, une image a duré 467 ms, une seconde après huit récoltes. Elle ne s'est pas reproduite en trois essais du même geste, dont deux avec un profil du processeur ; sa cause n'est pas connue.
-- **Pas encore vu à l'écran** : une équipe de bois ou de pierre partant par paires (le bassin de pierre du village de dev est en pause). Le parcours vu est celui des jardins. Le coût des villageois seuls n'a pas été isolé du reste de l'image. Les temps de commande se mesureront sur staging (§6).
+- **À surveiller** : au tout premier essai de la B, une image a duré 467 ms, une seconde après huit récoltes. Elle ne s'est pas reproduite en trois essais du même geste, dont deux avec un profil du processeur ; sa cause n'est pas connue. De même, un relevé de la B sur deux donnait une image médiane de 19 ms, contre 13 ms pour la A et pour l'autre relevé de la B.
+- **Pas encore vu à l'écran** : une équipe de bois ou de pierre partant par paires (le bassin de pierre du village de dev est en pause). Le parcours vu est celui des jardins. Les temps de commande se mesureront sur staging (§6).
 
 ### Tranche C : suppression
 
