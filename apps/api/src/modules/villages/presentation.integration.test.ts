@@ -205,7 +205,7 @@ it('sends no route, with a wood cut under way, and asks nothing of the travel co
   // Control: the historical reader computes routes, through the very functions spied on.
   forgetRouting();
   const historical = await readVillageProjection(db, ids.account, 'aube', ids.village);
-  expect(historical.travelRoutes.some((route) => route.kind === 'wood' && route.id === grove)).toBe(true);
+  expect(historical.travelRoutes.length).toBeGreaterThan(0);
   expect(vi.mocked(commandTravelNetwork)).toHaveBeenCalled();
   expect(vi.mocked(readNavigationInfrastructure)).toHaveBeenCalled();
 

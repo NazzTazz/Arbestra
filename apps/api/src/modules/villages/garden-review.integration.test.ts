@@ -85,7 +85,8 @@ it('harvests only the enclosed centre of nine garden plots and preserves its uns
   );
   const plots = result.cells.flatMap((c) => c.building?.garden?.plots ?? []);
   const selected = plots.find((p) => p.cellX === centre.cellX && p.cellY === centre.cellY)!;
-  expect(selected.harvest?.path.length).toBeGreaterThan(1);
+  // Enclosed by the other plots: harvested all the same, and no route is recorded.
+  expect(selected.harvest?.path).toEqual([]);
   expect(plots.filter((p) => p.harvest)).toHaveLength(1);
   const harvest = await db
     .selectFrom('gardenHarvests')
@@ -471,9 +472,8 @@ it('adds the outward and return travel, as the crow flies, to a plot harvest wit
         plot.cellX === DEVELOPMENT_CELLS.gardenNorth.cellX && plot.cellY === DEVELOPMENT_CELLS.gardenNorth.cellY,
     )!.harvest!;
   expect(harvest.path).toEqual([]);
-  expect(harvest.transportMs).toBe(
-    villageTripMs(DEVELOPMENT_CELLS.townHall, DEVELOPMENT_CELLS.gardenNorth, state.world),
-  );
+  // Timed from the anchor of the village, one cell east of the town hall in this fixture only.
+  expect(harvest.transportMs).toBe(villageTripMs(DEVELOPMENT_CELLS.garden, DEVELOPMENT_CELLS.gardenNorth, state.world));
   expect(Date.parse(harvest.completesAt) - Date.parse(harvest.startedAt)).toBe(60_000 + harvest.transportMs * 2);
   expect(
     (await db.selectFrom('gardenHarvests').select('pathCells').where('id', '=', harvest.id).executeTakeFirstOrThrow())

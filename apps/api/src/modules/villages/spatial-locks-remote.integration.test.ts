@@ -25,12 +25,13 @@ if (target.hostname !== '127.0.0.1' || !/^\/arbestra(_\w+)?_test$/.test(target.p
 const db = createDatabase(url),
   worldId = randomUUID(),
   slug = 'spatial-remote-' + worldId;
-/** Astra's scenario: A at (10,10), its recognized deposit at (120,10), B builds at (100,10). */
+/** Astra's scenario: A at (10,10), its recognized deposit at (120,10), B builds at (80,10): on the
+ * straight line, in a zone of 32 cells that holds neither A's region nor the deposit. */
 const A = { account: randomUUID(), village: randomUUID(), hall: { cellX: 10, cellY: 10 } },
-  B = { account: randomUUID(), village: randomUUID(), hall: { cellX: 100, cellY: 16 } },
+  B = { account: randomUUID(), village: randomUUID(), hall: { cellX: 80, cellY: 16 } },
   deposit = randomUUID(),
   depositCell = { cellX: 120, cellY: 10 },
-  onPath = { cellX: 100, cellY: 10 };
+  onPath = { cellX: 80, cellY: 10 };
 
 beforeAll(async () => {
   await migrateToLatest(url);
@@ -379,7 +380,7 @@ it('a neighbour builds across a remote trip while it is being recorded: neither 
 
 it('no deadlock between a remote trip and a writer that prelocks the same deposit', async () => {
   // A holds its deposit (by UUID, after its village) and is about to record its trip;
-  // B holds the zone of (100,10) exclusive and then waits for that deposit.
+  // B holds the zone of (80,10) exclusive and then waits for that deposit.
   const gate = barrier();
   let once = false;
   stoneExtractionTestHooks.beforeCoverage = async () => {

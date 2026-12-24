@@ -550,8 +550,10 @@ describe('effective RC1 installation on isolated worlds', () => {
       randomUUID(),
       1,
     );
-    expect(woodResult.extraction.path.length).toBeGreaterThan(1);
-    expect(stoneResult.extraction.path.length).toBeGreaterThan(1);
+    for (const { extraction } of [woodResult, stoneResult]) {
+      expect(extraction.path).toEqual([]);
+      expect(extraction.transportMs).toBeGreaterThan(0);
+    }
     const rows = await db.selectFrom('depositExtractions').selectAll().where('worldId', '=', f.id).execute();
     expect(rows).toHaveLength(2);
     await db.transaction().execute(async (tx) => {

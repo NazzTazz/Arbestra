@@ -26,8 +26,11 @@ import { advanceEnergy } from '../population/energy.js';
 import { materializeCohorts, energyState } from '../population/work.js';
 import { startGardenHarvest } from '../population/garden-harvest.js';
 import { generateWorld } from '../worlds/generation.js';
+import { takeFixtureZones } from '../worlds/spatial-locks.js';
 import { COMPLETE_STONE_EXTRACTION_TASK, startStoneExtraction } from './stone-extractions.js';
 
+// These proofs call the admissions directly, without the command that declares the zones.
+takeFixtureZones();
 const databaseUrl = testDatabaseUrl(),
   worldId = DEVELOPMENT_IDS.world,
   villageId: string = DEVELOPMENT_IDS.village;
