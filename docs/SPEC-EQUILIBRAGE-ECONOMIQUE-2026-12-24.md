@@ -35,6 +35,7 @@ Une parcelle produit 1 440 carottes par jour et nourrit environ 500 habitants. L
 | E6 | Excès | L'Oracle **refuse d'acheter** une ressource dont il déborde. **Aucun prix plancher.** |
 | E7 | Annonces | La reprise automatique par l'Oracle après dix minutes est **supprimée**. |
 | E8 | Livraison | E1 part seul, en premier ; repas et marché partent ensemble. |
+| E9 | Priorité en pénurie | **Les habitants mangent avant les chevaux.** |
 
 Conservés : le coffre de 2 000 carottes, les 20 carottes par cheval et par jour (D5 de la [spec du transport attelé](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md)), les stocks déjà accumulés.
 
@@ -47,6 +48,7 @@ Conservés : le coffre de 2 000 carottes, les 20 carottes par cheval et par jour
 | P3 | Échanges entre joueurs | Rapport de valeur borné entre **1/3 et 3** fois le prix moyen de l'Oracle sur 24 h, vérifié à la publication et à l'acceptation. |
 | P4 | Tolérance de prix | L'interface propose par défaut **2 %** d'écart entre le devis et l'exécution. |
 | P5 | Repas manuels | Conservés à l'identique pour les groupes libres et au travail ; retirés pour un groupe au repos, qui a déjà mangé. |
+| P6 | Application de E9 | Le prélèvement quotidien des chevaux laisse au village **un jour de repas** pour ses habitants ; les chevaux que le reste ne couvre pas sont affamés. |
 
 ## 3. Tranche A : jardins
 
@@ -231,6 +233,8 @@ Avec E1, l'emballement ralentit d'un facteur 10. **Il ne disparaît qu'avec la t
 - Dotation de départ et coûts de construction, hors jardins.
 - `CONSTRUCTION_DURATION_MS`, accepté en production par `config.ts` : à refuser dans un correctif séparé.
 
-## 8. Question ouverte
+## 8. Habitants et chevaux
 
-**Priorité entre habitants et chevaux quand les carottes manquent.** À trancher avec le transport attelé. Recommandation : les habitants d'abord, puisqu'un cheval affamé devient seulement indisponible.
+E9 s'applique avec le transport attelé, pas avant. Les deux prélèvements n'ont pas le même rythme : les habitants paient à chaque coucher, les chevaux une fois par jour. Servir les habitants d'abord à la même échéance ne suffirait donc pas : l'écurie pourrait vider le stock une heure avant le coucher. D'où la réserve d'un jour (P6), calculée sur la consommation affichée au §4.3.
+
+Un cheval non nourri suit la proposition O2 de la [spec du transport attelé](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md) : indisponible pour une nouvelle mission, sans mourir ni s'enfuir.
