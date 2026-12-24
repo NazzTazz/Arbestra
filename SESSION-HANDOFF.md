@@ -4,8 +4,8 @@ Index court : une ligne par chantier, le détail est dans la spec ou l'inventair
 
 ## Environnements
 
-- **Reprise** le 23 décembre 2026, après la pause commencée le 24 novembre. Chantiers animés de tous les bâtiments hors jardin (maisons, scierie, hôtel de ville, tailleur de pierre, université), nouvelle scierie et moulin au vent **validés les 23 et 24 décembre** ; livrés sur staging et fusionnés dans `main` le 24 décembre ; les jardins restent sans chantier animé (décision de Tristan). En cours : trajets de village, tranche A.
-- **Ensuite, avant la prochaine alpha** : [trajets de village](docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) (trois tranches, décisions 25 à 29 validées ; A codée, à valider ; B et C à lancer ensuite) ; puis, proposé : écran de chargement ([mesure](docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md) en fin d'audit), recettes en attente ci-dessous.
+- **Reprise** le 23 décembre 2026, après la pause commencée le 24 novembre. Chantiers animés de tous les bâtiments hors jardin (maisons, scierie, hôtel de ville, tailleur de pierre, université), nouvelle scierie et moulin au vent **validés les 23 et 24 décembre** ; livrés sur staging et fusionnés dans `main` le 24 décembre ; les jardins restent sans chantier animé (décision de Tristan). En cours : trajets de village, tranches A et B à valider.
+- **Ensuite, avant la prochaine alpha** : [trajets de village](docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) (trois tranches, décisions 25 à 29 validées ; A et B codées, à valider ensemble ; C sur accord de Tristan) ; puis, proposé : écran de chargement ([mesure](docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md) en fin d'audit), recettes en attente ci-dessous.
 - **Branches** : `main` avancé le 24 décembre jusqu'à `wip/chantiers-animes` (120 commits depuis `alpha-2026.11.05.1`, dont les migrations 082 à 087). Un correctif d'urgence pour l'alpha part donc du tag `alpha-2026.11.05.1`, pas de `main`.
 - **Alpha** : `alpha-2026.11.05.1` (5 novembre : routes en pente, verrous par zone, R3 et R1 des verrous ; migrations jusqu'à 081 ; [changelog](docs/CHANGELOG-ALPHA.md)).
 - **Staging** : `staging-2026.12.24.1` (24 décembre, commit `92affa5`, tous les chantiers animés, nouvelle scierie et moulin au vent ; migrations jusqu'à 087) ; sa base est une **copie de l'alpha du 10 décembre** (banc de mesure du rendu : monde renommé « Copie Alpha », sessions vidées) ; l'ancienne base (village Test forgé à 4 509 cohortes, bots du test de charge) est conservée sur le VPS sous `arbestra_staging_old_20261210` ; campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
@@ -34,7 +34,7 @@ Ordre proposé et dépendances : [feuille de route](docs/ROADMAP.md) (4 novembre
 
 ## À valider (recette de Tristan)
 
-- **Trajets de village, tranche A** (24 décembre, [spec §5](docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md)) : routes automatiques tracées par le navigateur, présentation sans calcul de trajet, sentiers retirés. Jusqu'à la tranche B, les habitants suivent encore les chemins du serveur, parfois à côté des routes.
+- **Trajets de village, tranches A et B** (24 décembre, [spec §5](docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md)) : routes tracées par le navigateur, présentation sans calcul de trajet, sentiers retirés ; missions comptées à vol d'oiseau, sans refus « inaccessible », habitants sortant des maisons et déposant à l'hôtel de ville.
 - **Flux du village muet** (23 décembre, [synchronisation](docs/architecture/village-synchronization.md)) : après une coupure non signalée (API relancée derrière le proxy de dev, portable sorti de veille), l'onglet rouvre seul son flux ; avant, une maison finie restait « en chantier » jusqu'au rechargement. Contrôlé dans le navigateur, à revoir par Tristan à l'usage.
 - **Campagne de mesures dans le tiroir de dev** (3 novembre, staging et alpha, [guide](docs/GUIDE-DEVELOPPEUR.md) §6) : à lancer par Tristan (MX230) et sur la machine d'un ami ; comparer les JSON.
 

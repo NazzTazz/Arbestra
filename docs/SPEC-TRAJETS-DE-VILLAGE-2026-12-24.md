@@ -1,6 +1,6 @@
 # Trajets de village : le navigateur dessine, le serveur compte
 
-24 décembre 2026, base relue : `d5820f1`. Statut : **décisions du §2 validées par Tristan** (30 novembre et 24 décembre) ; la conception (§4, §5) est la cible technique, à vérifier contre le code par chaque tranche. **Tranche A codée, à valider** (§5) ; B et C non commencées.
+24 décembre 2026, base relue : `d5820f1`. Statut : **décisions du §2 validées par Tristan** (30 novembre et 24 décembre) ; la conception (§4, §5) est la cible technique, à vérifier contre le code par chaque tranche. **Tranches A et B codées, à valider** (§5) ; C non commencée.
 
 Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) (§8 et §9) pour les trajets de village. C'est un préalable à la prochaine alpha.
 
@@ -70,7 +70,7 @@ Second parcours, en huit directions, qui préfère les cases de route (posées o
 
 ### 4.4 Côté serveur
 
-- Une fonction partagée donne la durée, sur le tore : `max(|dx|, |dy|) + (√2 − 1) × min(|dx|, |dy|)` secondes, arrondie à la milliseconde, de l'ancre de l'hôtel de ville à la case cible. Une tournée de jardin additionne ses étapes, 60 s de travail par parcelle et le retour. Aperçu, fiche et admission utilisent la même.
+- Une fonction partagée (`villageTripMs`) donne la durée, sur le tore : `max(|dx|, |dy|) + (√2 − 1) × min(|dx|, |dy|)` secondes, arrondie à la milliseconde, de l'ancre du village à la case cible. C'est aussi la case de l'hôtel de ville dans tous les vrais villages ; seul le village de test « aube » a une case d'écart. Une tournée de jardin additionne ses étapes, 60 s de travail par parcelle et le retour. Aperçu, fiche et admission utilisent la même.
 - Les nouvelles missions de village n'enregistrent plus de chemin (`path_cells`, `return_path_cells` et chemins des étapes vides) et ne prennent plus que la zone de leur cible.
 - Un gisement lointain reste réservé à qui l'a relevé (`hasRecognizedDepositAccess`) ; l'itinéraire n'est plus recherché.
 - Le refus « une équipe utilise encore cette emprise » (`ENGAGED_PASSAGE`) ne protège plus que les convois et la science.
@@ -124,6 +124,24 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 - Lecteurs à reprendre : `worldActivePaths` (construction, ancrages, conversion des routes), requête des segments de `construction.ts`, `terrain-edits.ts`, `spawn-state.ts`, `remoteTrips` (`reconcile-economy.ts`), `auditTerrainVertices` (il signale aujourd'hui une extraction sans chemin comme un défaut).
 - Les motifs `unreachable`, `navigation-budget` et `navigation-busy` ne sont plus produits pour ces missions ; leurs libellés restent pour les chantiers déjà abandonnés.
 - **Tests** : durée exacte et identique entre aperçu et admission ; même maison et même position après un rechargement en cours de trajet ; départ de l'hôtel de ville sans maison terminée et au lot suivant d'un chantier ; dépôt toujours à l'hôtel de ville ; récolte acceptée derrière des douves ; refus de pierre conservés ; construction acceptée sur un passage de récolte et toujours refusée sur celui d'un convoi ; mission engagée avant la tranche terminée à son échéance ; nombre de lectures de chemin par image borné à zéro hors départ.
+
+**Livré le 24 décembre, à valider.**
+
+- Serveur : durées dans `village-trips.ts` ; aucun chemin cherché ni enregistré pour une récolte, un bois ou une pierre. Le code de recherche reste en place, sans appelant pour ces missions, jusqu'à la tranche C.
+- Navigateur : `village-walks.ts` parcourt la région une fois par changement du village, seulement si une équipe en a besoin ; chaque chemin se lit ensuite dans ce parcours. Quatre maisons au plus sont essayées par paire ; au-delà de 1,75 case par seconde, l'habitant réapparaît à son poste à l'heure du serveur.
+- **Couverture des maisons**, sur les états du dev : à Bressuire, les 46 cibles ont au moins une maison qui arrive à l'heure ; à Clairière, les 51.
+- **Mesures navigateur** (portable du travail, vrai Chrome, Bressuire, clients de production, même API, huit récoltes lancées d'affilée puis une minute de jeu) :
+
+| | Tranche A | Tranche B |
+| --- | --- | --- |
+| Village prêt, caches chauds | 4,6 s | 4,1 s |
+| Images de plus de 200 ms pendant le chargement | 2 (417 ms au plus) | 4 (417 ms au plus) |
+| Cadence | 58,2 i/s | 59,1 i/s |
+| Processeur par image, médiane et 95e centile | 11,5 et 18,3 ms | 11,2 et 18,2 ms |
+| Image la plus longue | 117 ms | 100 ms |
+
+- **À surveiller** : au tout premier essai de la B, une image a duré 467 ms, une seconde après huit récoltes. Elle ne s'est pas reproduite en trois essais du même geste, dont deux avec un profil du processeur ; sa cause n'est pas connue.
+- **Pas encore vu à l'écran** : une équipe de bois ou de pierre partant par paires (le bassin de pierre du village de dev est en pause). Le parcours vu est celui des jardins. Le coût des villageois seuls n'a pas été isolé du reste de l'image. Les temps de commande se mesureront sur staging (§6).
 
 ### Tranche C : suppression
 
