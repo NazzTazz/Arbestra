@@ -21,6 +21,26 @@ Une parcelle produit 1 440 carottes par jour et nourrit environ 500 habitants. L
 
 **Ce qui n'est pas en cause** : l'audit du 24 décembre n'a trouvé ni duplication, ni stock négatif (achats concurrents, annulations contre acceptation, ordres aléatoires concurrents, sur PostgreSQL). Le calcul est exact ; ce sont les règles qui créent de la valeur.
 
+### 1.1 Relevé de l'alpha
+
+24 décembre 2026, lecture seule, villages numérotés. « Carottes » additionne le stock et les parcelles, toutes pleines. « Réserve » compte 9 carottes par jour et par habitant (E2, habitants oisifs), sans nouvelle récolte.
+
+| Village | Carottes | Parcelles | Habitants | Groupes | Réserve |
+|---|---|---|---|---|---|
+| 1 | 4 359 924 | 524 | 645 | 540 | 751 jours |
+| 2 | 4 039 924 | 602 | 2 282 | 1 050 | 197 jours |
+| 3 | 1 026 842 | 263 | 167 | 100 | 683 jours |
+| 4 | 757 852 | 217 | 602 | 281 | 140 jours |
+| 5 | 467 366 | 90 | 642 | 521 | 81 jours |
+| 6 | 16 262 | 19 | 57 | 37 | 32 jours |
+| 7 | 3 666 | 2 | 20 | 7 | 20 jours |
+| 8 | 1 250 | 2 | 40 | 26 | 3 jours |
+| **Total** | **10 673 086** | **1 719** | **4 455** | **2 562** | |
+
+- **Les stocks échappent à E1** : au tarif fixe, ils valent encore 1,87 million de bois, sans limite de vente. Annoncer le changement donne à chacun une raison de vendre avant la tranche B.
+- **Les repas n'absorbent pas le surplus** : après E1, les parcelles existantes peuvent produire 247 536 carottes par jour, pour 40 095 à 71 280 mangées. Seul le village 8 connaîtrait la pénurie (E3).
+- **Beaucoup de repas à traiter** : au rythme d'un par coucher et par groupe (§4.1), le village 2 en compterait 933 à 1 680 par jour. Une commande rattrape au plus 64 transitions.
+
 ## 2. Décisions
 
 ### 2.1 Validé par Tristan
@@ -49,6 +69,7 @@ Conservés : le coffre de 2 000 carottes, les 20 carottes par cheval et par jour
 | P4 | Tolérance de prix | L'interface propose par défaut **2 %** d'écart entre le devis et l'exécution. |
 | P5 | Repas manuels | Conservés à l'identique pour les groupes libres et au travail ; retirés pour un groupe au repos, qui a déjà mangé. |
 | P6 | Application de E9 | Le prélèvement quotidien des chevaux laisse au village **un jour de repas** pour ses habitants ; les chevaux que le reste ne couvre pas sont affamés. |
+| P7 | Limite de vente | Un village vend au plus **1 000 carottes à l'Oracle par 24 heures glissantes**, dès la tranche A. **À confirmer par Tristan avant de coder** (§3.4). |
 
 ## 3. Tranche A : jardins
 
@@ -83,6 +104,21 @@ Le numéro de migration est le prochain libre au moment du code (088 aujourd'hui
 - Aucune heure passée comptée au nouveau taux ; une heure après la migration ajoute 6 carottes.
 - Récolte engagée avant, terminée après : crédit de la quantité réservée.
 - Seconde exécution impossible ou sans effet ; rollback complet sur erreur injectée après l'étape 2.
+
+### 3.4 Limite de vente à l'Oracle (P7, proposée)
+
+**Pourquoi** : sans elle, E1 laisse les stocks du §1.1 se convertir en bois au tarif fixe. Avec les réserves de la tranche B, le premier village à vendre prendrait presque tout (§5.2). Personne ne perd son stock.
+
+**Règle** : au tarif fixe, 1 000 carottes donnent 175 bois. Au-delà, la vente est refusée avec `ORACLE_DAILY_LIMIT`, la quantité encore acceptée et l'heure où elle remonte. Les autres ressources et les échanges entre joueurs ne sont pas limités.
+
+**Conception** :
+- La somme se lit sous le verrou du village dans `trade_offers` : statut `oracle`, carottes offertes, `oracle_at` dans les 24 dernières heures. Pas de table ni de tâche ; un index partiel sur ces lignes rejoint la migration du §3.2.
+- **Les annonces doivent être couvertes aussi.** Aujourd'hui, l'Oracle reprend après dix minutes une annonce à son tarif, et un village peut en ouvrir vingt : la limite serait contournée. Dès la tranche A, une nouvelle annonce qui offre des carottes n'est donc plus éligible à cette reprise. C'est E7, avancé pour cette seule ressource.
+- Les annonces déjà ouvertes gardent leurs conditions figées. Celles que l'Oracle reprend comptent dans la somme.
+
+**Tests** : limite exacte, dépassement d'une carotte, retour de la quantité après 24 heures ; deux ventes concurrentes du même village ; rejeu d'une commande sans double compte ; annonce de carottes non reprise après dix minutes ; annonce ancienne reprise et comptée.
+
+**Limite assumée** : des comptes complices multiplient le plafond.
 
 ## 4. Tranche B1 : repas automatiques
 
@@ -177,6 +213,17 @@ En régime durable, inonder le marché rapporte environ 800 bois par jour **quel
 
 **Limite assumée** : un gros vendeur dégrade le prix pour tous. Marché saturé, 1 000 carottes ne valent plus qu'une trentaine de bois, contre 222 au départ ; si les ventes cessent, le retour à la normale prend environ un mois. Les réglages E5 et P1 se modifient sans changer la règle.
 
+**Avec les villages de l'alpha** (§1.1, après E1 et P2, repas déduits, chacun récolte et vend tout ce qu'il peut) :
+
+| | Sans limite | Avec P7 |
+|---|---|---|
+| Bois obtenu le jour 1 | 14 979 pour le premier vendeur, 0 pour les autres | 190 à 222 par village |
+| Bois obtenu le jour 30 | 804 pour tout le monde | 90 à 96 pour chacun des six plus gros, 10 et 0 pour les deux petits, qui n'ont presque pas de surplus |
+| Prix de la carotte, jour 1 | 8 % du départ | 85 % |
+| Prix de la carotte, jour 30 | 15 % du départ | 43 % |
+
+Agrandir les réserves ne remplace pas la limite : avec des cibles huit fois plus hautes, le premier vendeur prendrait 119 832 bois. Sans limite, P3 gêne aussi les joueurs entre eux : après une vente qui sature l'Oracle, le plafond de trois fois son prix reste sous le tarif actuel de la carotte pendant plus d'une semaine.
+
 ### 5.3 Conception
 
 - **Tables** : `oracle_reserves` (monde, ressource, réserve, cible, dernière heure appliquée) et `oracle_price_history` (monde, ressource, heure, réserve ; 30 jours conservés). Réglages par monde. Un nouveau monde reçoit ses réserves à sa création.
@@ -216,13 +263,13 @@ En régime durable, inonder le marché rapporte environ 800 bois par jour **quel
 
 | Tranche | Contenu | Dépend de |
 |---|---|---|
-| **A** | Jardins (§3) | rien |
+| **A** | Jardins (§3) ; limite de vente si P7 est retenue (§3.4) | rien |
 | **B** | Repas (§4) et Oracle (§5), livrés ensemble ; développables en deux commits | A |
 | Plus tard | Entretien des chevaux, 20 carottes par jour | B et transport attelé |
 
 Avec E1, l'emballement ralentit d'un facteur 10. **Il ne disparaît qu'avec la tranche B** : une parcelle reste remboursée en deux jours tant que l'Oracle vend sans limite.
 
-**Avant l'alpha** : relever sur sa copie, en lecture seule, les parcelles, les carottes en stock et la population par village, puis rejouer le §5.2 avec ces chiffres. Annoncer le changement aux joueurs dans les nouveautés.
+**Avant l'alpha** : relevé fait le 24 décembre (§1.1) et simulation rejouée (§5.2) ; à refaire juste avant la livraison, car les stocks auront bougé. Trancher P7 avant toute annonce. Annoncer le changement aux joueurs dans les nouveautés.
 
 **Après** : suivre par semaine les réserves, les refus de saturation, les heures de repos difficile et la part de matière apportée par les caravanes.
 
