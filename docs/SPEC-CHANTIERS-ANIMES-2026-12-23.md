@@ -353,4 +353,4 @@ Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,
 - Amélioration 2 → 3 complète en une minute, client de production : 59,7 i/s, image la plus longue 89 ms, à l'achèvement. En version de développement, cette image atteint 120 ms.
 - Le calcul des équipes n'a pas été mesuré à part.
 
-**Recette de Tristan** : validée en l'état le 24 décembre sur dev. **Reste à voir** : la fluidité sur son poste. C'était le dernier bâtiment à animer, hors jardin.
+**Recette de Tristan** : validée en l'état le 24 décembre sur dev. **Reste à voir** : la fluidité sur son poste. C'était le dernier bâtiment à animer : les jardins n'ont pas de construction à proprement parler, Tristan les laisse en l'état (24 décembre). Tous les chantiers animés sont sur staging (`staging-2026.12.24.1`) et dans `main`.
