@@ -1,7 +1,7 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bake, contacts, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
+import { bake, contacts, floating, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
 import { Gesture, NEVER, PIECE_FLIGHT, type ConstructionMeshData } from './construction-format';
 import { stockRect } from './construction-yard';
 import { buildUniversity } from './university-factory';
@@ -65,10 +65,18 @@ describe.each([1, 2, 3] as const)('university works, level %i', (level) => {
       lost = old.filter((p) => p.death !== NEVER);
     for (const p of pieces.filter((q) => !building(q) || lost.includes(q))) expect(gone(p), p.name).toBe(true);
     expect(count(old)).toBe(level === 1 ? 0 : model(level - 1));
-    // Most of the level before stays where it is.
-    expect(count(lost)).toBeLessThan(0.45 * count(old) + 1);
+    // Medicine and geography mostly stay where they are. The mathematics stand on steps that rise with
+    // each level: what they carry is taken down first.
+    const beside = (p: BakedPiece) => p.z < 0;
+    expect(count(lost.filter(beside))).toBeLessThan(0.25 * count(old.filter(beside)) + 1);
     expect(count(pieces.filter((p) => building(p) && stands(p)))).toBe(model(level));
   }, 30_000);
+
+  it('leaves no wall in the air when what carried it goes', () => {
+    // But for a few seconds, a parapet whose roof has just gone.
+    const { most, when } = floating(baked);
+    expect(most, `at ${when} s`).toBeLessThanOrEqual(20);
+  });
 
   it('puts no scaffold through a tree', () => {
     const trees = baked.pieces.filter(isTree);

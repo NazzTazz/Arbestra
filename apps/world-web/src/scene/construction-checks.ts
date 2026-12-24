@@ -20,6 +20,7 @@ import {
   type ConstructionMeshData,
   type ConstructionSiteData,
 } from './construction-format';
+import { supportOf } from './construction-support';
 
 /** The factory paints its textures on a canvas; nothing here looks at them. */
 export const stubCanvas = () =>
@@ -198,6 +199,20 @@ export function contacts({ pieces, tracks, site }: Baked, step = 0.1) {
       }
     }
   return { positions, hits };
+}
+
+/** The most pieces of the building in the air at once, over that many moments of the works. */
+export function floating({ pieces, site }: Baked, moments = 120) {
+  const building = pieces.filter((p) => p.role === 'building'),
+    loose = supportOf(building);
+  let most = 0,
+    when = 0;
+  for (let i = 0; i <= moments; i++) {
+    const t = (i * site.seconds) / moments,
+      { length } = loose((p) => p.birth <= t && p.death > t);
+    if (length > most) [most, when] = [length, t];
+  }
+  return { most, when };
 }
 
 /** How far from the centre the scaffold and the builders' bodies go. */

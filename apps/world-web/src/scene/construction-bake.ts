@@ -26,6 +26,7 @@ import { category, planConstruction, type Box, type Piece } from './construction
 import { planSawmill } from './construction-sawmill';
 import { planStonemason } from './construction-stonemason';
 import { planTownHall } from './construction-town-hall';
+import { supportOf } from './construction-support';
 import { isTransplanted, planUniversity } from './construction-university';
 import { buildSawmill } from './sawmill-factory';
 import { buildStonemason } from './stonemason-factory';
@@ -230,7 +231,10 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
     const before = piecesOf(previous, kit.stone),
       after = new Set(finished.map((piece) => piece.key)),
       had = new Set(before.map((piece) => piece.key)),
-      moved = (piece: ModelPiece) => code === 'university' && isTransplanted(level, piece);
+      kept = before.filter((piece) => after.has(piece.key) && !isTransplanted(level, piece)),
+      // What nothing would carry any more comes down with the rest, then goes back up.
+      loose = new Set(code === 'university' ? supportOf(kept)(() => true).map((piece) => piece.key) : []),
+      moved = (piece: ModelPiece) => code === 'university' && (isTransplanted(level, piece) || loose.has(piece.key));
     added = finished.filter((piece) => !had.has(piece.key) || moved(piece));
     removed = before.filter((piece) => !after.has(piece.key) || moved(piece));
   }

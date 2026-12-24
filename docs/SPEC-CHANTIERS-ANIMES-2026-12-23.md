@@ -314,13 +314,13 @@ Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,
 
 **Demandé** par Tristan le 24 décembre, après sa recette du tailleur de pierre : « lance le chantier animé de l'université ».
 
-**Trois chantiers**, durées du serveur inchangées : construction 600 s, niveau 2 en 1 200 s, niveau 3 en 2 400 s. **Trois équipes de deux bâtisseurs travaillent en même temps**, une par département, chacune occupée jusqu'au bout. Comme à l'hôtel de ville, un niveau ne démonte que ce qui change.
+**Trois chantiers**, durées du serveur inchangées : construction 600 s, niveau 2 en 1 200 s, niveau 3 en 2 400 s. **Trois équipes de deux bâtisseurs travaillent en même temps**, une par département, chacune occupée jusqu'au bout. Comme à l'hôtel de ville, un niveau ne démonte que ce qui change… et ce que plus rien ne porterait : le perron des mathématiques monte à chaque niveau, donc ce département est presque entièrement repris (92 %). Médecine et géographie gardent l'essentiel : 20 % déposés au plus.
 
 | Département | Niveau 1 | Niveau 2 | Niveau 3 |
 | --- | --- | --- | --- |
 | Médecine | murs et toit plat du corps principal, puis trois arbres | trois arbres déracinés, façade percée, deux ailes, arbres replantés | toit déposé, étage posé en gardant les ailes |
 | Géographie | trois modules côte à côte, puis trois arbres | un arbre déraciné, toit du module central déposé, second étage, arbre replanté | étage du module nord, puis troisième étage du module central |
-| Mathématiques | perron et escalier, corps, salle vitrée et sa charpente, portique, un arbre | portique, salle vitrée et toit déposés, perron relevé et avancé, étage de plus, salle vitrée et portique remontés | de même, avec les deux annexes |
+| Mathématiques | perron et escalier, corps, salle vitrée et sa charpente, portique, un arbre | tout déposé de haut en bas, perron relevé et avancé, murs et étage de plus, salle vitrée et portique remontés | de même, avec les deux annexes |
 
 **Choix de l'implémentation, à juger à la recette** :
 
@@ -328,10 +328,29 @@ Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,
 - le mur ouest de la médecine est au bord de l'emprise : de ce côté, les planches tiennent sur des consoles, sans poteau, et les bâtisseurs restent face au mur ;
 - les vitrages, les braseros du niveau 3 et les monuments scientifiques n'apparaissent qu'à l'achèvement, comme avant.
 
-**Code.** `construction-university.ts` porte l'ordre de pose. Ses bâtisseurs suivent des parcours libres (`Path`), là où ceux des maisons font le demi-tour d'un rectangle ; les deux répondent à la même interface, `Walkway`. Le modèle de chantier gagne deux données facultatives : `crews` (les équipes de plus) et `yard` (des stocks et des porteurs déjà placés à la compilation, donc aucune recherche en jeu). Les trajets de l'université gardent une position sur deux (0,1 s). Les neuf modèles `university-*-works*` (3,72 Mo) laissent la place à trois `university-*-chantier` (0,79, 1,19 et 1,67 Mo). Les onze chantiers des autres bâtiments, recalculés avec le code d'avant et celui d'après, sont identiques.
+**Code.** `construction-university.ts` porte l'ordre de pose. Ses bâtisseurs suivent des parcours libres (`Path`), là où ceux des maisons font le demi-tour d'un rectangle ; les deux répondent à la même interface, `Walkway`. Le modèle de chantier gagne deux données facultatives : `crews` (les équipes de plus) et `yard` (des stocks et des porteurs déjà placés à la compilation, donc aucune recherche en jeu). Les trajets de l'université gardent une position sur deux (0,1 s). Les neuf modèles `university-*-works*` (3,72 Mo) laissent la place à trois `university-*-chantier` (0,79, 1,24 et 1,75 Mo). Les onze chantiers des autres bâtiments, recalculés avec le code d'avant et celui d'après, sont identiques.
 
 **Preuves** (24 décembre).
 
-- Compilateur : 3 890, 7 043 et 10 853 pièces ; aucun contact entre un bâtisseur et une pièce présente ; aucun échafaudage dans un arbre ; 2,6 m/s au plus, aucun saut ; plus de 80 % du temps de chaque bâtisseur au travail ; le résultat a exactement les sommets du modèle fini, vitrages à part.
+- Compilateur : 3 890, 7 481 et 11 537 pièces ; aucun contact entre un bâtisseur et une pièce présente ; aucun échafaudage dans un arbre ; 2,9 m/s au plus, aucun saut ; plus de 80 % du temps de chaque bâtisseur au travail ; le résultat a exactement les sommets du modèle fini, vitrages à part.
 - Débordement : 6,73 m et 7,93 m du centre, pour un mur voisin à 6,66 m et 7,91 m. L'épaule d'un bâtisseur qui se tourne peut donc traverser de sept centimètres un mur collé à l'ouest. Laissé tel quel.
-- **Pas encore faits** : le contrôle visuel en jeu, le raccord avec le modèle fini et la mesure de fluidité avant et après. Ils attendent le portable du travail.
+- **Défaut trouvé à l'écran et corrigé** : aux niveaux 2 et 3, 440 et 639 pierres des mathématiques restaient en l'air pendant une bonne partie du chantier. Elles coïncidaient par hasard avec celles du niveau suivant, mais leur assise partait. `construction-support.ts` cherche désormais ce qui tient au sol de proche en proche ; le reste est déposé, puis reposé. Un test le vérifie à 120 instants par niveau ; il échouait avant la correction. Il tolère quelques morceaux de corniche pendant les deux ou trois secondes où leur dalle s'en va.
+- **En jeu**, sur le portable du travail, à Bressuire : les trois niveaux regardés à une vingtaine d'instants, presque toujours sous le même angle. La dernière image du chantier se superpose au modèle fini ; seuls les vitrages s'ajoutent.
+- **Vraies améliorations** 1 → 2 et 2 → 3, lancées depuis la palette avec des travaux ramenés à une minute : chantier, notification, puis modèle fini sans une image vide. Au lancement, le campus disparaît pendant 0,14 s, le temps de charger le modèle de chantier. Laissé tel quel.
+
+**Mesures** (portable du travail, client de production avant `84f3bdf` et après, trois universités au niveau 3 en chantier à la fois, même vue, 60 s).
+
+| | Avant | Après |
+| --- | --- | --- |
+| Village prêt à froid, adresses neuves | 3,6 – 2,9 s | 3,2 – 3,2 s |
+| Village prêt, caches chauds | 2,5 s | 2,8 s |
+| Cadence | 60,0 i/s | 60,0 i/s |
+| Processeur par image, médiane | 7,7 ms | 8,0 ms |
+| Processeur par image, 95e centile | 11,9 ms | 12,2 ms |
+| Image la plus longue pendant les 60 s | 33 ms | 34 ms |
+
+- Le tout premier chargement de la séance, avec le client d'après, a pris 9,4 s ; les suivants, sur des adresses jamais ouvertes, 3,2 s. Cause non mesurée.
+- Amélioration 2 → 3 complète en une minute, client de production : 59,7 i/s, image la plus longue 89 ms, à l'achèvement. En version de développement, cette image atteint 120 ms.
+- Le calcul des équipes n'a pas été mesuré à part.
+
+**Reste à faire** : la recette de Tristan.

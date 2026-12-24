@@ -1,7 +1,7 @@
 /**
  * Offline construction compiler, the university: three departments around a lawn, each with its own
- * two builders, all at work together. A level keeps every stone it can of the one before. Never
- * imported by the player application.
+ * two builders, all at work together. A level keeps every stone of the one before that is still in its
+ * place, and still carried by something. Never imported by the player application.
  * docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md §12.
  */
 import { Gesture, NEVER, type Rect } from './construction-format';
