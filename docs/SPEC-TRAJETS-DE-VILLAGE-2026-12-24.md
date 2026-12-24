@@ -1,0 +1,117 @@
+# Trajets de village : le navigateur dessine, le serveur compte
+
+24 décembre 2026, base relue : `d5820f1`. Statut : **décisions du §2 validées par Tristan** (30 novembre et 24 décembre) ; la conception (§4, §5) est la cible technique, à vérifier contre le code par chaque tranche. **Rien n'est codé.**
+
+Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) (§8 et §9) pour les trajets de village. C'est un préalable à la prochaine alpha.
+
+## 1. Résultat pour le joueur
+
+1. Les routes automatiques relient l'hôtel de ville aux bâtiments, comme sur l'alpha actuelle.
+2. Une récolte, un chantier de bois ou de pierre part toujours : plus de refus « sans chemin ». Si aucun chemin n'est visible, l'habitant va tout droit ou disparaît discrètement et réapparaît sur place.
+3. La durée d'un trajet dépend seulement de la distance. Par rapport à l'alpha actuelle, elle est égale ou plus courte (l'alpha compte les pas droits, `travelDuration` = |dx| + |dy| sur son chemin).
+4. Les commandes et l'ouverture du village n'attendent plus de calcul de trajet. Le gain se mesure (§6), il n'est pas promis : le SQL a aussi sa part dans la lenteur des commandes.
+
+## 2. Décisions
+
+**Validé le 30 novembre** (décision 25) : les *trajets de village* (récoltes, chantiers, souches, jardins) relèvent de l'affichage, sans vérification d'accessibilité ; les *trajets économiques* (deux villages distincts : convois, expéditions, missions géologiques, combat) restent calculés une fois par le serveur, exacts et déterministes. La voirie est décorative.
+
+**Validé le 24 décembre** :
+
+- **Décision 26. Les sentiers de passage sont abandonnés.** Le navigateur trace les routes automatiques de l'hôtel de ville vers chaque bâtiment, comme sur l'alpha actuelle. Aucun script n'est à lancer sur les données des joueurs.
+- **Décision 27. Durée** : une seconde par case à vol d'oiseau, diagonales comprises (un pas en diagonale compte √2), sans effet des routes ni du relief.
+- **Décision 28. Pierre** : seul le refus « inaccessible » (`DESTINATION_UNREACHABLE`) disparaît. Hors de portée, clairière protégée et case intérieure restent refusés ; les rendre exploitables sera une tranche à part.
+
+**Conséquences annoncées** : des douves n'empêchent plus ses propres récoltes ; on peut construire sur le passage d'une équipe partie récolter.
+
+## 3. Existant vérifié
+
+- **Présentation** : `presentation.ts` calcule le réseau « tous buts » à chaque capture dont l'empreinte a changé, même quand le dev affiche les sentiers (`TRAVEL_ROUTES_LEGACY=0`). L'empreinte contient toutes les retouches de terrain du monde. Ce calcul sature dès 5 bots (p95 de 5,5 à 6,8 s, [test de charge](TEST-DE-CHARGE.md) §13).
+- **Missions** : `stoneTravelPath` et `commandVillageLegs` cherchent un chemin pour chaque aperçu, chaque admission et chaque fiche de gisement, pendant que la transaction tient le village et ses zones.
+- **Navigateur** : il reçoit déjà ce qu'il faut (emprises, codes de terrain, hauteurs, gisements, cases de route), sauf la physique fine du sol. Tous les lecteurs des routes passent par `state.travelRoutes` : fournir la même liste par une autre source ne change ni les braseros, ni les raccords, ni les promenades.
+- **Aspect** : le pavé automatique ne connaît que quatre directions (`road-profile.ts`, `roadTileRects`).
+- **Science locale** : le chemin d'un relevé décide des cases découvertes (`travelledCells`). C'est une règle du jeu, pas de l'affichage.
+- **Mesure d'un prototype** (24 décembre, Node, grille synthétique, poste de Tristan) : un seul parcours depuis l'hôtel de ville donne le chemin vers toutes les cases en 11 ms (région de 96 cases de côté), 18 ms (128) et 77 ms (256) en médiane, jusqu'à 125 ms au pire. À confirmer sur un vrai village et une machine lente.
+
+## 4. Conception
+
+### 4.1 Un seul parcours pour tout le village
+
+Une fonction pure de `packages/contracts` part de l'hôtel de ville et parcourt toute la région une fois (Dijkstra). Elle rend, pour chaque case, la case précédente : le chemin vers n'importe quel but se lit alors sans nouvelle recherche.
+
+- **Obstacles** : emprises de bâtiment, eau, gisements, hors région, et marche plus raide que la pente piétonne du serveur (`SPAWN_MAX_PEDESTRIAN_SLOPE`), lue sur les hauteurs de la région. Un jardin en service se traverse, au prix fort (`GARDEN_CROSSING_COST`).
+- **Déterminisme** : à entrées égales, routes égales pour tous les spectateurs, quel que soit l'ordre des cases reçues ; les égalités se tranchent par coordonnées.
+- **Borne** : le nombre de cases de la région, une fois par changement réel. Jamais par image, ni par villageois.
+- **Exécution** : dans un Web Worker (deux exemples existent dans `spawn-map/`). En cas d'échec : pas de routes, lignes droites, aucun nouvel essai avant un changement des entrées.
+
+### 4.2 Routes automatiques
+
+Parcours en quatre directions, à cause du pavé. Mêmes buts et mêmes aspects que l'alpha : pavé vers les bâtiments ; terre vers les parcelles, la pierre disponible et les bois en cours d'exploitation. Le résultat remplit `state.travelRoutes`. Un but sans chemin n'a pas de route.
+
+Les braseros gardent leur règle et leur identifiant (`auto:X:Y:…`, lié à la case). Une route tracée une case plus loin déplace donc ses braseros : l'écart avec l'alpha se compte dans la tranche A.
+
+### 4.3 Chemins des villageois
+
+Second parcours, en huit directions, qui préfère les cases de route (posées ou automatiques, facteur 0,7) : c'est visuel, la durée n'en dépend pas.
+
+- Le chemin se lit une fois, au départ de l'équipe, pas à chaque image.
+- L'allure se cale sur la durée du serveur, comme aujourd'hui. Au-delà d'une allure plafond, l'habitant disparaît en route et réapparaît sur place.
+- **Jardins** : entre deux parcelles voisines, tout droit ; sinon une recherche courte et bornée ; à défaut, tout droit.
+- **Cible hors région** (pierre reconnue au loin) : chemin jusqu'au bord de la région, puis tout droit.
+- **Nouvelle construction sur le passage** : l'équipe finit son trajet ; devant une case devenue occupée, elle disparaît et réapparaît après l'obstacle. Le trajet suivant prend le nouveau chemin.
+
+### 4.4 Côté serveur
+
+- Une fonction partagée donne la durée, sur le tore : `max(|dx|, |dy|) + (√2 − 1) × min(|dx|, |dy|)` secondes, arrondie à la milliseconde, de l'ancre de l'hôtel de ville à la case cible. Une tournée de jardin additionne ses étapes, 60 s de travail par parcelle et le retour. Aperçu, fiche et admission utilisent la même.
+- Les nouvelles missions de village n'enregistrent plus de chemin (`path_cells`, `return_path_cells` et chemins des étapes vides) et ne prennent plus que la zone de leur cible.
+- Un gisement lointain reste réservé à qui l'a relevé (`hasRecognizedDepositAccess`) ; l'itinéraire n'est plus recherché.
+- Le refus « une équipe utilise encore cette emprise » (`ENGAGED_PASSAGE`) ne protège plus que les convois et la science.
+
+## 5. Tranches
+
+Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur le dev.
+
+### Tranche A : routes tracées par le navigateur
+
+- Fonction du §4.1, worker, routes du §4.2 ; la présentation envoie `travelRoutes: []` et ne calcule plus rien. Le NOC, qui utilise la même scène, doit suivre.
+- `TRAVEL_ROUTES_LEGACY` et l'affichage des sentiers sortent du parcours ; le comptage des passages s'arrête.
+- **Tests** : mêmes routes avec des entrées mélangées ; passage de la couture du tore ; un seul parcours par changement et aucun sur un changement de stock ; but enfermé sans route et sans nouvel essai ; la présentation n'appelle plus le calcul de trajets.
+- **Critère visuel** : sur la copie de l'alpha, compter les cases de route et les braseros qui diffèrent de l'affichage actuel, puis recette de Tristan.
+
+### Tranche B : missions sans recherche
+
+- Durée du §4.4 dans tous les aperçus, fiches et admissions ; chemins des villageois du §4.3.
+- Lecteurs à reprendre : `worldActivePaths` (construction, ancrages, conversion des routes), requête des segments de `construction.ts`, `terrain-edits.ts`, `spawn-state.ts`, `remoteTrips` (`reconcile-economy.ts`), `auditTerrainVertices` (il signale aujourd'hui une extraction sans chemin comme un défaut).
+- Les motifs `unreachable`, `navigation-budget` et `navigation-busy` ne sont plus produits pour ces missions ; leurs libellés restent pour les chantiers déjà abandonnés.
+- **Tests** : durée exacte et identique entre aperçu et admission ; récolte acceptée derrière des douves ; refus de pierre conservés ; construction acceptée sur un passage de récolte et toujours refusée sur celui d'un convoi ; mission engagée avant la tranche terminée à son échéance ; nombre de lectures de chemin par image borné à zéro hors départ.
+
+### Tranche C : suppression
+
+- Sentiers : `desire-paths.ts`, `desire-start.ts` et son script, `desire-routes.ts`, `sync-v2-desire*`, flux `desire`, `pathSource`. Environ 1 200 lignes de code et 2 600 de tests.
+- Réseau : `buildTravelNetwork`, `refineTravelRoute`, `network-job.ts`, `network-store.ts`, recherche des étapes de jardin et bancs de mesure associés, dans la mesure où plus rien ne les appelle.
+- `village-search.ts` **reste** tant que la science locale l'utilise.
+- Migration 088 : tables des sentiers, `village_travel_networks` et tâche par monde. Les colonnes de chemin des récoltes partent plus tard, une fois passé le délai de retour arrière de l'alpha.
+
+## 6. Mesures avant et après
+
+| Mesure | Où | Attendu |
+| --- | --- | --- |
+| Présentation à froid et sous charge (2, 5, 10 bots) | staging | aucun calcul de trajet, p95 rapporté |
+| Récolte, chantier de bois, chantier de pierre : p50 et p95 | staging | aucun appel au calcul de trajets, p95 rapporté |
+| Durée du parcours sur Bressuire | portable du travail, vrai Chrome | dans le worker, aucune image longue ajoutée |
+| Village prêt, images longues sur 60 s, coût des villageois | portable du travail, vrai Chrome | budgets d'AGENTS.md, pas de recul |
+
+## 7. Déploiement
+
+- **Onglet resté ouvert** : l'ancien client exige le champ `travelRoutes`, qui reste donc présent et vide jusqu'à la tranche C. Il perd ses routes automatiques jusqu'au rechargement.
+- **Missions en cours** : elles gardent leur durée et leur échéance ; le navigateur ignore leur ancien chemin.
+- **Alpha** : les migrations 085 à 087, déjà passées en dev et sur staging, s'y appliqueront puis seront nettoyées par la 088.
+
+## 8. Proposé, non tranché
+
+1. **Science locale** (relevés et explorations autour du village) : garder tel quel le chemin du serveur, puisqu'il décide des découvertes. Recommandé.
+2. **Villageois dessinés comme les bâtisseurs** (un seul dessin pour tous, membres pliés par la carte graphique) : tranche à part après B, si la mesure le justifie.
+3. **Départ depuis un villageois libre** plutôt que depuis l'hôtel de ville : après l'alpha.
+
+## 9. Hors périmètre
+
+Trajets économiques (calcul inchangé), zones d'exclusion, carte d'itinéraire, panneau de préférences, gisements refusés pour une autre raison que l'accès, écran de chargement.

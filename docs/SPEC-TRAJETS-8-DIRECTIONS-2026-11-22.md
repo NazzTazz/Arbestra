@@ -153,6 +153,8 @@ Lecture du code, rien de modifié.
 
 ## 9. Réorientation du 30 novembre : trajets de village et trajets économiques
 
+> **24 décembre 2026** : les points ouverts 1 à 3 ci-dessous sont tranchés et R3 est redessinée pour les trajets de village dans la [spec des trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md). R3d (trajets économiques) reste à concevoir.
+
 Discussion avec Tristan pendant la pause du projet (reprise prévue en 2027). Aucun code modifié, rien de mesuré. Cette section **suspend l'ordre du §8** : R3 est à redessiner avant d'être codée. Elle ne remplace pas une spec.
 
 **Validé (Tristan, 30 novembre)** :

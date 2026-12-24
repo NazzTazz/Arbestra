@@ -13,10 +13,10 @@ Décisions de Tristan (validées). Elles cadrent l'enquête d'architecture sur l
 
 Réponses de Tristan aux questions ouvertes du [diagnostic](DIAGNOSTIC-NAVIGATION-2026-10-31.md) §7 (validées). Elles cadrent la méthode de la refonte des trajets.
 
-7. **Trajet engagé** : on garde le refus actuel. Une modification de terrain, de route, d'ancrage ou de construction qui couperait le passage d'une équipe en route est refusée (`ENGAGED_PASSAGE`). Un trajet engagé n'est donc jamais réévalué : il reste praticable jusqu'à son terme.
-8. **Les routes accélèrent** : la durée d'un trajet suit le coût de son chemin, une case de route comptant 0,7 s au lieu de 1 s (même facteur que la recherche, `ROAD_STEP_COST`). La pente n'entre pas dans la durée. Les durées restent figées au départ de la mission. Effet attendu : tournées plus courtes, équilibrage à vérifier.
-9. **Lignes de désir observées** : les routes automatiques naissent des trajets réellement effectués, pas d'un réseau calculé vers tous les buts du village. Sans usure pour l'instant. Les routes automatiques existantes sont conservées comme état de départ. Le réseau « tous buts » n'a plus de responsabilité dans la simulation.
-10. **Lieu inaccessible** : seules les missions qui doivent s'y rendre sont refusées, au moment de la demande (`DESTINATION_UNREACHABLE`). Le bâtiment continue de produire ; aucun contrôle global d'accessibilité.
+7. (réduite aux trajets économiques et à la science par la décision 25) **Trajet engagé** : on garde le refus actuel. Une modification de terrain, de route, d'ancrage ou de construction qui couperait le passage d'une équipe en route est refusée (`ENGAGED_PASSAGE`). Un trajet engagé n'est donc jamais réévalué : il reste praticable jusqu'à son terme.
+8. (remplacée par la décision 27 pour les trajets de village) **Les routes accélèrent** : la durée d'un trajet suit le coût de son chemin, une case de route comptant 0,7 s au lieu de 1 s (même facteur que la recherche, `ROAD_STEP_COST`). La pente n'entre pas dans la durée. Les durées restent figées au départ de la mission. Effet attendu : tournées plus courtes, équilibrage à vérifier.
+9. (remplacée par la décision 26) **Lignes de désir observées** : les routes automatiques naissent des trajets réellement effectués, pas d'un réseau calculé vers tous les buts du village. Sans usure pour l'instant. Les routes automatiques existantes sont conservées comme état de départ. Le réseau « tous buts » n'a plus de responsabilité dans la simulation.
+10. (réduite aux trajets économiques et à la science par la décision 25) **Lieu inaccessible** : seules les missions qui doivent s'y rendre sont refusées, au moment de la demande (`DESTINATION_UNREACHABLE`). Le bâtiment continue de produire ; aucun contrôle global d'accessibilité.
 11. **Profils de déplacement** (piéton, charrette, convoi, armée) : reportés à l'arrivée des convois. La refonte garde le seul profil piéton cardinal, avec des caches qui pourront être indexés par profil.
 
 Propositions du §8 de la [spec de la refonte](SPEC-REFONTE-TRAJETS-2026-11-10.md), validées telles quelles le 10 novembre :
@@ -42,3 +42,12 @@ Tranchées par Tristan pour T3 ([plan](SPEC-REFONTE-TRAJETS-2026-11-10.md) §17)
 
 23. **Diagonales.** Les trajets à pied vont dans 8 directions. Un pas en diagonale coûte √2 fois un pas droit, en coût comme en durée (la décision 8 est conservée). Remplace le « piéton cardinal » de la décision 11.
 24. **Refonte du cœur de recherche maintenant**, par remplacement, avec une seule recette sur le résultat final. Spec : [trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md).
+
+## Décisions de game design du 30 novembre et du 24 décembre 2026
+
+Spec : [trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md). Tant que ses tranches ne sont pas livrées, le code suit encore les décisions précédentes.
+
+25. **Deux familles de trajets** (30 novembre). Trajets de village (récoltes, chantiers, souches, jardins) : affichage, sans vérification d'accessibilité. Trajets économiques (deux villages distincts) : calculés une fois par le serveur, exacts et déterministes. La voirie est décorative.
+26. **Sentiers de passage abandonnés** (24 décembre). Le navigateur trace les routes automatiques de l'hôtel de ville vers chaque bâtiment, comme sur l'alpha du 5 novembre. Remplace les décisions 9, 12 à 16 et 20 à 22.
+27. **Durée d'un trajet de village** (24 décembre) : une seconde par case à vol d'oiseau, un pas en diagonale comptant √2, sans effet des routes ni du relief. Remplace les décisions 8 et 17 pour ces trajets.
+28. **Pierre** (24 décembre) : seul le refus « inaccessible » disparaît. Hors de portée, clairière protégée et case intérieure restent refusés, à traiter dans une tranche à part. Avec la décision 25, les décisions 18 et 19 n'ont plus d'objet.
