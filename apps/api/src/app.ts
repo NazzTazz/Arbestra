@@ -22,7 +22,8 @@ import { registerAuthRoutes } from './modules/auth/routes.js';
 import { registerVillageRoutes } from './modules/villages/routes.js';
 import { registerTerrainRoutes } from './modules/worlds/terrain-routes.js';
 import { registerFactorySettings } from './modules/villages/factory-settings.js';
-import { createVillagePresentationReader, registerSyncV2Routes } from './modules/villages/sync-v2-routes.js';
+import { VillagePresentationReader } from './modules/villages/presentation.js';
+import { registerSyncV2Routes } from './modules/villages/sync-v2-routes.js';
 import { SyncV2Wakeups } from './modules/villages/sync-v2-wakeups.js';
 import { registerAdminAuthRoutes } from './modules/admin/auth.js';
 import { registerAdminRoutes } from './modules/admin/routes.js';
@@ -221,7 +222,7 @@ export async function buildApp(
     };
   });
   const observations = new ObservationHub();
-  const presentations = createVillagePresentationReader(app, db, navigation, config);
+  const presentations = new VillagePresentationReader(db);
   await registerObservationRoutes(app, db, config, observations, presentations);
   // Player journey journal: buffered, flushed every 5 s and at close, never
   // inside a business transaction. Disabled unless JOURNEY_ENABLED=1.
@@ -238,7 +239,7 @@ export async function buildApp(
   await registerOnboardingRoutes(app, db, config);
   await registerWorldGeneratorRoutes(app, db, config);
   await registerVillageRoutes(app, db, config, navigation);
-  await registerSyncV2Routes(app, db, config, navigation, { presentations, wakeups: syncWakeups });
+  await registerSyncV2Routes(app, db, config, { presentations, wakeups: syncWakeups });
   await registerTerrainRoutes(app, db, config);
   await registerFactorySettings(app, db, config);
   return app;

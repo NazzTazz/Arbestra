@@ -8,7 +8,6 @@ import { DEVELOPMENT_IDS as ids } from '../../database/seed.js';
 import { hashSessionToken } from '../../security/sessions.js';
 import { HttpError } from '../../errors.js';
 import { registerSyncV2Routes, SYNC_SCOPE_TOO_LARGE_RETRY_AFTER_SECONDS } from './sync-v2-routes.js';
-import type { TravelNetworkExecutor } from '../navigation/network-job.js';
 
 // A scope beyond the reader bounds is reproduced by the reader's own error.
 vi.mock('./sync-v2-capture.js', () => ({
@@ -17,11 +16,6 @@ vi.mock('./sync-v2-capture.js', () => ({
   },
 }));
 
-const navigation: TravelNetworkExecutor = {
-  network: async () => {
-    throw Error('Presentation is not exercised here');
-  },
-};
 const url = testDatabaseUrl(),
   target = new URL(url);
 if (target.hostname !== '127.0.0.1' || !/^\/arbestra(_\d+)?_test$/.test(target.pathname))
@@ -40,7 +34,7 @@ beforeAll(async () => {
       ? reply.status(error.statusCode).send({ code: error.code })
       : reply.status(500).send({ code: 'UNEXPECTED' }),
   );
-  await registerSyncV2Routes(app, db, { cookieName: 'session' }, navigation);
+  await registerSyncV2Routes(app, db, { cookieName: 'session' });
   await app.ready();
 }, 30000);
 afterAll(async () => {

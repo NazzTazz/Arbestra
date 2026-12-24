@@ -19,9 +19,7 @@ import { captureSyncV2, type SyncV2SharedInclude } from './sync-v2-capture.js';
 import { serveSyncV2Stream } from './sync-v2-stream.js';
 import type { SyncWakeSource } from './sync-v2-wakeups.js';
 import { VillagePresentationReader } from './presentation.js';
-import type { TravelNetworkExecutor } from '../navigation/network-job.js';
 import { devTime } from '../operations/dev-timing.js';
-import { databaseTravelNetworkStore } from '../navigation/network-store.js';
 
 const params = Type.Object({
   worldSlug: Type.String({ minLength: 1, maxLength: 64 }),
@@ -52,24 +50,8 @@ async function bounded<T>(read: Promise<T>, reply?: FastifyReply): Promise<T> {
   }
 }
 
-/** One reader per process: player presentations and NOC observations share
- * its captures. */
-export function createVillagePresentationReader(
-  app: FastifyInstance,
-  db: Kysely<Database>,
-  navigation: TravelNetworkExecutor,
-  config: Pick<AppConfig, 'travelRoutesLegacy'> = {},
-) {
-  return new VillagePresentationReader(db, navigation, {
-    store: databaseTravelNetworkStore(db, () =>
-      app.log.warn({ code: 'TRAVEL_NETWORK_STORE_FAILED' }, 'Travel network cache unavailable'),
-    ),
-    // TRAVEL_ROUTES_LEGACY=0 (slice T3c): the client draws the desire lines. Absent is the default, 1.
-    pathSource: config.travelRoutesLegacy === false ? 'desire' : 'routes',
-  });
-}
-
 export interface SyncV2RouteOptions {
+  /** One reader per process: player presentations and NOC observations share its captures. */
   presentations?: VillagePresentationReader;
   /** The process's LISTEN connection: streams read on a publication instead
    * of polling, the periodic read becoming a backstop (sync-v2-stream.ts). */
@@ -79,11 +61,10 @@ export interface SyncV2RouteOptions {
 export async function registerSyncV2Routes(
   app: FastifyInstance,
   db: Kysely<Database>,
-  config: Pick<AppConfig, 'cookieName' | 'travelRoutesLegacy'>,
-  navigation: TravelNetworkExecutor,
+  config: Pick<AppConfig, 'cookieName'>,
   options: SyncV2RouteOptions = {},
 ) {
-  const presentations = options.presentations ?? createVillagePresentationReader(app, db, navigation, config);
+  const presentations = options.presentations ?? new VillagePresentationReader(db);
   const streams = new Set<() => void>();
   app.addHook('preClose', async () => {
     for (const close of streams) close();

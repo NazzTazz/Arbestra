@@ -150,7 +150,9 @@ async function project(): Promise<{ historical: unknown; projected: unknown; now
     },
   });
   return {
-    historical: canonical(historical),
+    // The historical reader of the fixture still computes routes; the presentation sends none
+    // (decision 26), so the rebuilt state must hold none either.
+    historical: canonical({ ...historical, travelRoutes: [] }),
     projected: canonical(projected),
     now: [historical.serverTime, projected.serverTime],
   };

@@ -75,11 +75,11 @@ describe('explicit opening of canonical RC1 worlds', () => {
       artifactChecksum: RC1_CANONICAL_CHECKSUM,
       villages: [],
     });
-    // The desire lines of the opened world start counting (085): its state and one notification.
-    expect(await desireNotifications(result.worldId)).toBe(1);
+    // Desire lines are abandoned (decision 26): an opened world counts no passage.
+    expect(await desireNotifications(result.worldId)).toBe(0);
     expect(
       await db.selectFrom('worldDesireState').select('worldId').where('worldId', '=', result.worldId).execute(),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(await db.selectFrom('worldChunks').select('chunkX').where('worldId', '=', result.worldId).execute()).toEqual(
       [],
     );
@@ -113,7 +113,7 @@ describe('explicit opening of canonical RC1 worlds', () => {
       .where('worldId', '=', first.worldId)
       .execute();
     expect(await openCanonicalRc1World(db, input)).toEqual({ ...first, created: false });
-    expect(await desireNotifications(first.worldId)).toBe(1);
+    expect(await desireNotifications(first.worldId)).toBe(0);
     expect(await db.selectFrom('villages').select('id').where('worldId', '=', first.worldId).execute()).toEqual([
       village,
     ]);

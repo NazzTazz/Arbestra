@@ -341,6 +341,9 @@ it('follows the shared offer index: bootstrap with offers, then a stream delta m
     transport.close();
   }
 });
+// The village no longer subscribes to `desire` (decision 26); the transport keeps the mechanics until
+// slice C, asked for explicitly here.
+const WITH_DESIRE = [...SYNC_V2_VILLAGE_INCLUDE, 'desire'] as const;
 it('subscribes to the desire chunks the server resolves, keeps them on every reconnect and derives their cells', async () => {
   const cell = (cellX: number, cellY: number, east: boolean, south: boolean) => ({
     id: `${cellX},${cellY}`,
@@ -402,11 +405,11 @@ it('subscribes to the desire chunks the server resolves, keeps them on every rec
     });
   };
   const published: SyncV2State[] = [];
-  expect(SYNC_V2_VILLAGE_INCLUDE).toContain('desire');
+  expect(SYNC_V2_VILLAGE_INCLUDE).not.toContain('desire');
   const transport = await SyncV2Transport.bootstrapWorld('aube', {
     storage: memory(),
     request,
-    include: SYNC_V2_VILLAGE_INCLUDE,
+    include: WITH_DESIRE,
     publish: (state) => published.push(state),
     expired: () => undefined,
   });
@@ -674,7 +677,7 @@ it('resubscribes on demand with one new generation and one stream, however often
   const transport = new SyncV2Transport('aube', worldId, villageId, {
     storage: memory(),
     request,
-    include: SYNC_V2_VILLAGE_INCLUDE,
+    include: WITH_DESIRE,
     publish: () => undefined,
     expired: () => {
       throw Error('Unexpected expiration');

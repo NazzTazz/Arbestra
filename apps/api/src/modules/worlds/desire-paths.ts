@@ -6,6 +6,10 @@ import type { Database } from '../../database/schema.js';
 import type { ScheduledTask } from '../../jobs/scheduled-tasks.js';
 
 /**
+ * NO LONGER RUN since decision 26 (24 December): no world schedules this task
+ * and its handler does nothing. The module goes with its tables in slice C of
+ * docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md.
+ *
  * Desire lines observed (docs/SPEC-REFONTE-TRAJETS-2026-11-10.md §4.3 and §17,
  * slice T3a). One task per open world adds the edges of the missions admitted
  * in that world to `world_desire_edges`. Nothing is written by the commands
@@ -328,9 +332,4 @@ export async function aggregateDesirePaths(
 
   await scheduleDesirePathsTask(tx, worldId, truncated ? DESIRE_PATHS_CONTINUE_MS : DESIRE_PATHS_INTERVAL_MS, task.id);
   return { counted, truncated };
-}
-
-/** The scheduler's handler for `world.desire-paths`. */
-export async function aggregateDesireEdges(tx: Transaction<Database>, task: ScheduledTask): Promise<void> {
-  await aggregateDesirePaths(tx, task);
 }

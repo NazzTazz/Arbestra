@@ -7,8 +7,7 @@ import type { SyncV2Change } from './sync-v2.js';
 
 const id = Type.String({ format: 'uuid' });
 /** Presentation geometry absent from every V2 stream: placement aids, the
- * displayed travel network, the village terrain window and market
- * configuration. It is a separate,
+ * village terrain window and market configuration. It is a separate,
  * versioned read refreshed on invalidation, never per economic change. */
 export const VillagePresentationSchema = Type.Object(
   {
@@ -33,6 +32,8 @@ export const VillagePresentationSchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    // Always empty: the browser draws the routes (`automaticRouteDrawer`). Kept for the clients
+    // whose schema requires it.
     travelRoutes: VillageStateSchema.properties.travelRoutes,
     // Which paths the client draws (slice T3c). Omitted for the historical network, which keeps
     // the digest of the presentation unchanged; `desire` only when the server asks for it.
@@ -57,7 +58,7 @@ export const villagePresentationIsValid = (value: unknown): value is VillagePres
 
 /** Private-stream components whose change can alter the presentation:
  * footprints (hence the terrain window), construction state and Town Hall
- * level, pending extensions, extractions (woodland paths, deposit amounts),
+ * level, pending extensions, extractions (deposit amounts),
  * roads and terrain edits. Economic counters
  * (stocks, cohorts, orders, plot yields) never require a new read.
  * Changes made by other villages are not on this stream: a reconnection or

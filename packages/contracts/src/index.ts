@@ -74,3 +74,4 @@ export * from './road-cells.js';
 export * from './road-anchors.js';
 export * from './demolition.js';
 export * from './terrain-edits.js';
+export * from './automatic-routes.js';

@@ -1,25 +1,17 @@
 import { createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
-import type { PathSource, ResolvedVillagePresentation, TravelRoute, VillageState } from '@arbestra/contracts';
+import type { ResolvedVillagePresentation, VillageState } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
-import { networkJob, type NetworkJob, type TravelNetworkExecutor } from '../navigation/network-job.js';
-import { TRAVEL_NETWORK_VERSION, type TravelNetworkStore } from '../navigation/network-store.js';
-import type { readRc1Ground } from '../worlds/rc1-ground.js';
 import { devTime } from '../operations/dev-timing.js';
 import { ownedVillage, state, withVillageProjection, type OwnedVillage } from './service.js';
 import type { SyncScope } from './sync-v2-journal.js';
 
-/** Selection of the historical read-only projection: placement and routing
- * rules stay in one place. Collections are ordered canonically because
- * occupancy rows have no SQL order and the version digests the content.
- * `pathSource` (TRAVEL_ROUTES_LEGACY, slice T3c) tells the client which paths to draw: the
- * all-goals network is always computed and sent, `desire` only changes what the client reads.
- * The historical value is left out, so a server on the default flag sends, and digests, exactly
- * the presentation it sent before. */
-export function villagePresentation(
-  state: VillageState,
-  pathSource: PathSource = 'routes',
-): ResolvedVillagePresentation {
+/** Selection of the historical read-only projection: placement rules stay in
+ * one place. Collections are ordered canonically because occupancy rows have
+ * no SQL order and the version digests the content. No route is computed or
+ * sent: the browser draws them (`automaticRouteDrawer`, decision 26). The field
+ * stays, empty, for the clients whose schema requires it. */
+export function villagePresentation(state: VillageState): ResolvedVillagePresentation {
   const cells = state.cells
     .map(({ cellX, cellY, canBuild, footprint, building }) => ({
       cellX,
@@ -29,7 +21,6 @@ export function villagePresentation(
       displaysBuilding: building !== null,
     }))
     .sort((a, b) => a.cellY - b.cellY || a.cellX - b.cellX);
-  const travelRoutes = [...state.travelRoutes].sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
   const market = state.village.market;
   if (!market) throw Error('Village projection has no market configuration');
   const region = {
@@ -40,8 +31,7 @@ export function villagePresentation(
   };
   const content = {
     cells,
-    travelRoutes,
-    ...(pathSource === 'desire' ? { pathSource } : {}),
+    travelRoutes: [],
     region,
     market: {
       unlocked: market.unlocked,
@@ -62,7 +52,6 @@ export function villagePresentation(
   };
 }
 
-type Ground = Awaited<ReturnType<typeof readRc1Ground>> | undefined;
 interface Entry {
   worldId: string;
   /** Instant of the capture; the freshness bound counts from here. */
@@ -70,8 +59,6 @@ interface Entry {
   scopes: SyncScope[];
   revisions: string;
   presentation: ResolvedVillagePresentation;
-  /** Routes are a pure function of the planner input: reused across captures. */
-  network: { fingerprint: string; routes: TravelRoute[] };
 }
 export interface PresentationReaderOptions {
   /** Upper bound on the age of time-projected quantities (woodland regrowth)
@@ -79,10 +66,6 @@ export interface PresentationReaderOptions {
   freshMs: number;
   capacity: number;
   now: () => number;
-  /** Networks surviving a restart; without it, each process recomputes them. */
-  store?: TravelNetworkStore;
-  /** Which paths the client draws (TRAVEL_ROUTES_LEGACY); `routes` unless the process runs with 0. */
-  pathSource: PathSource;
 }
 
 /** Chunks of one axis crossed by a window, on the torus. A window sampled
@@ -129,47 +112,20 @@ async function readScopeRevisions(db: Kysely<Database>, worldId: string, scopes:
     .map((scope) => `${scope.kind}:${scope.key}=${counters.get(`${scope.kind}:${scope.key}`) ?? '-'}`)
     .join('\n');
 }
-/** On RC1 ground only trunks block travel (Tristan, 28 October): a grove's
- * stock threshold changes building and clearing, never a route, so it must
- * not recompute the network. Clearing still counts, through the removed
- * trunks of `navigationEdits`. */
-export function networkFingerprint(input: NetworkJob['state'], ground: Ground) {
-  const state = ground
-    ? {
-        ...input,
-        region: {
-          ...input.region,
-          features: input.region.features.map((f) => (f.type === 'woodland' ? { ...f, deposit: null } : f)),
-        },
-      }
-    : input;
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        version: TRAVEL_NETWORK_VERSION,
-        state,
-        ground: ground ? { seed: ground.data.seed, edits: ground.navigationEdits } : null,
-      }),
-    )
-    .digest('hex');
-}
-
 /** Presentation reads of one process. Ownership is verified on every call;
- * the capture (one read-only MVCC snapshot, then the shared CPU pool) is
- * reused while the covering journal streams have not moved and the capture
- * is younger than the freshness bound. Concurrent reads of one village share
- * a single capture instead of queueing for CPU lanes. No economic wake-up,
- * admission or notification. */
+ * the capture (one read-only MVCC snapshot, no path search) is reused while
+ * the covering journal streams have not moved and the capture is younger than
+ * the freshness bound. Concurrent reads of one village share a single capture.
+ * No economic wake-up, admission or notification. */
 export class VillagePresentationReader {
   private readonly entries = new Map<string, Entry>();
   private readonly inflight = new Map<string, Promise<Entry>>();
   private readonly options: PresentationReaderOptions;
   constructor(
     private readonly db: Kysely<Database>,
-    private readonly compute: TravelNetworkExecutor,
     options: Partial<PresentationReaderOptions> = {},
   ) {
-    this.options = { freshMs: 60_000, capacity: 64, now: Date.now, pathSource: 'routes', ...options };
+    this.options = { freshMs: 60_000, capacity: 64, now: Date.now, ...options };
   }
   async read(accountId: string, worldSlug: string, villageId: string): Promise<ResolvedVillagePresentation> {
     const village = await ownedVillage(this.db, accountId, worldSlug, villageId);
@@ -203,7 +159,6 @@ export class VillagePresentationReader {
   }
   private async capture(accountId: string, worldSlug: string, village: OwnedVillage): Promise<Entry> {
     const at = this.options.now();
-    let captured: { input: NetworkJob['state']; ground: Ground } | undefined;
     // Counters and projection come from the same MVCC snapshot: a later read
     // seeing equal counters proves nothing structural committed after it.
     const { projected, scopes, revisions } = await withVillageProjection(
@@ -212,53 +167,21 @@ export class VillagePresentationReader {
       worldSlug,
       village.villageId,
       async (tx, economy, current) => {
-        const projected = await state(
-          tx,
-          accountId,
-          worldSlug,
-          economy,
-          false,
-          true,
-          (input, ground) => {
-            captured = { input, ground };
-          },
-          current,
-        );
+        const projected = await state(tx, accountId, worldSlug, economy, false, true, 'none', current);
         const scopes = presentationScopes(current, projected.region);
         return { projected, scopes, revisions: await readScopeRevisions(tx, current.worldId, scopes) };
       },
     );
-    if (!captured) throw Error('Missing navigation projection');
-    const { input, ground } = captured;
-    const fingerprint = networkFingerprint(input, ground);
-    const previous = this.entries.get(village.villageId)?.network;
-    const network =
-      previous?.fingerprint === fingerprint
-        ? previous
-        : { fingerprint, routes: await this.routes(village, fingerprint, input, ground) };
-    projected.travelRoutes.unshift(...network.routes); // Committed woodland paths were captured with the snapshot.
     const entry: Entry = {
       worldId: village.worldId,
       at,
       scopes,
       revisions,
-      presentation: villagePresentation(projected, this.options.pathSource),
-      network,
+      presentation: villagePresentation(projected),
     };
     this.entries.delete(village.villageId);
     while (this.entries.size >= this.options.capacity) this.entries.delete(this.entries.keys().next().value!);
     this.entries.set(village.villageId, entry);
     return entry;
-  }
-  /** A restarted process finds the stored network of an unchanged input
-   * instead of recomputing it (15 s for Bressuire on a cold dev API). */
-  private async routes(village: OwnedVillage, fingerprint: string, input: NetworkJob['state'], ground: Ground) {
-    const store = this.options.store;
-    const stored = await store?.load(village.worldId, village.villageId, fingerprint);
-    if (stored) return stored;
-    // SQL is finished before any lane wait: no connection is held in the queue.
-    const routes = await this.compute.network((known) => Promise.resolve(networkJob(input, ground, known)));
-    await store?.save(village.worldId, village.villageId, fingerprint, routes);
-    return routes;
   }
 }

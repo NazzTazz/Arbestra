@@ -7,7 +7,6 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { sql } from 'kysely';
 import { RC1_CANONICAL_CHECKSUM } from '../onboarding/spawn-compute-protocol.js';
 import { loadNavigationContext, navigationRevision } from '../navigation/context.js';
-import { networkFingerprint } from '../villages/presentation.js';
 import { readRc1Ground } from './rc1-ground.js';
 const url = testDatabaseUrl(),
   target = new URL(url);
@@ -222,18 +221,11 @@ describe.sequential('RC1 authoritative trunk navigation on isolated worlds', () 
       .insertInto('worldCellOccupancies')
       .values({ worldId: world, cellX, cellY, featureId: pair, buildingId: null, role: 'body' })
       .execute();
-    const input = {
-      world: { id: world, widthCells: 512, heightCells: 256 },
-      village: { anchorCellX: 0, anchorCellY: 0 },
-      region: { originCellX: 0, originCellY: 0, width: 1, height: 1, terrainCodes: [], features: [] },
-      cells: [],
-    } as unknown as Parameters<typeof networkFingerprint>[0];
     const observe = async () => {
       const ground = await readRc1Ground(db, world);
       return {
         ground,
         revision: ground.navigation.revision,
-        fingerprint: networkFingerprint(input, ground),
         navigation: await navigationRevision(db, world),
         chunks: Number(
           (
@@ -250,9 +242,8 @@ describe.sequential('RC1 authoritative trunk navigation on isolated worlds', () 
     expect(standing.ground.navigation.sample(trees[b]!.x, trees[b]!.y).blocked).toBe(true);
     const unchanged = async () => {
       const now = await observe();
-      expect([now.revision, now.fingerprint, now.navigation, now.chunks]).toEqual([
+      expect([now.revision, now.navigation, now.chunks]).toEqual([
         standing.revision,
-        standing.fingerprint,
         standing.navigation,
         standing.chunks,
       ]);
@@ -287,7 +278,6 @@ describe.sequential('RC1 authoritative trunk navigation on isolated worlds', () 
     expect(removed.ground.navigationEdits.absent).toContain(a);
     expect(removed.ground.navigationEdits.absent).not.toContain(b);
     expect(removed.revision).not.toBe(standing.revision);
-    expect(removed.fingerprint).not.toBe(standing.fingerprint);
     expect(Number(removed.navigation)).toBe(Number(standing.navigation) + 1);
     expect(removed.chunks).toBeGreaterThan(standing.chunks);
     expect(

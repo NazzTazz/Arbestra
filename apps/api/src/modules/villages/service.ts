@@ -1068,7 +1068,10 @@ export async function state(
   existingEconomy?: VillageEconomy,
   admit = true,
   readOnly = false,
-  deferNavigation?: (input: NetworkJob['state'], ground: Awaited<ReturnType<typeof readRc1Ground>> | undefined) => void,
+  /** `none`: the presentation, whose routes the browser draws (decision 26); nothing is read or computed for them. */
+  deferNavigation?:
+    | 'none'
+    | ((input: NetworkJob['state'], ground: Awaited<ReturnType<typeof readRc1Ground>> | undefined) => void),
   projectionVillage?: OwnedVillage,
 ): Promise<VillageState> {
   return devTime('snapshot', async () => {
@@ -1444,6 +1447,7 @@ export async function state(
       readInfrastructure(tx, village.worldId, village.villageId),
     );
     villageState.factoryEnabled = await factoryCapability(tx, village.worldId);
+    if (deferNavigation === 'none') return villageState;
     const navigationInfrastructure = await devTime('infrastructure', () =>
       readNavigationInfrastructure(tx, village, villageState.infrastructure),
     );
