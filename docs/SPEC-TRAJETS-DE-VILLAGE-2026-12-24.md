@@ -9,7 +9,8 @@ Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-D
 1. Les routes automatiques relient l'hôtel de ville aux bâtiments, comme sur l'alpha actuelle.
 2. Une récolte, un chantier de bois ou de pierre part toujours : plus de refus « sans chemin ». Si aucun chemin n'est visible, l'habitant va tout droit ou disparaît discrètement et réapparaît sur place.
 3. La durée d'un trajet dépend seulement de la distance. Par rapport à l'alpha actuelle, elle est égale ou plus courte (l'alpha compte les pas droits, `travelDuration` = |dx| + |dy| sur son chemin).
-4. Les commandes et l'ouverture du village n'attendent plus de calcul de trajet. Le gain se mesure (§6), il n'est pas promis : le SQL a aussi sa part dans la lenteur des commandes.
+4. Les habitants sortent des maisons : un ordre de récolte peut mobiliser quelqu'un qui est chez soi. Après le travail, l'équipe rapporte sa charge à l'hôtel de ville.
+5. Les commandes et l'ouverture du village n'attendent plus de calcul de trajet. Le gain se mesure (§6), il n'est pas promis : le SQL a aussi sa part dans la lenteur des commandes.
 
 ## 2. Décisions
 
@@ -20,6 +21,7 @@ Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-D
 - **Décision 26. Les sentiers de passage sont abandonnés.** Le navigateur trace les routes automatiques de l'hôtel de ville vers chaque bâtiment, comme sur l'alpha actuelle. Aucun script n'est à lancer sur les données des joueurs.
 - **Décision 27. Durée** : une seconde par case à vol d'oiseau, diagonales comprises (un pas en diagonale compte √2), sans effet des routes ni du relief.
 - **Décision 28. Pierre** : seul le refus « inaccessible » (`DESTINATION_UNREACHABLE`) disparaît. Hors de portée, clairière protégée et case intérieure restent refusés ; les rendre exploitables sera une tranche à part.
+- **Décision 29. Départ des maisons.** Une mission de village ne part pas forcément de l'hôtel de ville : à l'écran, elle peut mobiliser un habitant qui est dans une maison. Après la récolte, il va à l'hôtel de ville.
 
 **Conséquences annoncées** : des douves n'empêchent plus ses propres récoltes ; on peut construire sur le passage d'une équipe partie récolter.
 
@@ -28,6 +30,7 @@ Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-D
 - **Présentation** : `presentation.ts` calcule le réseau « tous buts » à chaque capture dont l'empreinte a changé, même quand le dev affiche les sentiers (`TRAVEL_ROUTES_LEGACY=0`). L'empreinte contient toutes les retouches de terrain du monde. Ce calcul sature dès 5 bots (p95 de 5,5 à 6,8 s, [test de charge](TEST-DE-CHARGE.md) §13).
 - **Missions** : `stoneTravelPath` et `commandVillageLegs` cherchent un chemin pour chaque aperçu, chaque admission et chaque fiche de gisement, pendant que la transaction tient le village et ses zones.
 - **Navigateur** : il reçoit déjà ce qu'il faut (emprises, codes de terrain, hauteurs, gisements, cases de route), sauf la physique fine du sol. Tous les lecteurs des routes passent par `state.travelRoutes` : fournir la même liste par une autre source ne change ni les braseros, ni les raccords, ni les promenades.
+- **Habitants** : le serveur ne rattache un habitant à une maison que pendant son repos (`restBuildingId`) ; un habitant libre n'a pas de maison connue. Les promenades (`idle-tour.ts`) relient déjà deux maisons en suivant leur tronc commun depuis l'hôtel de ville, portes comprises. Le retour à l'hôtel de ville existe déjà.
 - **Aspect** : le pavé automatique ne connaît que quatre directions (`road-profile.ts`, `roadTileRects`).
 - **Science locale** : le chemin d'un relevé décide des cases découvertes (`travelledCells`). C'est une règle du jeu, pas de l'affichage.
 - **Mesure d'un prototype** (24 décembre, Node, grille synthétique, poste de Tristan) : un seul parcours depuis l'hôtel de ville donne le chemin vers toutes les cases en 11 ms (région de 96 cases de côté), 18 ms (128) et 77 ms (256) en médiane, jusqu'à 125 ms au pire. À confirmer sur un vrai village et une machine lente.
@@ -55,6 +58,9 @@ Second parcours, en huit directions, qui préfère les cases de route (posées o
 
 - Le chemin se lit une fois, au départ de l'équipe, pas à chaque image.
 - L'allure se cale sur la durée du serveur, comme aujourd'hui. Au-delà d'une allure plafond, l'habitant disparaît en route et réapparaît sur place.
+- **Départ d'une maison** (décision 29) : récoltes, bois, pierre et souches. Le navigateur choisit une maison terminée à partir de l'identifiant de la mission : tous les spectateurs voient la même, et un rechargement la retrouve. Une équipe part par paires, une maison par paire. Le chemin remonte de la maison vers le tronc commun, puis redescend vers la cible, sans nouvelle recherche.
+- **Départ de l'hôtel de ville** dans les autres cas : aucune maison terminée, maison trop loin pour arriver à l'heure sans dépasser l'allure plafond, ou lot suivant d'un même chantier : l'équipe vient d'y déposer sa charge, ce que le navigateur voit à la quantité déjà livrée (`deliveredAmount`).
+- **Heure d'arrivée** : la durée reste celle de la décision 27, comptée depuis l'hôtel de ville. L'habitant sort dès l'ordre donné ; si sa maison est proche, il marche tranquillement et attend sur place au besoin.
 - **Jardins** : entre deux parcelles voisines, tout droit ; sinon une recherche courte et bornée ; à défaut, tout droit.
 - **Cible hors région** (pierre reconnue au loin) : chemin jusqu'au bord de la région, puis tout droit.
 - **Nouvelle construction sur le passage** : l'équipe finit son trajet ; devant une case devenue occupée, elle disparaît et réapparaît après l'obstacle. Le trajet suivant prend le nouveau chemin.
@@ -79,10 +85,10 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 
 ### Tranche B : missions sans recherche
 
-- Durée du §4.4 dans tous les aperçus, fiches et admissions ; chemins des villageois du §4.3.
+- Durée du §4.4 dans tous les aperçus, fiches et admissions ; chemins des villageois et départ des maisons du §4.3.
 - Lecteurs à reprendre : `worldActivePaths` (construction, ancrages, conversion des routes), requête des segments de `construction.ts`, `terrain-edits.ts`, `spawn-state.ts`, `remoteTrips` (`reconcile-economy.ts`), `auditTerrainVertices` (il signale aujourd'hui une extraction sans chemin comme un défaut).
 - Les motifs `unreachable`, `navigation-budget` et `navigation-busy` ne sont plus produits pour ces missions ; leurs libellés restent pour les chantiers déjà abandonnés.
-- **Tests** : durée exacte et identique entre aperçu et admission ; récolte acceptée derrière des douves ; refus de pierre conservés ; construction acceptée sur un passage de récolte et toujours refusée sur celui d'un convoi ; mission engagée avant la tranche terminée à son échéance ; nombre de lectures de chemin par image borné à zéro hors départ.
+- **Tests** : durée exacte et identique entre aperçu et admission ; même maison et même position après un rechargement en cours de trajet ; départ de l'hôtel de ville sans maison terminée et au lot suivant d'un chantier ; dépôt toujours à l'hôtel de ville ; récolte acceptée derrière des douves ; refus de pierre conservés ; construction acceptée sur un passage de récolte et toujours refusée sur celui d'un convoi ; mission engagée avant la tranche terminée à son échéance ; nombre de lectures de chemin par image borné à zéro hors départ.
 
 ### Tranche C : suppression
 
@@ -110,7 +116,8 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 
 1. **Science locale** (relevés et explorations autour du village) : garder tel quel le chemin du serveur, puisqu'il décide des découvertes. Recommandé.
 2. **Villageois dessinés comme les bâtisseurs** (un seul dessin pour tous, membres pliés par la carte graphique) : tranche à part après B, si la mesure le justifie.
-3. **Départ depuis un villageois libre** plutôt que depuis l'hôtel de ville : après l'alpha.
+3. **Choix de la maison, paires et allure** (§4.3) : proposition technique, à juger à la recette de la tranche B.
+4. **Mobiliser aussi un promeneur** là où il se trouve dans la rue : plus tard, si le départ des maisons ne suffit pas.
 
 ## 9. Hors périmètre
 
