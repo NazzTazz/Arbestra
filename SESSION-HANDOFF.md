@@ -1,10 +1,10 @@
-# Reprise — état au 23 décembre 2026
+# Reprise — état au 24 décembre 2026
 
 Index court : une ligne par chantier, le détail est dans la spec ou l'inventaire liés. Preuves, mesures et incidents des tranches : [archive du 30 octobre](docs/HANDOFF-ARCHIVE-2026-10-30.md) (et [celle du 23](docs/HANDOFF-ARCHIVE-2026-10-23.md)). Changelog des versions alpha : [docs/CHANGELOG-ALPHA.md](docs/CHANGELOG-ALPHA.md). Rapports, incidents et specs clos : [docs/old/](docs/old/README.md).
 
 ## Environnements
 
-- **Reprise** le 23 décembre 2026, après la pause commencée le 24 novembre. Chantiers animés des maisons, de la scierie, de l'hôtel de ville et du tailleur de pierre, nouvelle scierie et moulin au vent **validés les 23 et 24 décembre** ; tranche en cours : le chantier animé de l'université (« À valider ») ; **prochaine action : sa recette**.
+- **Reprise** le 23 décembre 2026, après la pause commencée le 24 novembre. Chantiers animés de tous les bâtiments hors jardin (maisons, scierie, hôtel de ville, tailleur de pierre, université), nouvelle scierie et moulin au vent **validés les 23 et 24 décembre** ; aucune tranche en cours ; **prochaine action proposée : les livrer sur staging**, qui n'a que ceux des maisons.
 - **Ensuite** : Tristan choisit, rien ci-dessous n'est un ordre. Candidats : R3 à redessiner ([spec des trajets](docs/SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) §9), écran de chargement ([mesure](docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md) en fin d'audit), recettes en attente ci-dessous.
 - **Branches** : `wip/chantiers-animes` (en cours), issue de `wip/v2-commandes-bornees` ; toutes deux poussées, en avance sur `main` (resté à `alpha-2026.11.05.1`, 5 novembre).
 - **Alpha** : `alpha-2026.11.05.1` (5 novembre : routes en pente, verrous par zone, R3 et R1 des verrous ; migrations jusqu'à 081 ; [changelog](docs/CHANGELOG-ALPHA.md)).
@@ -34,11 +34,10 @@ Ordre proposé et dépendances : [feuille de route](docs/ROADMAP.md) (4 novembre
 
 ## À valider (recette de Tristan)
 
-- **Chantier animé de l'université** (24 décembre, [spec](docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md) §12) : trois équipes en même temps, une par département, stocks sur la pelouse du campus ; construction en 10 min, niveaux 2 et 3 en 20 et 40 min.
 - **Flux du village muet** (23 décembre, [synchronisation](docs/architecture/village-synchronization.md)) : après une coupure non signalée (API relancée derrière le proxy de dev, portable sorti de veille), l'onglet rouvre seul son flux ; avant, une maison finie restait « en chantier » jusqu'au rechargement. Contrôlé dans le navigateur, à revoir par Tristan à l'usage.
 - **Campagne de mesures dans le tiroir de dev** (3 novembre, staging et alpha, [guide](docs/GUIDE-DEVELOPPEUR.md) §6) : à lancer par Tristan (MX230) et sur la machine d'un ami ; comparer les JSON.
 
-Validés les 23 et 24 décembre sur dev : chantiers animés des maisons ([spec](docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md), preuves et mesures §8 : pierre, rondins, madriers, construction et niveau 2 ; bâtisseurs visuels, sans habitant mobilisé) ; chantier animé de la scierie et moulin au vent (§9) ; chantier animé de l'hôtel de ville (§10) ; chantier animé du tailleur de pierre et tag du rebelle (§11). Reste à mesurer : la fluidité sur le poste de Tristan.
+Validés les 23 et 24 décembre sur dev : chantiers animés des maisons ([spec](docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md), preuves et mesures §8 : pierre, rondins, madriers, construction et niveau 2 ; bâtisseurs visuels, sans habitant mobilisé) ; chantier animé de la scierie et moulin au vent (§9) ; chantier animé de l'hôtel de ville (§10) ; chantier animé du tailleur de pierre et tag du rebelle (§11) ; chantier animé de l'université (§12). Reste à mesurer : la fluidité sur le poste de Tristan.
 
 Validés le 5 novembre et déployés sur l'alpha : verrous par zone, R3 et R1 ([carte](docs/VERROUS-2026-11-04.md), relus deux fois en contre-revue ; R2 lié à la refonte des trajets) ; sur staging, routes manuelles qui suivent le terrain, pierre comprise, et jonction avec les routes automatiques ([spec voirie §4.6](docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md)). Validés le 3 novembre sur dev : outil de terraformation (§7 à §7.14, correctifs de rendu et vue régionale compris), serveur sans V1 et 426 (I.3), défrichage à une minute par souche, flux V2 réveillé par NOTIFY (080), nouveautés de l'Oracle (081), marché relu par l'index des offres, retour immédiat des labels de récolte.
 

@@ -1,7 +1,7 @@
 # Chantiers animés — maisons, scierie, hôtel de ville, tailleur de pierre et université se construisent pièce par pièce
 
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
-- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : validé le 23 décembre** (§10). **Tailleur de pierre : validé le 24 décembre** (§11). **Université : sur dev, à valider** (§12).
+- **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : validé le 23 décembre** (§10). **Tailleur de pierre : validé le 24 décembre** (§11). **Université : validée le 24 décembre** (§12).
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.
 - **Demande** : Tristan, 23 décembre : « franchement très réussi, ça me va. lance l'implémentation ingame, avec adaptation de l'emplacement des stocks de matériaux en fonction des cases disponibles dans les villages. on ne mobilise pas d'habitants. »
 - **Remplace**, pour les maisons seulement, la règle « une seule étape `travaux`, mesh fixe » de [SPEC-FACTORY-BATIMENTS](SPEC-FACTORY-BATIMENTS.md).
@@ -353,4 +353,4 @@ Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,
 - Amélioration 2 → 3 complète en une minute, client de production : 59,7 i/s, image la plus longue 89 ms, à l'achèvement. En version de développement, cette image atteint 120 ms.
 - Le calcul des équipes n'a pas été mesuré à part.
 
-**Reste à faire** : la recette de Tristan.
+**Recette de Tristan** : validée en l'état le 24 décembre sur dev. **Reste à voir** : la fluidité sur son poste. C'était le dernier bâtiment à animer, hors jardin.
