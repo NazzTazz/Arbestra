@@ -2,7 +2,7 @@
 
 24 décembre 2026, base relue : `1e677a5` (`main`). Statut : **direction et réglages du §2.1 validés par Tristan le 24 décembre ; points du §2.2 proposés ; rien n'est codé.**
 
-Cette spec remplace, une fois livrée, le tarif fixe de la [spec du marché Oracle](SPEC-MARCHE-ORACLE.md) et la reprise automatique des annonces de la [spec du marché entre joueurs](SPEC-MARCHE-JOUEURS.md). Le reste de ces deux specs est conservé.
+Cette spec remplace, une fois livrée, le tarif fixe de la [spec du marché Oracle](SPEC-MARCHE-ORACLE.md), qui ne reste valable qu'au guichet (E10), et la reprise automatique des annonces de la [spec du marché entre joueurs](SPEC-MARCHE-JOUEURS.md). Le reste de ces deux specs est conservé.
 
 ## 1. Problème
 
@@ -37,7 +37,7 @@ Une parcelle produit 1 440 carottes par jour et nourrit environ 500 habitants. L
 | 8 | 1 250 | 2 | 40 | 26 | 3 jours |
 | **Total** | **10 673 086** | **1 719** | **4 455** | **2 562** | |
 
-- **Les stocks échappent à E1** : au tarif fixe, ils valent encore 1,87 million de bois, sans limite de vente. Annoncer le changement donne à chacun une raison de vendre avant la tranche B.
+- **Les stocks échappent à E1** : au tarif fixe, ils valent encore 1,87 million de bois, sans limite de vente. Annoncer le changement donne à chacun une raison de vendre avant la tranche B ; le guichet (§3.4) borne ces ventes.
 - **Les repas n'absorbent pas le surplus** : après E1, les parcelles existantes peuvent produire 247 536 carottes par jour, pour 40 095 à 71 280 mangées. Seul le village 8 connaîtrait la pénurie (E3).
 - **Beaucoup de repas à traiter** : au rythme d'un par coucher et par groupe (§4.1), le village 2 en compterait 933 à 1 680 par jour. Une commande rattrape au plus 64 transitions.
 
@@ -52,10 +52,11 @@ Une parcelle produit 1 440 carottes par jour et nourrit environ 500 habitants. L
 | E3 | Pénurie | Sans carotte, le repos dure **deux fois plus longtemps**. Personne ne meurt, ne part ni n'est bloqué. |
 | E4 | Prix de l'Oracle | Les taux suivent l'offre et la demande, par des **réserves finies communes au monde**. L'Oracle ne vend que ce qu'il possède. |
 | E5 | Réglages de départ | Réserve cible de **20 000 bois** et valeur équivalente pour chaque ressource ; commission **10 %** ; retour vers la cible de **10 % de l'écart par jour** (« caravanes »). |
-| E6 | Excès | L'Oracle **refuse d'acheter** une ressource dont il déborde. **Aucun prix plancher.** |
+| E6 | Excès | L'Oracle **refuse d'acheter** une ressource dont il déborde. **Aucun prix plancher.** Ces deux règles ne valent qu'au-delà du guichet (E10). |
 | E7 | Annonces | La reprise automatique par l'Oracle après dix minutes est **supprimée**. |
 | E8 | Livraison | E1 part seul, en premier ; repas et marché partent ensemble. |
 | E9 | Priorité en pénurie | **Les habitants mangent avant les chevaux.** |
+| E10 | Guichet | Chaque village peut toujours échanger avec l'Oracle l'équivalent de **400 bois par jour** au tarif actuel (commission 30 %), quel que soit l'état du marché. Le quota se cumule sur **3 jours**. Au-delà, c'est le marché commun. |
 
 Conservés : le coffre de 2 000 carottes, les 20 carottes par cheval et par jour (D5 de la [spec du transport attelé](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md)), les stocks déjà accumulés.
 
@@ -65,11 +66,11 @@ Conservés : le coffre de 2 000 carottes, les 20 carottes par cheval et par jour
 |---|---|---|
 | P1 | Seuil de refus | Une vente est refusée si elle porte la réserve au-delà de **4 fois** sa cible. |
 | P2 | Parcelles au-dessus de 60 lors du passage à E1 | L'excédent est **versé au stock du village**, sans récolte. Sans cela, le plafonnement à la lecture le détruirait. |
-| P3 | Échanges entre joueurs | Rapport de valeur borné entre **1/3 et 3** fois le prix moyen de l'Oracle sur 24 h, vérifié à la publication et à l'acceptation. |
+| P3 | Échanges entre joueurs | Rapport de valeur borné entre **1/3 et 3** fois le prix moyen de l'Oracle sur 24 h, vérifié à la publication et à l'acceptation. L'intervalle est élargi s'il le faut pour contenir la valeur de référence (§5.4). |
 | P4 | Tolérance de prix | L'interface propose par défaut **2 %** d'écart entre le devis et l'exécution. |
 | P5 | Repas manuels | Conservés à l'identique pour les groupes libres et au travail ; retirés pour un groupe au repos, qui a déjà mangé. |
 | P6 | Application de E9 | Le prélèvement quotidien des chevaux laisse au village **un jour de repas** pour ses habitants ; les chevaux que le reste ne couvre pas sont affamés. |
-| P7 | Limite de vente | Un village vend au plus **1 000 carottes à l'Oracle par 24 heures glissantes**, dès la tranche A. **À confirmer par Tristan avant de coder** (§3.4). |
+| P7 | Guichet dès la tranche A | Livré avec E1, que E8 prévoyait seul. Jusqu'à la tranche B, il borne **seulement la vente de carottes** : 1 600 par jour, 4 800 cumulées. Une nouvelle annonce offrant des carottes n'est plus reprise par l'Oracle : E7, avancé pour cette ressource (§3.4). |
 
 ## 3. Tranche A : jardins
 
@@ -105,20 +106,35 @@ Le numéro de migration est le prochain libre au moment du code (088 aujourd'hui
 - Récolte engagée avant, terminée après : crédit de la quantité réservée.
 - Seconde exécution impossible ou sans effet ; rollback complet sur erreur injectée après l'étape 2.
 
-### 3.4 Limite de vente à l'Oracle (P7, proposée)
+### 3.4 Le guichet de l'Oracle (E10), d'abord pour les carottes (P7)
 
-**Pourquoi** : sans elle, E1 laisse les stocks du §1.1 se convertir en bois au tarif fixe. Avec les réserves de la tranche B, le premier village à vendre prendrait presque tout (§5.2). Personne ne perd son stock.
+**Pourquoi** : le marché de la tranche B peut refuser une ressource à tout le monde, débutants compris (§5.2). Le guichet leur garde toujours un accès. Livré dès la tranche A, il empêche aussi les stocks du §1.1 de se convertir en bois au tarif fixe. Personne ne perd son stock.
 
-**Règle** : au tarif fixe, 1 000 carottes donnent 175 bois. Au-delà, la vente est refusée avec `ORACLE_DAILY_LIMIT`, la quantité encore acceptée et l'heure où elle remonte. Les autres ressources et les échanges entre joueurs ne sont pas limités.
+**Règle** :
+
+| | Par jour | Cumul, 3 jours |
+|---|---|---|
+| Valeur offerte | 400 | 1 200 |
+| soit en bois ou pierre bruts | 400 | 1 200 |
+| soit en bois d'œuvre ou pierre taillée | 266 | 800 |
+| soit en carottes | 1 600 | 4 800 |
+| Valeur reçue, au plus | 280 | 840 |
+
+- Le quota est **commun à toutes les ressources**, identique pour tous les villages, et se recharge en continu. Un nouveau village commence plein.
+- Le tarif est celui d'aujourd'hui (`oracleCost`, coefficient 7/10).
+- **Tranche A** : seules les ventes de carottes le consomment. Au-delà, elles sont refusées avec `ORACLE_COUNTER_EMPTY`, la quantité encore acceptée et l'heure où le guichet sera plein. Les autres ventes restent comme aujourd'hui. Le surplus de carottes au-delà de 11 parcelles ne se vend donc plus qu'entre joueurs jusqu'à la tranche B.
+- **Tranche B** : toutes les ressources le consomment, et le surplus passe au marché commun (§5.1).
 
 **Conception** :
-- La somme se lit sous le verrou du village dans `trade_offers` : statut `oracle`, carottes offertes, `oracle_at` dans les 24 dernières heures. Pas de table ni de tâche ; un index partiel sur ces lignes rejoint la migration du §3.2.
-- **Les annonces doivent être couvertes aussi.** Aujourd'hui, l'Oracle reprend après dix minutes une annonce à son tarif, et un village peut en ouvrir vingt : la limite serait contournée. Dès la tranche A, une nouvelle annonce qui offre des carottes n'est donc plus éligible à cette reprise. C'est E7, avancé pour cette seule ressource.
-- Les annonces déjà ouvertes gardent leurs conditions figées. Celles que l'Oracle reprend comptent dans la somme.
+- **Une seule colonne**, `villages.oracle_counter_full_at` : l'instant où le guichet sera de nouveau plein. La valeur se compte dans l'unité entière du catalogue (carotte 1, brut 4, raffiné 6) : 1 600 unités par jour, soit exactement 54 secondes par unité.
+- Dépenser `u` unités à la borne `H` : `plein' = max(plein, H) + u × 54 s`, accepté si `plein' − H ≤ 3 jours`. Pas de reste à conserver, pas de tâche planifiée, et aucun verrou de plus : la ligne du village est déjà prise.
+- **Les annonces doivent être couvertes aussi.** Aujourd'hui, l'Oracle reprend après dix minutes une annonce à son tarif, et un village peut en ouvrir vingt : le quota serait contourné. Dès la tranche A, une nouvelle annonce qui offre des carottes n'est donc plus éligible à cette reprise.
+- Les annonces déjà ouvertes gardent leurs conditions figées et ne consomment pas le guichet : au plus dix minutes de ventes.
+- **Migration** : la colonne rejoint la migration du §3.2 ; tous les guichets commencent pleins.
 
-**Tests** : limite exacte, dépassement d'une carotte, retour de la quantité après 24 heures ; deux ventes concurrentes du même village ; rejeu d'une commande sans double compte ; annonce de carottes non reprise après dix minutes ; annonce ancienne reprise et comptée.
+**Tests** : dernière unité acceptée, une de plus refusée ; recharge après 54 secondes, après un jour, et jamais au-delà de 3 jours ; deux ventes concurrentes du même village ; rejeu d'une commande sans double débit ; refus sans débit du stock ni du guichet ; annonce de carottes non reprise après dix minutes, annonce ancienne honorée.
 
-**Limite assumée** : des comptes complices multiplient le plafond.
+**Limite assumée** : des comptes complices multiplient le quota.
 
 ## 4. Tranche B1 : repas automatiques
 
@@ -190,14 +206,16 @@ coût = ceil( R_A × n × 100 / ((R_B − n) × 90) )
 
 Puis `R_A` augmente de la quantité payée entière, commission comprise, et `R_B` diminue de la quantité livrée. Les arrondis favorisent toujours l'Oracle.
 
-**Propriétés attendues**, à garder comme tests :
+**Guichet et marché commun** (E10) : pour un achat de `n`, le serveur en prend `g` au guichet et `n − g` au marché, en choisissant le `g` qui coûte le moins, dans la limite du quota. Hors arrondis, ce coût est convexe : une dichotomie entière sur le prix marginal suffit (au plus une unité d'écart avec la recherche exhaustive sur 3 850 ordres tirés au sort). Le quota n'est donc entamé que s'il fait mieux que le marché. Le guichet ne touche pas aux réserves.
+
+**Propriétés attendues du marché commun**, à garder comme tests :
 - l'Oracle ne peut jamais livrer toute une réserve ;
 - aucun cycle d'échanges n'est gagnant et découper un ordre ne rapporte rien (100 000 tirages, commission nulle pour les cycles) ;
 - un échange ne crée rien : ce que le village reçoit sort de la réserve.
 
-**Refus** (P1) : si `R_A + q > 4 × T_A`, la vente est refusée avec `ORACLE_SATURATED` : « L'Oracle ne veut plus de carottes pour le moment. » La réponse donne la quantité encore acceptée.
+**Refus** (P1) : si la part du marché commun porte la réserve au-delà de `4 × T_A`, la vente est refusée avec `ORACLE_SATURATED` : « L'Oracle ne veut plus de carottes pour le moment. » La réponse donne la quantité encore acceptée, guichet compris.
 
-**Caravanes** : à chaque heure pleine, chaque réserve se rapproche de sa cible de `ceil(|T − R| / 240)`. **C'est la seule création de matière du marché**, bornée et réglable. Ne pas la retirer : une économie entièrement fermée se vide quand les joueurs stockent, comme dans les débuts d'Ultima Online.
+**Caravanes** : à chaque heure pleine, chaque réserve se rapproche de sa cible de `ceil(|T − R| / 240)`. **C'est la seule création de matière du marché commun**, bornée et réglable. Ne pas la retirer : une économie entièrement fermée se vide quand les joueurs stockent, comme dans les débuts d'Ultima Online. Le guichet crée aussi de la matière : au plus 280 de valeur par jour et par village, contre 400 offerts.
 
 ### 5.2 Effet simulé
 
@@ -213,24 +231,43 @@ En régime durable, inonder le marché rapporte environ 800 bois par jour **quel
 
 **Limite assumée** : un gros vendeur dégrade le prix pour tous. Marché saturé, 1 000 carottes ne valent plus qu'une trentaine de bois, contre 222 au départ ; si les ventes cessent, le retour à la normale prend environ un mois. Les réglages E5 et P1 se modifient sans changer la règle.
 
-**Avec les villages de l'alpha** (§1.1, après E1 et P2, repas déduits, chacun récolte et vend tout ce qu'il peut) :
+**Avec les villages de l'alpha et un débutant.** [`scripts/simulate-oracle-market.py`](../scripts/simulate-oracle-market.py) rejoue les villages du §1.1 après E1 et P2, repas déduits. Après dix jours de marché, un débutant qui n'a que du bois achète à la suite de quoi faire l'université 1 (300 pierres), une maison 2 (300 bois d'œuvre), puis les universités 2 et 3 (600 et 1 200 pierres). Le tableau donne le jour où il réunit les 1 200 dernières pierres.
 
-| | Sans limite | Avec P7 |
-|---|---|---|
-| Bois obtenu le jour 1 | 14 979 pour le premier vendeur, 0 pour les autres | 190 à 222 par village |
-| Bois obtenu le jour 30 | 804 pour tout le monde | 90 à 96 pour chacun des six plus gros, 10 et 0 pour les deux petits, qui n'ont presque pas de surplus |
-| Prix de la carotte, jour 1 | 8 % du départ | 85 % |
-| Prix de la carotte, jour 30 | 15 % du départ | 43 % |
+| Ce que font les autres | Réserves seules | + 1 000 carottes au plus par jour | + guichet (E10) |
+|---|---|---|---|
+| Rien, ou ils vendent leurs carottes | 1 | 1 | 1 |
+| Un bûcheron par gros village, qui suit les prix | 1 | 1 | 1 |
+| Un bûcheron par gros village, qui vend à n'importe quel prix | jamais (> 60) | jamais (> 60) | **8** |
+| Rien, mais 100 autres débutants offrent chacun 300 bois par jour contre de la pierre | jamais (> 60) | jamais (> 60) | 1 |
 
-Agrandir les réserves ne remplace pas la limite : avec des cibles huit fois plus hautes, le premier vendeur prendrait 119 832 bois. Sans limite, P3 gêne aussi les joueurs entre eux : après une vente qui sature l'Oracle, le plafond de trois fois son prix reste sous le tarif actuel de la carotte pendant plus d'une semaine.
+- **Le marché se règle seul quand les joueurs suivent les prix.** Il se bloque quand tous vont dans le même sens : l'Oracle déborde de bois et le refuse à tout le monde (E6). Un seul habitant coupe jusqu'à 9 600 bois par jour hors trajet, soit la moitié d'une réserve : le cas n'a rien d'extrême.
+- **Limiter les carottes ne protège donc pas les débutants** ; cette première proposition est abandonnée. Sans limite, et avec un bûcheron au plus par gros village, le premier vendeur obtient 10 000 à 16 000 de valeur le premier jour, moins de deux jours de travail d'un habitant.
+- **Taille du guichet**, dans le pire cas ci-dessus :
+
+| Guichet par jour, cumul 3 jours | Université 1 | Maison 2 | Université 2 | Université 3 |
+|---|---|---|---|---|
+| 200 | 1 | 4 | 9 | 17 |
+| **400** | **1** | **1** | **4** | **8** |
+| 800 | 1 | 1 | 1 | 3 |
+
+- **Le cumul sert à ceux qui jouent peu** : présent un jour sur trois, le débutant finit en 10 jours, contre 28 sans cumul.
+- **La carotte reste vers 20 % de son prix de départ** tant que les gros stocks se vendent. Se nourrir coûte alors peu. Si les ventes cessent, elle remonte à 50 % en 12 jours et à 80 % en 26.
+
+**Écarté** : des réserves propres à chaque village. À 8 000 de valeur chacune, elles protègent aussi bien le débutant (université 3 en 5 jours), mais le prix ne dépendrait plus de ce que font les autres joueurs, contrairement à E4.
+
+**Limites assumées** :
+- acheter au guichet et revendre au marché commun rapporte environ 600 à 1 100 de valeur par jour quand le marché est déséquilibré, et davantage avec des comptes complices. Ces reventes ramènent les prix vers l'équilibre ;
+- le marché ouvre à l'hôtel de ville niveau 2 (500 bois d'œuvre, 120 pierres taillées) : avant, un débutant n'a pas accès à l'Oracle ;
+- les comportements sont des hypothèses. La simulation compare des règles, elle ne prédit pas les prix.
 
 ### 5.3 Conception
 
 - **Tables** : `oracle_reserves` (monde, ressource, réserve, cible, dernière heure appliquée) et `oracle_price_history` (monde, ressource, heure, réserve ; 30 jours conservés). Réglages par monde. Un nouveau monde reçoit ses réserves à sa création.
 - **Pas de tâche planifiée** : les heures dues sont appliquées à la première écriture qui les rencontre ; une lecture les projette sans écrire. Le résultat ne dépend pas du moment du calcul.
 - **Verrous** : les réserves sont **communes à tous les villages**. Elles se prennent en dernier rang économique : village, zones, gisements, lignes locales, **réserves (par code de ressource)**, puis flux V2. Jamais pendant la réconciliation, une recherche de trajet ou une attente. Reporter ce rang dans la [carte des verrous](VERROUS-2026-11-04.md).
-- **Commande** : l'action `oracle` remplace `expectedCost` (égalité stricte) par `maxCost`. Le serveur recalcule sous verrou, débite le coût réel, et refuse avec `MARKET_QUOTE_CHANGED` au-delà. Le reçu enregistre le coût appliqué ; un rejeu renvoie ce résultat.
-- **Lecture** : réserves, prix et historique servis à l'ouverture du marché et après chaque commande. Pas de flux temps réel dans cette tranche.
+- **Guichet** : la colonne du §3.4 sert pour toutes les ressources. Elle est lue et écrite sous le verrou du village, avant les réserves.
+- **Commande** : l'action `oracle` remplace `expectedCost` (égalité stricte) par `maxCost`. Le serveur recalcule sous verrou, débite le coût réel, et refuse avec `MARKET_QUOTE_CHANGED` au-delà. Le reçu enregistre le coût appliqué et la part prise au guichet ; un rejeu renvoie ce résultat.
+- **Lecture** : réserves, prix, historique et heure de guichet plein servis à l'ouverture du marché et après chaque commande. Pas de flux temps réel dans cette tranche.
 - **Fonctions pures partagées** dans `packages/contracts/src/market.ts` : le client affiche le devis, le serveur décide.
 - **Ancien troc différé** (`commandMarket`, livraison en 10 minutes) : plus appelé par les routes HTTP. Ses échanges engagés se terminent ; sa création est retirée, sinon elle contournerait les réserves.
 
@@ -238,7 +275,7 @@ Agrandir les réserves ne remplace pas la limite : avec des cibles huit fois plu
 
 - Les nouvelles annonces ne sont plus éligibles à l'Oracle (E7) : ni échéance, ni tâche `trade.wake` de type `offer`. Elles restent ouvertes jusqu'à acceptation ou annulation.
 - **Migration** : une annonce dont l'échéance est déjà passée est honorée une dernière fois à ses conditions figées ; les autres perdent leur éligibilité et restent ouvertes.
-- **Bornes** (P3) : comparaison par produits entiers, sans flottant. Une annonce sortie des bornes ne peut plus être acceptée ; son auteur peut toujours l'annuler et récupérer sa réserve.
+- **Bornes** (P3) : comparaison par produits entiers, sans flottant. L'intervalle contient toujours la valeur de référence (1, 1,5 et 0,25) : sinon, avec une carotte à 20 % de son prix, les joueurs ne pourraient pas s'offrir entre eux le tarif du guichet. Une annonce sortie des bornes ne peut plus être acceptée ; son auteur peut toujours l'annuler et récupérer sa réserve.
 - **Limite** : un complice peut encore céder jusqu'à trois fois la valeur. Les bornes ralentissent le transfert entre comptes, elles ne détectent pas les comptes multiples.
 
 ### 5.5 Interface
@@ -246,6 +283,7 @@ Agrandir les réserves ne remplace pas la limite : avec des cibles huit fois plu
 - Prix courant, tendance et courbe sur 7 jours par ressource.
 - Devis avec quantité, prix moyen obtenu, commission et effet de l'ordre sur le prix.
 - Message de saturation avec la quantité encore acceptée.
+- Guichet : quantité restante dans la ressource offerte, heure de recharge complète, et part de l'ordre qui y passe. En tranche A, seulement pour les carottes.
 - La mention de la reprise après dix minutes disparaît.
 
 ### 5.6 Tests
@@ -255,7 +293,8 @@ Agrandir les réserves ne remplace pas la limite : avec des cibles huit fois plu
 - Achats croisés A → B et B → A : aucun interblocage.
 - 1 heure ou 200 heures sans activité : mêmes réserves en une ou plusieurs applications.
 - Rollback après débit du village et après écriture des réserves : tout revient.
-- Conservation : pour toute suite d'échanges sans caravane, stocks + réserves constants par ressource.
+- Conservation : pour toute suite d'échanges sans caravane ni guichet, stocks + réserves constants par ressource.
+- Guichet : ordre servi par le marché seul, par le guichet seul, puis partagé, à une unité près du coût d'une recherche exhaustive ; ressource saturée encore acceptée au guichet ; quota commun à deux ressources ; réserves inchangées par la part du guichet.
 - Refus de saturation à la limite exacte ; isolation entre mondes.
 - Annonce échue avant et après la migration ; annonce hors bornes refusée puis annulée.
 
@@ -263,15 +302,15 @@ Agrandir les réserves ne remplace pas la limite : avec des cibles huit fois plu
 
 | Tranche | Contenu | Dépend de |
 |---|---|---|
-| **A** | Jardins (§3) ; limite de vente si P7 est retenue (§3.4) | rien |
+| **A** | Jardins (§3.1) ; guichet, pour les carottes seulement (§3.4) | rien |
 | **B** | Repas (§4) et Oracle (§5), livrés ensemble ; développables en deux commits | A |
 | Plus tard | Entretien des chevaux, 20 carottes par jour | B et transport attelé |
 
-Avec E1, l'emballement ralentit d'un facteur 10. **Il ne disparaît qu'avec la tranche B** : une parcelle reste remboursée en deux jours tant que l'Oracle vend sans limite.
+Avec E1 et le guichet, les carottes ne donnent plus que 280 bois par jour et par village. **Les autres échanges restent au tarif fixe, sans limite, jusqu'à la tranche B** : ne pas laisser un long délai entre les deux.
 
-**Avant l'alpha** : relevé fait le 24 décembre (§1.1) et simulation rejouée (§5.2) ; à refaire juste avant la livraison, car les stocks auront bougé. Trancher P7 avant toute annonce. Annoncer le changement aux joueurs dans les nouveautés.
+**Avant l'alpha** : relevé fait le 24 décembre (§1.1) et simulation rejouée (§5.2) ; refaire les deux juste avant la livraison, car les stocks auront bougé. Annoncer le changement aux joueurs dans les nouveautés.
 
-**Après** : suivre par semaine les réserves, les refus de saturation, les heures de repos difficile et la part de matière apportée par les caravanes.
+**Après** : suivre par semaine les réserves, les refus de saturation, la part des échanges passée au guichet, les heures de repos difficile et la part de matière apportée par les caravanes.
 
 ## 7. Hors périmètre
 
