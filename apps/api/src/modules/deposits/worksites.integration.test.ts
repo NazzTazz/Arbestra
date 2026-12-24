@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { villageCommandConfirmationV2IsValid } from '@arbestra/contracts';
-import { travelDuration } from '@arbestra/contracts';
 import { sql, type Transaction } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../../database/schema.js';
@@ -15,7 +14,6 @@ import { ownedVillage, prepareWorksiteSelection } from '../villages/service.js';
 import { startVillageWorksite } from '../villages/legacy-commands.fixture.js';
 import { wakeExtractionWorksite } from '../villages/complete-construction.js';
 import { buildApp } from '../../app.js';
-import { HttpError } from '../../errors.js';
 import { takeFixtureZones } from '../worlds/spatial-locks.js';
 
 // This file admits trips directly, in transactions that hold no spatial lock.
@@ -102,12 +100,7 @@ async function fixture(run: (tx: Transaction<Database>, featureId: string, t: Da
   }
 }
 
-const village = { widthCells: 2048, heightCells: 1024 };
-const path = async () => [
-  { cellX: 1024, cellY: 512 },
-  { cellX: 1024, cellY: 513 },
-  { cellX: 1023, cellY: 514 },
-];
+const village = { widthCells: 2048, heightCells: 1024, anchorCellX: 1024, anchorCellY: 512 };
 const current = (tx: Transaction<Database>, worksiteId: string) =>
   tx
     .selectFrom('depositExtractions')
@@ -184,7 +177,6 @@ it('shares spatial eligibility reads across a selection without computing unused
       owned,
       { worldId, villageId, through },
       { commandId: randomUUID(), mode: 'cut', workerCap: 2, featureIds: [first, second, third, first] },
-      path,
     );
     expect(selected.included.map((d) => d.featureId)).toEqual([first, second, third]);
     expect(selected.excluded).toEqual([{ featureId: first, reason: 'duplicate' }]);
@@ -194,7 +186,7 @@ it('shares spatial eligibility reads across a selection without computing unused
   });
 });
 
-it('advances from the last harvested target and stops searching after the first accessible candidate', async () => {
+it('advances from the last harvested target, not from the hall', async () => {
   await fixture(async (tx, first, t) => {
     const nearPrevious = await addTarget(tx, t, 1022, 515),
       nearHall = await addTarget(tx, t, 1027, 512);
@@ -206,20 +198,7 @@ it('advances from the last harvested target and stops searching after the first 
       workerCap: 2,
       featureIds: [nearHall, nearPrevious, first],
     });
-    const calls: string[] = [];
-    const route = async (feature: string) => {
-      calls.push(feature);
-      return [
-        { cellX: 1024, cellY: 512 },
-        feature === nearPrevious
-          ? { cellX: 1022, cellY: 515 }
-          : feature === nearHall
-            ? { cellX: 1027, cellY: 512 }
-            : { cellX: 1023, cellY: 514 },
-      ];
-    };
-    await admitWorksites(tx, economy, village, route);
-    expect(calls).toEqual([first]);
+    await admitWorksites(tx, economy, village);
     const lot = (await current(tx, id))!;
     expect(lot.featureId).toBe(first);
     await completeStoneExtractionAt(tx, worldId, villageId, lot.id, lot.completesAt);
@@ -231,53 +210,8 @@ it('advances from the last harvested target and stops searching after the first 
       commandId: randomUUID(),
       action: 'resume',
     });
-    calls.length = 0;
-    await admitWorksites(tx, { ...economy, through: lot.completesAt }, village, route);
-    expect(calls).toEqual([nearPrevious]);
+    await admitWorksites(tx, { ...economy, through: lot.completesAt }, village);
     expect((await current(tx, id))?.featureId).toBe(nearPrevious);
-  });
-});
-
-it('removes an unreachable target then launches the next, but preserves targets on technical failure', async () => {
-  await fixture(async (tx, first, t) => {
-    const next = await addTarget(tx, t, 1027, 512),
-      economy = { worldId, villageId, through: t };
-    const id = await createWorksite(tx, economy, {
-      commandId: randomUUID(),
-      mode: 'cut',
-      workerCap: 2,
-      featureIds: [next, first],
-    });
-    const unavailable = new HttpError(503, 'NAVIGATION_BUSY', 'busy');
-    await expect(
-      admitWorksites(tx, economy, village, async () => {
-        throw unavailable;
-      }),
-    ).rejects.toBe(unavailable);
-    expect(
-      (await tx.selectFrom('extractionWorksiteTargets').select('status').where('worksiteId', '=', id).execute()).every(
-        (row) => row.status === 'pending',
-      ),
-    ).toBe(true);
-    const calls: string[] = [];
-    await admitWorksites(tx, economy, village, async (feature) => {
-      calls.push(feature);
-      if (feature === first) throw new HttpError(409, 'DESTINATION_UNREACHABLE', 'unreachable');
-      return [
-        { cellX: 1024, cellY: 512 },
-        { cellX: 1027, cellY: 512 },
-      ];
-    });
-    expect(calls).toEqual([first, next]);
-    expect((await current(tx, id))?.featureId).toBe(next);
-    expect(
-      await tx
-        .selectFrom('extractionWorksiteTargets')
-        .select(['status', 'reason'])
-        .where('worksiteId', '=', id)
-        .where('featureId', '=', first)
-        .executeTakeFirst(),
-    ).toEqual({ status: 'abandoned', reason: 'unreachable' });
   });
 });
 
@@ -299,20 +233,13 @@ it('ranks the first target across the toric seam', async () => {
       workerCap: 2,
       featureIds: [direct, across],
     });
-    const calls: string[] = [];
-    await admitWorksites(tx, economy, village, async (feature) => {
-      calls.push(feature);
-      return [
-        { cellX: 2047, cellY: 514 },
-        { cellX: 0, cellY: 514 },
-      ];
-    });
-    expect(calls).toEqual([across]);
-    expect((await current(tx, id))?.featureId).toBe(across);
+    await admitWorksites(tx, economy, { ...village, anchorCellX: 2047, anchorCellY: 514 });
+    // One cell away through the seam, not 2047.
+    expect(await current(tx, id)).toMatchObject({ featureId: across, transportMs: 1000 });
   });
 });
 
-it('waits for reserved stock without routing or removing the target', async () => {
+it('waits for reserved stock without removing the target', async () => {
   await fixture(async (tx, first, t) => {
     // Another lot holds the whole tree.
     await tx
@@ -327,9 +254,7 @@ it('waits for reserved stock without routing or removing the target', async () =
       workerCap: 2,
       featureIds: [first],
     });
-    await admitWorksites(tx, economy, village, async () => {
-      throw Error('Reserved stock must not require routing');
-    });
+    await admitWorksites(tx, economy, village);
     expect(await current(tx, id)).toBeUndefined();
     expect(
       await tx
@@ -350,110 +275,9 @@ it('waits for reserved stock without routing or removing the target', async () =
   });
 });
 
-it('finishes the queue when every remaining target has no path', async () => {
-  await fixture(async (tx, first, t) => {
-    const economy = { worldId, villageId, through: t };
-    const id = await createWorksite(tx, economy, {
-      commandId: randomUUID(),
-      mode: 'cut',
-      workerCap: 2,
-      featureIds: [first],
-    });
-    await admitWorksites(tx, economy, village, async () => undefined);
-    expect(
-      (await tx.selectFrom('extractionWorksites').select('status').where('id', '=', id).executeTakeFirst())?.status,
-    ).toBe('completed');
-    expect(
-      await tx
-        .selectFrom('extractionWorksiteTargets')
-        .select(['status', 'reason'])
-        .where('worksiteId', '=', id)
-        .executeTakeFirst(),
-    ).toEqual({ status: 'abandoned', reason: 'unreachable' });
-    expect(await current(tx, id)).toBeUndefined();
-  });
-});
-
-it('rolls back an earlier exclusion if the next route fails technically', async () => {
-  await fixture(async (tx, first, t) => {
-    const next = await addTarget(tx, t, 1027, 512),
-      economy = { worldId, villageId, through: t };
-    const id = await createWorksite(tx, economy, {
-      commandId: randomUUID(),
-      mode: 'cut',
-      workerCap: 2,
-      featureIds: [first, next],
-    });
-    const before = await tx
-      .selectFrom('extractionWorksiteTargets')
-      .selectAll()
-      .where('worksiteId', '=', id)
-      .orderBy('ordinal')
-      .execute();
-    const failure = new HttpError(503, 'NAVIGATION_BUSY', 'search interrupted');
-    let observedExclusion = false;
-    await sql`savepoint interrupted_worksite`.execute(tx);
-    try {
-      await expect(
-        admitWorksites(tx, economy, village, async (feature) => {
-          if (feature === first) return undefined;
-          observedExclusion =
-            (
-              await tx
-                .selectFrom('extractionWorksiteTargets')
-                .select('status')
-                .where('worksiteId', '=', id)
-                .where('featureId', '=', first)
-                .executeTakeFirst()
-            )?.status === 'abandoned';
-          throw failure;
-        }),
-      ).rejects.toBe(failure);
-      expect(observedExclusion).toBe(true);
-    } finally {
-      await sql`rollback to savepoint interrupted_worksite`.execute(tx);
-      await sql`release savepoint interrupted_worksite`.execute(tx);
-    }
-    expect(
-      await tx
-        .selectFrom('extractionWorksiteTargets')
-        .selectAll()
-        .where('worksiteId', '=', id)
-        .orderBy('ordinal')
-        .execute(),
-    ).toEqual(before);
-    expect(await current(tx, id)).toBeUndefined();
-  });
-});
-
-it('excludes a genuinely unreachable initial selection but propagates an interrupted search', async () => {
-  await fixture(async (tx, first, through) => {
-    const owner = await ownedVillage(tx, DEVELOPMENT_IDS.account, 'aube', villageId);
-    const request = { commandId: randomUUID(), mode: 'cut' as const, workerCap: 2, featureIds: [first] };
-    expect(
-      await prepareWorksiteSelection(tx, owner, { worldId, villageId, through }, request, async () => {
-        throw new HttpError(409, 'DESTINATION_UNREACHABLE', 'no path');
-      }),
-    ).toEqual({ included: [], excluded: [{ featureId: first, reason: 'unreachable' }] });
-    const interrupted = new HttpError(503, 'NAVIGATION_BUSY', 'interrupted');
-    await expect(
-      prepareWorksiteSelection(tx, owner, { worldId, villageId, through }, request, async () => {
-        throw interrupted;
-      }),
-    ).rejects.toBe(interrupted);
-  });
-});
-
-it('admits and resumes a worksite with an exact 4052 ms sub-cell journey', async () => {
+it('times every lot as the crow flies, in whole milliseconds, and keeps no path (decision 27)', async () => {
   await fixture(async (tx, featureId, t) => {
-    // Cardinal segments: since 8-direction travel a segment is timed by its
-    // Euclidean length (decision 23); 0.526 + 3.526 cells still make 4052 ms.
-    const route = [
-      { cellX: 1024, cellY: 512 },
-      { cellX: 1024.526, cellY: 512 },
-      { cellX: 1024.526, cellY: 515.526 },
-    ];
-    expect(travelDuration(route, village)).toBe(4052);
+    // Two rows and one column away: 1 + √2 cells.
     const economy = { worldId, villageId, through: t };
     const id = await createWorksite(tx, economy, {
       commandId: randomUUID(),
@@ -461,16 +285,17 @@ it('admits and resumes a worksite with an exact 4052 ms sub-cell journey', async
       workerCap: 2,
       featureIds: [featureId],
     });
-    await admitWorksites(tx, economy, village, async () => route);
+    await admitWorksites(tx, economy, village);
     const first = (await current(tx, id))!;
-    expect(first.transportMs).toBe(4052);
-    expect(first.completesAt.getTime() - t.getTime()).toBe(300_000 + 2 * 4052);
+    expect(first.transportMs).toBe(2414);
+    expect(first.pathCells).toEqual([]);
+    expect(first.completesAt.getTime() - t.getTime()).toBe(300_000 + 2 * 2414);
     await completeStoneExtractionAt(tx, worldId, villageId, first.id, first.completesAt);
     await completeStoneExtractionAt(tx, worldId, villageId, first.id, first.completesAt);
-    await admitWorksites(tx, { ...economy, through: first.completesAt }, village, async () => route);
+    await admitWorksites(tx, { ...economy, through: first.completesAt }, village);
     const next = (await current(tx, id))!;
     expect(next.id).not.toBe(first.id);
-    expect(next.transportMs).toBe(4052);
+    expect(next.transportMs).toBe(2414);
     const site = await tx
       .selectFrom('extractionWorksites')
       .select('deliveredAmount')
@@ -489,12 +314,12 @@ it('keeps sending lots until the tree is cut to nothing, without clearing its st
       workerCap: 2,
       featureIds: [featureId],
     });
-    await admitWorksites(tx, economy, village, path);
+    await admitWorksites(tx, economy, village);
     for (let i = 0; i < 5; i++) {
       const lot = await current(tx, worksiteId);
       expect(lot).toBeDefined();
       await completeStoneExtractionAt(tx, worldId, villageId, lot!.id, lot!.completesAt);
-      await admitWorksites(tx, { ...economy, through: lot!.completesAt }, village, path);
+      await admitWorksites(tx, { ...economy, through: lot!.completesAt }, village);
     }
     expect(await current(tx, worksiteId)).toBeUndefined();
     const site = await tx
@@ -523,12 +348,12 @@ it('honors a pause before relaunch while delivering its committed lot', async ()
       workerCap: 2,
       featureIds: [featureId],
     });
-    await admitWorksites(tx, economy, village, path);
+    await admitWorksites(tx, economy, village);
     const first = await current(tx, id);
     expect(first).toBeDefined();
     await changeWorksite(tx, economy, id, { commandId: randomUUID(), action: 'pause' });
     await completeStoneExtractionAt(tx, worldId, villageId, first!.id, first!.completesAt);
-    await admitWorksites(tx, { ...economy, through: first!.completesAt }, village, path);
+    await admitWorksites(tx, { ...economy, through: first!.completesAt }, village);
     expect(await current(tx, id)).toBeUndefined();
     expect(
       await tx
@@ -550,11 +375,11 @@ it('delivers the lot of a stopped clearing but removes no stump after it', async
       workerCap: 2,
       featureIds: [featureId],
     });
-    await admitWorksites(tx, economy, village, path);
+    await admitWorksites(tx, economy, village);
     const lot = await current(tx, id);
     await changeWorksite(tx, economy, id, { commandId: randomUUID(), action: 'stop' });
     await completeStoneExtractionAt(tx, worldId, villageId, lot!.id, lot!.completesAt);
-    await admitWorksites(tx, { ...economy, through: lot!.completesAt }, village, path);
+    await admitWorksites(tx, { ...economy, through: lot!.completesAt }, village);
     expect(await current(tx, id)).toBeUndefined();
     const wood = await tx
       .selectFrom('woodlandDeposits')
@@ -634,16 +459,16 @@ it('finishes a stone deposit with a shorter final lot and no extra reservation',
       workerCap: 2,
       featureIds: [featureId],
     });
-    await admitWorksites(tx, economy, village, path);
+    await admitWorksites(tx, economy, village);
     const first = (await current(tx, id))!;
     expect(Number(first.reservedAmount)).toBe(100);
     await completeStoneExtractionAt(tx, worldId, villageId, first.id, first.completesAt);
-    await admitWorksites(tx, { ...economy, through: first.completesAt }, village, path);
+    await admitWorksites(tx, { ...economy, through: first.completesAt }, village);
     const second = (await current(tx, id))!;
     expect(Number(second.reservedAmount)).toBe(50);
     expect(second.completesAt.getTime() - second.startedAt.getTime()).toBe(150_000 + 2 * second.transportMs);
     await completeStoneExtractionAt(tx, worldId, villageId, second.id, second.completesAt);
-    await admitWorksites(tx, { ...economy, through: second.completesAt }, village, path);
+    await admitWorksites(tx, { ...economy, through: second.completesAt }, village);
     expect(await current(tx, id)).toBeUndefined();
     expect(
       await tx
@@ -670,7 +495,7 @@ it('wakes a waiting site on a durable task without a browser and ignores an obso
       workerCap: 2,
       featureIds: [featureId],
     });
-    await admitWorksites(tx, economy, village, path);
+    await admitWorksites(tx, economy, village);
     const obsolete = await tx
       .selectFrom('scheduledTasks')
       .selectAll()
@@ -685,7 +510,7 @@ it('wakes a waiting site on a durable task without a browser and ignores an obso
     await wakeExtractionWorksite(tx, obsolete);
     expect(await current(tx, id)).toBeUndefined();
     await changeWorksite(tx, economy, id, { commandId: randomUUID(), action: 'resume' });
-    await admitWorksites(tx, economy, village, path);
+    await admitWorksites(tx, economy, village);
     const wake = await tx
       .selectFrom('scheduledTasks')
       .selectAll()
@@ -744,7 +569,7 @@ it('rests only the returning exhausted team and sends an available relief team',
       workerCap: 1,
       featureIds: [featureId],
     });
-    await admitWorksites(tx, economy, village, path);
+    await admitWorksites(tx, economy, village);
     const first = (await current(tx, id))!;
     expect(
       (
@@ -778,7 +603,7 @@ it('rests only the returning exhausted team and sends an available relief team',
         .where('extractionId', 'is', null)
         .execute(),
     ).not.toHaveLength(0);
-    await admitWorksites(tx, { ...economy, through: first.completesAt }, village, path);
+    await admitWorksites(tx, { ...economy, through: first.completesAt }, village);
     const second = (await current(tx, id))!;
     const relief = await tx
       .selectFrom('populationCohorts')
@@ -825,15 +650,13 @@ it('concentrates a woodland crew on the nearest bosquet before starting the next
       workerCap: 2,
       featureIds: [farId, nearId],
     });
-    const route = async (featureId: string) =>
-      featureId === nearId ? path() : [...(await path()), { cellX: 1025, cellY: 514 }, { cellX: 1026, cellY: 514 }];
-    await admitWorksites(tx, economy, village, route);
+    await admitWorksites(tx, economy, village);
     // The nearest tree goes down in five lots before the crew moves on.
     for (let i = 0; i < 5; i++) {
       const lot = (await current(tx, id))!;
       expect(lot.featureId).toBe(nearId);
       await completeStoneExtractionAt(tx, worldId, villageId, lot.id, lot.completesAt);
-      await admitWorksites(tx, { ...economy, through: lot.completesAt }, village, route);
+      await admitWorksites(tx, { ...economy, through: lot.completesAt }, village);
     }
     expect((await current(tx, id))?.featureId).toBe(farId);
   });

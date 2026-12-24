@@ -1846,7 +1846,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   }, []);
 
   if (loading)
-    return <WorldLoading worldName={worldLabel} message="Lecture du village et de ses trajets" lobbyUrl={LOBBY_URL} />;
+    return <WorldLoading worldName={worldLabel} message="Lecture du village" lobbyUrl={LOBBY_URL} />;
   if (needsLogin)
     return (
       <WorldLoading

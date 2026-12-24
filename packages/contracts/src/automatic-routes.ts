@@ -58,8 +58,9 @@ interface Goal {
   /** `[cell the road reaches, cell it goes on into or -1]`, as region indices. */
   ends: Array<readonly [number, number]>;
 }
-/** The village reduced to what a route can depend on: equal problems have equal routes. */
-interface Problem {
+/** The village reduced to what a route can depend on: equal problems have equal routes. Shared with
+ * `village-walks.ts`, not with the applications. */
+export interface Problem {
   world: string;
   originCellX: number;
   originCellY: number;
@@ -78,7 +79,7 @@ interface Problem {
 
 const wrap = (value: number, size: number) => ((value % size) + size) % size;
 
-function problemOf(state: AutomaticRouteState): Problem | null {
+export function problemOf(state: AutomaticRouteState): Problem | null {
   const { world, region, cells } = state,
     { originCellX, originCellY, width, height } = region,
     size = width * height;
@@ -223,7 +224,7 @@ function problemOf(state: AutomaticRouteState): Problem | null {
 /** The steps out of each cell, one bit per direction: towards a cell that is no obstacle, on a slope
  * a pedestrian climbs. The slope is the server's, on each half of the step, from the heights of the
  * cell corners the browser holds. Symmetrical between two free cells. */
-function openSteps(p: Problem): Uint8Array {
+export function openSteps(p: Problem): Uint8Array {
   const { width, height, cost, heights: h } = p,
     stride = width + 1,
     limit = SPAWN_MAX_PEDESTRIAN_SLOPE / 2 + 1e-6,
@@ -255,7 +256,7 @@ function openSteps(p: Problem): Uint8Array {
 }
 
 /** Binary heap on two parallel arrays: lowest score first, then lowest node, so ties are stable. */
-class NodeQueue {
+export class NodeQueue {
   readonly #nodes: number[] = [];
   readonly #scores: number[] = [];
   get length() {
@@ -443,7 +444,7 @@ const sameValues = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 };
-function sameProblem(a: Problem, b: Problem): boolean {
+export function sameProblem(a: Problem, b: Problem): boolean {
   return (
     a.world === b.world &&
     a.originCellX === b.originCellX &&
@@ -472,7 +473,7 @@ function sameProblem(a: Problem, b: Problem): boolean {
 }
 /** The cheap test of every publication, whose cells are new objects each time: the same ground, and
  * the same buildings, plots, roads and felled groves at the same places. */
-function sameLayout(a: AutomaticRouteState, b: AutomaticRouteState): boolean {
+export function sameLayout(a: AutomaticRouteState, b: AutomaticRouteState): boolean {
   const roadsA = a.roadCells ?? [],
     roadsB = b.roadCells ?? [];
   if (

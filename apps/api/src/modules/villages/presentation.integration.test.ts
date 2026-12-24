@@ -201,7 +201,7 @@ it('sends no route, with a wood cut under way, and asks nothing of the travel co
     .where('featureId', '=', grove!)
     .executeTakeFirstOrThrow();
   expect(lot).toMatchObject({ resourceCode: 'wood', status: 'in-progress' });
-  expect(lot.pathCells!.length).toBeGreaterThan(1);
+  expect(lot.pathCells).toEqual([]);
   // Control: the historical reader computes routes, through the very functions spied on.
   forgetRouting();
   const historical = await readVillageProjection(db, ids.account, 'aube', ids.village);

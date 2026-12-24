@@ -51,35 +51,7 @@ export async function spawnSpatialState(db: Kysely<Database>, worldId: string) {
         ),
       );
   };
-  const extractions = await db
-    .selectFrom('depositExtractions')
-    .select('pathCells')
-    .where('worldId', '=', worldId)
-    .where('status', '=', 'in-progress')
-    .execute();
-  for (const row of extractions) protect(row.pathCells);
-  const harvests = await db
-    .selectFrom('gardenHarvests')
-    .select(['pathCells', 'returnPathCells', 'stops'])
-    .where('worldId', '=', worldId)
-    .where('status', '=', 'in-progress')
-    .execute();
-  for (const row of harvests) {
-    protect(row.pathCells);
-    protect(row.returnPathCells);
-    for (const stop of row.stops) protect(stop.path);
-  }
-  const orders = await db
-    .selectFrom('exploitationOrders')
-    .select('gardenPlan')
-    .where('worldId', '=', worldId)
-    .where('gardenStatus', 'in', ['pending', 'active'])
-    .execute();
-  for (const row of orders)
-    if (row.gardenPlan) {
-      protect(row.gardenPlan.returnPath);
-      for (const stop of row.gardenPlan.stops) protect(stop.path);
-    }
+  // Convoys and science keep their route; a village trip has none to protect.
   const activities = await db
     .selectFrom('scienceActivities')
     .select('pathCells')

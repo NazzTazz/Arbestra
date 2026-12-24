@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
-import type {
-  ExtractionWorksite,
-  StartExtractionWorksiteRequest,
-  ChangeExtractionWorksiteRequest,
-  TravelCell,
+import {
+  villageTripMs,
+  type ExtractionWorksite,
+  type StartExtractionWorksiteRequest,
+  type ChangeExtractionWorksiteRequest,
+  type TravelCell,
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
@@ -25,13 +26,9 @@ import {
 import { wrappedDelta } from '../worlds/coordinates.js';
 import { spatialSavepoint } from '../worlds/spatial-locks.js';
 import { poolAdmissionCap } from './extraction-pools.js';
-import { pathTravelDuration } from '../navigation/road-cost.js';
-import { NAVIGATION_BUDGET } from '../navigation/network-job.js';
 
 export const WAKE_EXTRACTION_WORKSITE_TASK = 'deposit.worksite.wake';
 const WAIT_MS = 60_000;
-/** Wakes a target may spend on a search that reached its budget before it is abandoned (§8.8). */
-export const BUDGET_WAKES = 3;
 const MAX_ACTIVE_WORKSITES = 8;
 
 /** Squared geographic distance, independent of transport cost and toric seams. */
@@ -349,9 +346,9 @@ async function completeTarget(
 export async function admitWorksites(
   tx: Transaction<Database>,
   economy: VillageEconomy,
-  village: { widthCells: number; heightCells: number },
-  pathFor: (featureId: string) => Promise<TravelCell[] | undefined>,
+  village: { widthCells: number; heightCells: number; anchorCellX: number; anchorCellY: number },
 ): Promise<void> {
+  const hall = { cellX: village.anchorCellX, cellY: village.anchorCellY };
   const sites = await tx
     .selectFrom('extractionWorksites')
     .selectAll()
@@ -363,7 +360,7 @@ export async function admitWorksites(
     .orderBy('id')
     .limit(MAX_ACTIVE_WORKSITES)
     .execute();
-  sitesLoop: for (const site of sites) {
+  for (const site of sites) {
     const active = await tx
       .selectFrom('depositExtractions')
       .select('id')
@@ -386,8 +383,8 @@ export async function admitWorksites(
           .execute();
       continue;
     }
-    // An occupied pool must not search routes or take ownership of queued
-    // targets. Its next opportunity is the return of an already engaged team.
+    // An occupied pool must not take ownership of queued targets. Its next
+    // opportunity is the return of an already engaged team.
     const poolBudget = site.poolResource
       ? await poolAdmissionCap(tx, economy, site.poolResource, site.workerCap)
       : undefined;
@@ -400,12 +397,6 @@ export async function admitWorksites(
         .execute();
       continue;
     }
-    if (
-      ((site.poolResource && site.waitReason === 'navigation-busy') || site.waitReason === 'navigation-budget') &&
-      site.nextWakeAt &&
-      site.nextWakeAt > economy.through
-    )
-      continue;
     const targets = await tx
       .selectFrom('extractionWorksiteTargets as t')
       .innerJoin('resourceDeposits as d', (join) =>
@@ -472,23 +463,14 @@ export async function admitWorksites(
       .orderBy('e.id', 'desc')
       .limit(1)
       .executeTakeFirst();
-    const origin =
-      previous ??
-      (await tx
-        .selectFrom('villages')
-        .select(['anchorCellX as cellX', 'anchorCellY as cellY'])
-        .where('worldId', '=', economy.worldId)
-        .where('id', '=', economy.villageId)
-        .executeTakeFirstOrThrow());
+    const origin = previous ?? hall;
     targets.sort(
       (a, b) =>
         worksiteTargetDistance(a, origin, village) - worksiteTargetDistance(b, origin, village) ||
         a.ordinal - b.ordinal ||
         a.featureId.localeCompare(b.featureId),
     );
-    let next:
-      | { featureId: string; amount: number; treeIndex?: number; path: TravelCell[]; transportMs: number }
-      | undefined;
+    let next: { featureId: string; amount: number; treeIndex?: number; transportMs: number } | undefined;
     let waitingStock = false,
       waitingAccess = false;
     let waitingTarget: { featureId: string } | null = null;
@@ -536,7 +518,7 @@ export async function admitWorksites(
         );
         continue;
       }
-      // A reservation is temporary, not a failed access. No route is needed until stock is free.
+      // A reservation is temporary, not a failed access.
       if (work.kind === 'wait') {
         waitingStock = true;
         waitingTarget ??= { featureId: target.featureId };
@@ -555,88 +537,12 @@ export async function admitWorksites(
           continue;
         }
       }
-      let path: TravelCell[] | undefined;
-      try {
-        path = await pathFor(target.featureId);
-      } catch (error) {
-        if (error instanceof HttpError && error.code === NAVIGATION_BUDGET) {
-          // The search reached its node bound (refonte des trajets §4.2): no
-          // proof that the target is unreachable. The site waits and retries;
-          // after BUDGET_WAKES wakes the target is abandoned (decision §8.8).
-          if (target.budgetWakes >= BUDGET_WAKES) {
-            await completeTarget(
-              tx,
-              { id: target.worksiteId },
-              target.featureId,
-              economy.through,
-              'abandoned',
-              'budget',
-            );
-            continue;
-          }
-          await tx
-            .updateTable('extractionWorksiteTargets')
-            .set({ budgetWakes: target.budgetWakes + 1 })
-            .where('worksiteId', '=', target.worksiteId)
-            .where('featureId', '=', target.featureId)
-            .execute();
-          await tx
-            .updateTable('extractionWorksites')
-            .set({ waitReason: 'navigation-budget', updatedAt: economy.through })
-            .where('worldId', '=', economy.worldId)
-            .where('id', '=', site.id)
-            .execute();
-          await scheduleWake(tx, site, new Date(economy.through.getTime() + WAIT_MS));
-          continue sitesLoop;
-        }
-        if (
-          site.poolResource &&
-          error instanceof HttpError &&
-          (error.code === 'NAVIGATION_BUSY' || error.code === 'NAVIGATION_UNAVAILABLE')
-        ) {
-          // Admission is automatic. A temporary lack of CPU capacity must not
-          // roll back the player's command or abandon a reachable target.
-          await tx
-            .updateTable('extractionWorksites')
-            .set({ waitReason: 'navigation-busy', updatedAt: economy.through })
-            .where('worldId', '=', economy.worldId)
-            .where('id', '=', site.id)
-            .execute();
-          await scheduleWake(tx, site, new Date(economy.through.getTime() + WAIT_MS));
-          continue sitesLoop;
-        }
-        if (!(error instanceof HttpError && error.code === 'DESTINATION_UNREACHABLE')) throw error;
-      }
-      if (!path) {
-        await completeTarget(
-          tx,
-          { id: target.worksiteId },
-          target.featureId,
-          economy.through,
-          'abandoned',
-          'unreachable',
-        );
-        continue;
-      }
-      if (target.budgetWakes)
-        await tx
-          .updateTable('extractionWorksiteTargets')
-          .set({ budgetWakes: 0 })
-          .where('worksiteId', '=', target.worksiteId)
-          .where('featureId', '=', target.featureId)
-          .execute();
-      // Keep the contract's integer milliseconds throughout admission. A trip
-      // through seconds can turn 4052 into 4051.9999999999995 and abort the
-      // village transaction when PostgreSQL stores transport_ms as an integer.
-      const transportMs = await pathTravelDuration(tx, { ...village, worldId: economy.worldId }, path, {
-        trails: true,
-      });
       next = {
         featureId: target.featureId,
         amount: work.amount,
         ...('treeIndex' in work ? { treeIndex: work.treeIndex } : {}),
-        path,
-        transportMs,
+        // As the crow flies, whatever stands on the way: no target is unreachable (decision 27).
+        transportMs: villageTripMs(hall, target, village),
       };
       break;
     }
@@ -841,7 +747,6 @@ export async function admitWorksites(
         next.featureId,
         randomUUID(),
         workers,
-        next.path,
         transportMs,
         {
           id: site.id,

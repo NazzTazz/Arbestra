@@ -932,7 +932,6 @@ it('writes nothing to the desire tables when a wood lot is started', async () =>
           extractionId: null,
         })
         .execute();
-      const path = [cell(1025, 512), cell(1024, 512), cell(1024, 514)];
       const lot = await startStoneExtraction(
         tx,
         { worldId: world, villageId: village, widthCells: 2048, heightCells: 1024 },
@@ -940,13 +939,12 @@ it('writes nothing to the desire tables when a wood lot is started', async () =>
         grove,
         randomUUID(),
         1,
-        path,
         4_000,
       );
       expect(
         (await tx.selectFrom('depositExtractions').select('pathCells').where('id', '=', lot).executeTakeFirstOrThrow())
           .pathCells,
-      ).toEqual(path);
+      ).toEqual([]);
       expect(await desireRows(tx)).toEqual([0, 0, 0]);
       throw rollback;
     }),

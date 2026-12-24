@@ -35,22 +35,12 @@ export async function factoryCapability(db: Kysely<Database>, worldId: string) {
       ?.enabled ?? false
   );
 }
-/** Persisted paths of every trip in progress of the world (one read per trip
- * table, filtered by status; no `state()`). */
+/** Persisted paths of the trips in progress of the world that no work may cut:
+ * convoys and science, whose route the server keeps. A village trip (garden, wood,
+ * stone) has none: the browser draws it, and building across it is allowed
+ * (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md §4.4). */
 export async function worldActivePaths(tx: Transaction<Database>, worldId: string) {
   // Read persisted trips without locking another village after the local one.
-  const paths = await tx
-    .selectFrom('depositExtractions')
-    .select('pathCells')
-    .where('worldId', '=', worldId)
-    .where('status', '=', 'in-progress')
-    .execute();
-  const harvests = await tx
-    .selectFrom('gardenHarvests')
-    .select(['pathCells', 'returnPathCells', 'stops'])
-    .where('worldId', '=', worldId)
-    .where('status', '=', 'in-progress')
-    .execute();
   const science = await tx
     .selectFrom('scienceActivities')
     .select('pathCells')
@@ -63,12 +53,7 @@ export async function worldActivePaths(tx: Transaction<Database>, worldId: strin
     .where('worldId', '=', worldId)
     .where('returnsAt', '>', sql<Date>`statement_timestamp()`)
     .execute();
-  return [
-    ...paths.map((p) => p.pathCells ?? []),
-    ...harvests.flatMap((p) => [p.pathCells ?? [], p.returnPathCells ?? [], ...(p.stops?.map((s) => s.path) ?? [])]),
-    ...science.map((p) => p.pathCells),
-    ...trades.map((p) => p.path),
-  ];
+  return [...science.map((p) => p.pathCells), ...trades.map((p) => p.path)];
 }
 /** Accessories shown on the anchors of each village's road cells (stored, and
  * automatic braziers not suppressed), as legacy equipment at their vertex.

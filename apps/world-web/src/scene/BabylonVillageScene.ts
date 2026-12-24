@@ -11,7 +11,7 @@ import {
   timedJson,
 } from '../dev/statistics';
 import type { StarterGhost } from '../spawn-map/starter-controller';
-import { poseStarterElement, spawnDelta } from '@arbestra/contracts';
+import { poseStarterElement, spawnDelta, villageWalker } from '@arbestra/contracts';
 import {
   automaticBraziers,
   prepareInfrastructureEdit,
@@ -1525,6 +1525,8 @@ export class BabylonVillageScene {
       },
       {
         path: (path, lane) => this.#workerPath(path, lane),
+        walks: () => this.#walker(this.#state!),
+        homePath: (buildingId, path) => this.#homePath(buildingId, path),
         project: (cell) => this.#space!.project(cell),
         localPath: (path) => this.#pathPoints(path),
         leisurePath: (buildingId, path, lane) => this.#leisurePath(buildingId, path, lane),
@@ -3736,6 +3738,9 @@ export class BabylonVillageScene {
     return plan;
   }
 
+  /** The inhabitants' ways, drawn from the published state (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md §4.3). */
+  readonly #walker = villageWalker();
+
   #leisurePath(buildingId: string, path: TravelCell[], lane?: DoorLane): Array<Vector3 & { lane?: DoorLane }> {
     const building = this.#state?.cells.find((c) => c.building?.id === buildingId);
     if (!building || !this.#space) return [];
@@ -3757,9 +3762,24 @@ export class BabylonVillageScene {
       const centre = this.#space.project(building);
       return [new Vector3(centre.x, 0, centre.z + TOWN_HALL_DOOR_Z + 0.06)];
     }
-    const points = this.#workerPath(path);
+    return this.#plainEntrance(building, this.#workerPath(path));
+  }
+
+  /** Way from behind the door of a house. */
+  #homePath(buildingId: string, path: TravelCell[]): Vector3[] {
+    const building = this.#state?.cells.find((c) => c.building?.id === buildingId),
+      points = this.#pathPoints(path);
+    if (!building) return points;
+    const factoryPlan = this.#sitePlan(building);
+    return factoryPlan
+      ? this.#factoryDeparture(building, factoryPlan, points)
+      : this.#plainEntrance(building, points.reverse()).reverse();
+  }
+
+  /** The end of a walk to a house drawn without a building plan: around it, to its door. */
+  #plainEntrance(building: VillageCell, points: Vector3[]): Vector3[] {
     if (!points.length) return points;
-    const centre = this.#space.project(building),
+    const centre = this.#space!.project(building),
       last = points[points.length - 1]!;
     centre.x = last.x + delta(centre.x, last.x, this.#worldWidthUnits);
     centre.z = last.z + delta(centre.z, last.z, this.#worldHeightUnits);

@@ -7,8 +7,8 @@ import { fixedBuildingFootprint, withinBuildReach, BUILD_REACH as BUILD_RADIUS }
 import { readRc1Ground } from '../worlds/rc1-ground.js';
 import { readRc1Source } from '../worlds/rc1-source.js';
 import { navigationBudgetError, networkJob, networkState, type NetworkJob } from '../navigation/network-job.js';
-import { commandTravelNetwork, commandVillageLegs, transactionRefiner } from '../navigation/transaction-refinement.js';
-import { pathRoadLookup, pathTrailLookup, pathTravelDuration, readVisibleTrails } from '../navigation/road-cost.js';
+import { commandTravelNetwork, transactionRefiner } from '../navigation/transaction-refinement.js';
+import { readVisibleTrails } from '../navigation/road-cost.js';
 import { naturalFeaturesQuery } from '../worlds/natural-features.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -21,7 +21,6 @@ import type {
   TravelCell,
   TravelNetworkState,
   DesireEdge,
-  InfrastructurePlan,
   StartExtractionWorksiteRequest,
   ChangeExtractionWorksiteRequest,
   ExtractionWorksiteSelection,
@@ -32,7 +31,6 @@ import {
   queueContribution,
   exploitationAdmissionCap,
   planVillageRoute,
-  travelDuration,
 } from '@arbestra/contracts';
 import {
   readInfrastructure,
@@ -52,15 +50,10 @@ import {
 } from '../worlds/coordinates.js';
 import { TERRAIN } from '../worlds/generation.js';
 import { COMPLETE_CONSTRUCTION_TASK, COMPLETE_EXPANSION_TASK } from './complete-construction.js';
-import {
-  materializeVillageResource,
-  projectGardenPlots,
-  projectVillageResource,
-  projectVillageResources,
-} from './economy.js';
+import { materializeVillageResource, projectGardenPlots, projectVillageResources } from './economy.js';
 import { beginVillageEconomy, reconcileVillageEconomy, type VillageEconomy } from './reconcile-economy.js';
 import { normalizeSpatialSelection, scaledCosts, type SpatialCell } from './spatial-selection.js';
-import { gardenTourLegKey, gardenTourLegs, planGardenTourByLegs, type GardenTourLeg } from '@arbestra/contracts';
+import { planVillageGardenTour, villageTripMs } from '@arbestra/contracts';
 import { projectPopulation } from '../population/projection.js';
 
 import { reconcileRestHousing } from '../population/work.js';
@@ -749,7 +742,7 @@ function protectedCell(
 /** Final writes common to command replies and ordinary snapshots. */
 export async function admitVillageWork(tx: Transaction<Database>, economy: VillageEconomy, village: OwnedVillage) {
   await admitExploitationGardens(tx, economy);
-  await admitWorksites(tx, economy, village, (featureId) => stoneTravelPath(tx, village, featureId));
+  await admitWorksites(tx, economy, village);
   await admitScience(tx, economy);
 }
 
@@ -894,129 +887,6 @@ function groupVillageOccupancies(
     byBuilding.set(logicalId, rows);
   }
   return { canonicalByBuilding, componentBuildings, byBuilding };
-}
-
-/** Command-local geometry, not a partial economic VillageState or a cached permission. */
-export interface InfrastructureSpatialState extends Omit<TravelNetworkState, 'world' | 'village' | 'cells'> {
-  world: VillageState['world'];
-  village: TravelNetworkState['village'] & {
-    id: string;
-    wood: number;
-    resources: Array<{ code: string; amount: number }>;
-  };
-  cells: ReadonlyArray<TravelNetworkState['cells'][number] & { footprint: VillageState['cells'][number]['footprint'] }>;
-  infrastructure: InfrastructurePlan;
-}
-/** Geometry of a garden exploitation: plots, obstacles, roads and accessories.
- * Since T2 (refonte des trajets §4.1) the tour searches its own legs: no
- * village network is built here. */
-export async function readInfrastructureSpatialState(
-  tx: Transaction<Database>,
-  village: OwnedVillage,
-  economy: VillageEconomy,
-): Promise<{
-  snapshot: InfrastructureSpatialState;
-  ground: Snapshot['rc1'];
-  /** Rows already read for the geometry. */
-  occupancies: VillageOccupancyRows;
-  plots: Awaited<ReturnType<typeof projectGardenPlots>>;
-}> {
-  if (economy.worldId !== village.worldId || economy.villageId !== village.villageId)
-    throw Error('Infrastructure context does not match village economy');
-  const [ground, occupancyRows, wood, stone] = await Promise.all([
-    snapshot(tx, village),
-    readVillageOccupancies(tx, village),
-    projectVillageResource(tx, village.worldId, village.villageId, 'wood', economy.through),
-    projectVillageResource(tx, village.worldId, village.villageId, 'stone', economy.through),
-  ]);
-  const [features, projectedPlots, navigation] = await Promise.all([
-    featuresInSnapshot(tx, village, ground),
-    projectGardenPlots(tx, village.worldId, village.villageId, economy.through),
-    readNavigationInfrastructure(tx, village),
-  ]);
-  const { canonicalByBuilding, componentBuildings } = groupVillageOccupancies(occupancyRows, village);
-  const townHallBuildingId = occupancyRows.find((row) => row.buildingType === 'town-hall')?.buildingId;
-  const context: InfrastructureSpatialState = {
-    world: {
-      id: village.worldId,
-      slug: village.worldSlug,
-      name: village.worldName,
-      topology: village.topology,
-      widthCells: village.widthCells,
-      heightCells: village.heightCells,
-      chunkSize: village.chunkSize,
-      seed: village.seed,
-      generationVersion: village.generationVersion,
-    },
-    village: {
-      id: village.villageId,
-      anchorCellX: village.anchorCellX,
-      anchorCellY: village.anchorCellY,
-      ...(townHallBuildingId ? { townHallBuildingId } : {}),
-      wood: wood.amount,
-      resources: [
-        { code: 'wood', amount: wood.amount },
-        { code: 'stone', amount: stone.amount },
-      ],
-    },
-    region: {
-      originCellX: ground.originCellX,
-      originCellY: ground.originCellY,
-      width: ground.width,
-      height: ground.height,
-      terrainCodes: ground.terrainCodes,
-      features: features.map((f) => ({
-        id: f.id,
-        type: f.featureTypeCode,
-        cellX: f.cellX,
-        cellY: f.cellY,
-        deposit:
-          f.initialAmount !== null
-            ? {
-                ...(f.blocksCell !== null ? { blocksCell: f.blocksCell } : {}),
-                cleared: f.cleared ?? false,
-                state: f.cleared || f.featureState === 'depleted' ? 'depleted' : 'available',
-              }
-            : null,
-      })),
-    },
-    cells: occupancyRows.map((row) => {
-      const logicalId = canonicalByBuilding.get(row.buildingId) ?? row.buildingId;
-      const component = componentBuildings.get(logicalId);
-      const plots =
-        row.buildingType === 'garden'
-          ? projectedPlots.filter((p) => component?.has(p.buildingId) ?? p.buildingId === row.buildingId)
-          : [];
-      return {
-        cellX: row.cellX,
-        cellY: row.cellY,
-        footprint: {
-          buildingId: logicalId,
-          buildingType: row.buildingType,
-          role: row.role as 'anchor' | 'extension',
-          state: row.status === 'under-construction' || row.pendingExpansionId !== null ? 'reserved' : 'active',
-        },
-        building:
-          row.role === 'anchor' && (!canonicalByBuilding.has(row.buildingId) || row.buildingId === logicalId)
-            ? {
-                id: logicalId,
-                type: row.buildingType,
-                quarterTurns: row.visualLayout?.quarterTurns ?? row.quarterTurns,
-                visualLayout: row.visualLayout,
-                garden:
-                  row.buildingType === 'garden' && plots.length
-                    ? { plots: plots.map((p) => ({ cellX: p.cellX, cellY: p.cellY })) }
-                    : null,
-              }
-            : null,
-      };
-    }),
-    // Roads and accessories as the searches see them (road cells included).
-    infrastructure: navigation,
-    // The visible desire paths of the window: the beaten track of the leg searches.
-    trails: await readVisibleTrails(tx, village, ground),
-  };
-  return { snapshot: context, ground: ground.rc1, occupancies: occupancyRows, plots: projectedPlots };
 }
 
 /** Garden plots a selection can name, with the eligibility facts the full
@@ -2370,16 +2240,14 @@ export async function readVillageDepositDetails(
     { minX: position.cellX, maxX: position.cellX + 1, minY: position.cellY, maxY: position.cellY + 1 },
   ]);
   if (!knowledge.known(position)) throw new HttpError(404, 'DEPOSIT_NOT_FOUND', 'Gisement inconnu.');
-  const path = await stoneTravelPath(tx, village, featureId);
-  return stoneDepositDetails(
-    tx,
-    village,
-    economy,
-    featureId,
-    path ? await pathTravelDuration(tx, village, path, { trails: true }) : 0,
-    Boolean(path),
-  );
+  return stoneDepositDetails(tx, village, economy, featureId, villageTripMs(hallCell(village), position, village));
 }
+
+/** Where every village trip is timed from (decision 27). */
+export const hallCell = (village: Pick<OwnedVillage, 'anchorCellX' | 'anchorCellY'>): TravelCell => ({
+  cellX: village.anchorCellX,
+  cellY: village.anchorCellY,
+});
 
 function canonicalExploitation(request: ExploitationRequest, village: OwnedVillage): ExploitationRequest {
   const { woodTrees: rawTrees, ...rest } = request;
@@ -2402,56 +2270,6 @@ function canonicalExploitation(request: ExploitationRequest, village: OwnedVilla
   };
 }
 
-/** The garden tour of a selection, leg by leg (refonte des trajets T2, §4.1):
- * k + 1 bounded searches in one navigation job, timed at their road cost. */
-async function planExploitationTour(
-  tx: Transaction<Database>,
-  village: OwnedVillage,
-  spatial: Awaited<ReturnType<typeof readInfrastructureSpatialState>>,
-  cells: readonly TravelCell[],
-) {
-  const byLeg = new Map<string, TravelCell[] | null>();
-  const search = async (legs: GardenTourLeg[]) => {
-    const missing = legs.filter((leg) => !byLeg.has(gardenTourLegKey(leg)));
-    const found = await commandVillageLegs(tx, spatial.snapshot, spatial.ground, missing);
-    missing.forEach((leg, i) => byLeg.set(gardenTourLegKey(leg), found[i] ?? null));
-  };
-  const hall = (to: TravelCell) => byLeg.get(gardenTourLegKey({ from: null, to }));
-  const legs = gardenTourLegs(cells, village);
-  await search(legs);
-  let reachable = [...cells],
-    unreachable: TravelCell[] = [];
-  if (legs.some((leg) => !byLeg.get(gardenTourLegKey(leg)))) {
-    // A plot without a path from the town hall is set aside alone; the tour
-    // leaves with the others (decision §8.7, 10 November). Searched only when
-    // a leg failed: the usual tour stays at k + 1 searches.
-    await search(cells.map((to) => ({ from: null, to })));
-    unreachable = cells.filter((cell) => !hall(cell));
-    reachable = cells.filter((cell) => hall(cell));
-    await search(gardenTourLegs(reachable, village));
-  }
-  const paths = [...byLeg.values()].filter((path): path is TravelCell[] => !!path);
-  const roads = await pathRoadLookup(tx, village, [...paths, ...cells.map((cell) => [cell])]),
-    trails = await pathTrailLookup(tx, village, paths);
-  const plan = reachable.length
-    ? planGardenTourByLegs(
-        reachable,
-        (leg) => {
-          const path = byLeg.get(gardenTourLegKey(leg));
-          if (path || !leg.from) return path;
-          // Both plots are reachable from the hall but not from one another
-          // (a one-way passage): the leg goes back through the town hall.
-          const back = hall(leg.from),
-            out = hall(leg.to);
-          return back && out ? [...[...back].reverse(), ...out] : null;
-        },
-        (path) => travelDuration(path, village, roads, trails),
-        village,
-      )
-    : null;
-  return { plan, unreachable };
-}
-
 export async function prepareExploitation(
   tx: Transaction<Database>,
   village: OwnedVillage,
@@ -2460,11 +2278,11 @@ export async function prepareExploitation(
   request: ExploitationRequest,
 ) {
   // Preparation projects eligibility; only the subsequent command assigns work.
-  // Gardens need their plots and the village network (the same routes as the
-  // full snapshot, from the command geometry), never a whole VillageState.
+  // Gardens need their plots, never a whole VillageState: no trip is searched.
   const gardenContext = request.gardens.length
     ? await Promise.all([
-        readInfrastructureSpatialState(tx, village, economy),
+        readVillageOccupancies(tx, village),
+        projectGardenPlots(tx, village.worldId, village.villageId, economy.through),
         tx
           .selectFrom('gardenHarvests')
           .select(['buildingId', 'plotCellX', 'plotCellY', 'stops'])
@@ -2500,7 +2318,7 @@ export async function prepareExploitation(
     },
   };
   const plots = gardenContext
-    ? gardenSelectionPlots(gardenContext[0].occupancies, gardenContext[0].plots, gardenContext[1], village)
+    ? gardenSelectionPlots(gardenContext[0], gardenContext[1], gardenContext[2], village)
     : [];
   const seen = new Set<string>();
   for (const cell of request.gardens) {
@@ -2524,54 +2342,25 @@ export async function prepareExploitation(
       preview.estimates.carrot += p!.storedCarrots;
     }
   }
-  const tour =
-    preview.gardens.length && gardenContext
-      ? await planExploitationTour(tx, village, gardenContext[0], preview.gardens)
-      : null;
-  for (const cell of tour?.unreachable ?? []) {
-    preview.excluded.push({ key: `garden:${cell.cellX}:${cell.cellY}`, reason: 'unreachable' });
-    preview.gardens = preview.gardens.filter((g) => g.cellX !== cell.cellX || g.cellY !== cell.cellY);
-    preview.estimates.carrot -= plots.find((p) => p.cellX === cell.cellX && p.cellY === cell.cellY)!.storedCarrots;
-  }
-  const plan = tour?.plan ?? null;
-  if (preview.gardens.length && !plan) {
-    preview.excluded.push(
-      ...preview.gardens.map((p) => ({ key: `garden:${p.cellX}:${p.cellY}`, reason: 'unreachable' })),
-    );
-    preview.gardens = [];
-    preview.estimates.carrot = 0;
-  }
+  const plan = planVillageGardenTour(hallCell(village), preview.gardens, village);
   preview.gardenReturnMs = plan?.durationMs ?? null;
-  // Selection and workforce estimation share exactly the same routes in this
-  // preparation. No geometry is changed before the preparation returns.
-  const paths = new Map<string, TravelCell[] | undefined>();
   const deposits = new Map<string, Awaited<ReturnType<typeof readStoneDeposit>>>();
   const depositFor = async (id: string) => {
     if (!deposits.has(id)) deposits.set(id, await readStoneDeposit(tx, village.worldId, id));
     return deposits.get(id)!;
   };
-  const pathFor = async (id: string) => {
-    if (!paths.has(id)) paths.set(id, await stoneTravelPath(tx, village, id));
-    return paths.get(id);
-  };
   // Trees kept for each designated wood case, in their order.
   const designated = new Map<string, number[]>();
   for (const family of ['wood', 'stone'] as const) {
     if (!request[family].length) continue;
-    const selection = await prepareWorksiteSelection(
-      tx,
-      village,
-      economy,
-      {
-        commandId: request.commandId,
-        mode: family === 'wood' ? request.woodMode : 'extract',
-        workerCap: Math.min(10, request.workerCap),
-        featureIds: request[family],
-        ...(family === 'wood' && request.woodTrees ? { woodTrees: request.woodTrees } : {}),
-      },
-      pathFor,
-    );
-    const origin = { cellX: village.anchorCellX, cellY: village.anchorCellY };
+    const selection = await prepareWorksiteSelection(tx, village, economy, {
+      commandId: request.commandId,
+      mode: family === 'wood' ? request.woodMode : 'extract',
+      workerCap: Math.min(10, request.workerCap),
+      featureIds: request[family],
+      ...(family === 'wood' && request.woodTrees ? { woodTrees: request.woodTrees } : {}),
+    });
+    const origin = hallCell(village);
     selection.included.sort(
       (a, b) => worksiteTargetDistance(a, origin, village) - worksiteTargetDistance(b, origin, village),
     );
@@ -2623,11 +2412,8 @@ export async function prepareExploitation(
             : 0
           : Math.min(100, deposit.availableAmount, deposit.remainingAmount);
       if (amount < 1) continue;
-      const path = await pathFor(id);
-      if (path) {
-        lots[family] = { id, amount, transportMs: await pathTravelDuration(tx, village, path, { trails: true }) };
-        break;
-      }
+      lots[family] = { id, amount, transportMs: villageTripMs(hallCell(village), deposit, village) };
+      break;
     }
   const preferred = projectedCohorts.filter(
     (c) => withoutAssignment(c) && c.activity === 'idle' && (!request.cohortId || c.id === request.cohortId),
@@ -2852,7 +2638,6 @@ export async function prepareWorksiteSelection(
   village: OwnedVillage,
   economy: VillageEconomy,
   request: StartExtractionWorksiteRequest,
-  pathFor = (id: string) => stoneTravelPath(tx, village, id),
   mergeWoodQueue = false,
 ): Promise<ExtractionWorksiteSelection> {
   const included: ExtractionWorksiteSelection['included'] = [],
@@ -2947,24 +2732,12 @@ export async function prepareWorksiteSelection(
         excluded.push({ featureId, reason: 'already-assigned' });
         continue;
       }
-      // Already queued, hence already routed: no new route search.
       included.push({
         featureId,
         cellX: details.deposit.cellX,
         cellY: details.deposit.cellY,
         ...(added ? { treeIndices: added } : {}),
       });
-      continue;
-    }
-    // Every clearing is work on site now: stumps are removed one by one.
-    let path: TravelCell[] | undefined;
-    try {
-      path = await pathFor(featureId);
-    } catch (error) {
-      if (!(error instanceof HttpError && error.code === 'DESTINATION_UNREACHABLE')) throw error;
-    }
-    if (!path) {
-      excluded.push({ featureId, reason: 'unreachable' });
       continue;
     }
     included.push({

@@ -79,17 +79,11 @@ export async function startGardenTour(
       throw new HttpError(409, 'GARDEN_EMPTY', 'Une parcelle sélectionnée ne contient plus de carotte.');
     amounts.set(`${plot.cellX}:${plot.cellY}`, buffer.amount);
   }
-  const stops = plan.stops.map((s) => ({ ...s, reservedCarrots: amounts.get(`${s.cellX}:${s.cellY}`)! })),
+  // A plan recorded before 24 December 2026 still carries its searched legs: only its times count.
+  const stops = plan.stops.map((s) => ({ ...s, path: [], reservedCarrots: amounts.get(`${s.cellX}:${s.cellY}`)! })),
     first = stops[0]!;
   const buildingId = plots.find((p) => p.cellX === first.cellX && p.cellY === first.cellY)!.buildingId;
-  await assertSpatialCoverage(
-    tx,
-    worldId,
-    [...stops.flatMap((s) => s.path), ...plan.returnPath],
-    'shared',
-    1,
-    'garden tour',
-  );
+  await assertSpatialCoverage(tx, worldId, stops, 'shared', 1, 'garden tour');
   const harvest = await tx
     .insertInto('gardenHarvests')
     .values({
@@ -107,9 +101,9 @@ export async function startGardenTour(
       completedAt: null,
       reservedCarrots: stops.reduce((sum, s) => sum + s.reservedCarrots, 0),
       transportMs: first.arrivesAfterMs,
-      pathCells: sql`${JSON.stringify(first.path)}::jsonb`,
+      pathCells: sql`'[]'::jsonb`,
       stops: sql`${JSON.stringify(stops)}::jsonb`,
-      returnPathCells: sql`${JSON.stringify(plan.returnPath)}::jsonb`,
+      returnPathCells: sql`'[]'::jsonb`,
     })
     .returning('id')
     .executeTakeFirstOrThrow();

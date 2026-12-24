@@ -156,14 +156,11 @@ async function inputs(
   const wrap = (delta: ReturnType<typeof sql>, size: number) =>
     sql`case when ${delta}>${size / 2} then ${delta}-${size} when ${delta}<${-size / 2} then ${delta}+${size} else ${delta} end`;
   const margin = 0.5 + SPAWN_PEDESTRIAN_HALF_WIDTH + 1e-9;
-  // Return only segments whose toroidal bounds touch the footprint. Sparse legacy
-  // paths are swept too; checking vertices alone would let a building cut a trip.
+  // Convoys and science only, as `worldActivePaths`. Return only segments whose toroidal
+  // bounds touch the footprint. Sparse legacy paths are swept too; checking vertices
+  // alone would let a building cut a trip.
   const paths = sql<Array<TravelCell[]>>`coalesce((select jsonb_agg(jsonb_build_array(a,b)) from (
-    select path_cells as path from deposit_extractions where world_id=${wid}::uuid and status='in-progress'
-    union all select path_cells from garden_harvests where world_id=${wid}::uuid and status='in-progress'
-    union all select return_path_cells from garden_harvests where world_id=${wid}::uuid and status='in-progress'
-    union all select s->'path' from garden_harvests, jsonb_array_elements(stops) s where world_id=${wid}::uuid and status='in-progress'
-    union all select path_cells from science_activities where world_id=${wid}::uuid and status='in-progress'
+    select path_cells as path from science_activities where world_id=${wid}::uuid and status='in-progress'
     union all select path from trade_journeys where world_id=${wid}::uuid and returns_at>statement_timestamp()
   ) paths cross join lateral (
     -- Coordinates read once per point; the footprint is a constant VALUES list

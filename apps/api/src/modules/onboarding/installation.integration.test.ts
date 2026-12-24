@@ -463,7 +463,7 @@ describe('effective RC1 installation on isolated worlds', () => {
         const lots = await tx.selectFrom('depositExtractions').selectAll().where('worldId', '=', f.id).execute();
         expect(lots).toHaveLength(2);
         expect(lots.reduce((n, l) => n + l.workerCount, 0)).toBeLessThanOrEqual(15);
-        expect(lots.every((l) => l.workerCount > 0 && (l.pathCells?.length ?? 0) > 1)).toBe(true);
+        expect(lots.every((l) => l.workerCount > 0 && l.transportMs > 0)).toBe(true);
         expect(await stock()).toEqual(before);
         const economy = await beginVillageEconomy(
           tx,

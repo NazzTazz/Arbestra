@@ -1,4 +1,4 @@
-import { SyncV2ChangeSchema, travelDuration, type HarvestCancelReceipt, type TravelCell } from '@arbestra/contracts';
+import { SyncV2ChangeSchema, villageTripMs, type HarvestCancelReceipt } from '@arbestra/contracts';
 import { Value } from '@sinclair/typebox/value';
 import { randomUUID } from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
@@ -10,7 +10,12 @@ import { migrateToLatest } from '../../database/migrate.js';
 import { resetE2eState } from '../../database/reset-e2e.js';
 import { DEVELOPMENT_IDS } from '../../database/seed.js';
 import { clearWoodland } from './woodland.js';
-import { completeStoneExtractionAt, readStoneDeposit, startStoneExtraction } from './stone-extractions.js';
+import {
+  completeStoneExtractionAt,
+  readStoneDeposit,
+  startStoneExtraction,
+  stoneExtractionTestHooks,
+} from './stone-extractions.js';
 import { admitWorksites, createWorksite } from './worksites.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
 import { readVillageDepositDetails, ownedVillage, prepareWorksiteSelection, state } from '../villages/service.js';
@@ -157,7 +162,14 @@ async function neighbour(tx: Transaction<Database>, t: Date) {
   await cohort(tx, id, t);
   return { account, id };
 }
-const village = { worldId, villageId, widthCells: 2048, heightCells: 1024 };
+const village = {
+  worldId,
+  villageId,
+  widthCells: 2048,
+  heightCells: 1024,
+  anchorCellX: 1024,
+  anchorCellY: 512,
+};
 const stock = async (tx: Transaction<Database>, village: string = villageId) =>
   BigInt(
     (
@@ -285,9 +297,7 @@ it('shares a tree between two villages and lets only the owner debit its lot, at
 
 it('clears a case of two trees: ten lots of wood, two stumps removed one by one, then cleared and free', async () => {
   await fixture(async (tx, id, t) => {
-    const anchor = { cellX: 1024, cellY: 512 },
-      path = [anchor, { cellX: 1024, cellY: 513 }, cell],
-      transportMs = travelDuration(path, village);
+    const transportMs = villageTripMs({ cellX: 1024, cellY: 512 }, cell, village);
     const siteId = await createWorksite(
       tx,
       { worldId, villageId, through: t },
@@ -301,7 +311,7 @@ it('clears a case of two trees: ten lots of wood, two stumps removed one by one,
     const lots: Array<Awaited<ReturnType<typeof lot>>> = [];
     let at = t;
     for (let step = 0; step < 80 && lots.length < 12; step++) {
-      await admitWorksites(tx, { worldId, villageId, through: at }, village, async () => path);
+      await admitWorksites(tx, { worldId, villageId, through: at }, village);
       const running = await tx
         .selectFrom('depositExtractions')
         .selectAll()
@@ -374,15 +384,14 @@ it('refuses to finish a clearing while a tree or a stump stands', async () => {
 
 it('never fails a wake when a wood lot cannot leave: the next lot takes at most what the case holds', async () => {
   await fixture(async (tx, id, t) => {
-    const economy = { worldId, villageId, through: t },
-      path = [{ cellX: 1024, cellY: 512 }, { cellX: 1024, cellY: 513 }, cell];
+    const economy = { worldId, villageId, through: t };
     const siteId = await createWorksite(tx, economy, {
       commandId: randomUUID(),
       mode: 'cut',
       workerCap: 10,
       featureIds: [id],
     });
-    await admitWorksites(tx, economy, village, async () => path);
+    await admitWorksites(tx, economy, village);
     const first = await tx
       .selectFrom('depositExtractions')
       .selectAll()
@@ -431,7 +440,7 @@ it('lets a site wait when its departure is refused, instead of failing the wake 
     // The case is now out of the village's range: the departure refuses it.
     await tx.updateTable('worldCellOccupancies').set(far).where('featureId', '=', id).execute();
     await tx.updateTable('woodlandDeposits').set(far).where('featureId', '=', id).execute();
-    await admitWorksites(tx, economy, village, async () => [{ cellX: 1024, cellY: 512 }, far]);
+    await admitWorksites(tx, economy, village);
     expect(await tx.selectFrom('depositExtractions').select('id').where('worksiteId', '=', siteId).execute()).toEqual(
       [],
     );
@@ -484,7 +493,7 @@ it('ignores an old notification: a lot already debited or a deadline that is not
   });
 });
 
-it('serves woodland details and starts the existing API service on a tree, with a real path', async () => {
+it('serves woodland details and starts the existing API service on a tree', async () => {
   await fixture(async (tx, id, t) => {
     const source = {
       transaction: () => ({ execute: <T>(run: (tx: Transaction<Database>) => Promise<T>) => run(tx) }),
@@ -516,7 +525,8 @@ it('serves woodland details and starts the existing API service on a tree, with 
       1,
     );
     expect(result.extraction.resourceCode).toBe('wood');
-    expect(result.extraction.path.length).toBeGreaterThan(1);
+    expect(result.extraction.transportMs).toBe(details.transportMs);
+    expect(result.extraction.path).toEqual([]);
     expect(Date.parse(result.extraction.completesAt) - Date.parse(result.extraction.startedAt)).toBe(
       600000 + result.extraction.transportMs * 2,
     );
@@ -720,21 +730,20 @@ it('rolls back a felled tree, its debit, the delivery and the workers after an i
 
 // Slices 2c and 2d (docs/PLAN-BOIS-ARBRE-TRANCHE-2.md): designated trees in
 // commands, and the state of each tree exposed to the readers.
-const trail: TravelCell[] = [{ cellX: 1024, cellY: 512 }, { cellX: 1024, cellY: 513 }, cell];
 /** Runs a worksite lot by lot, each debited at its deadline, until it completes;
- * `real` admits it on the routes of production (stoneTravelPath). */
+ * `worker` admits it as the worker's wake does. */
 async function runSite(
   tx: Transaction<Database>,
   siteId: string,
   t: Date,
   max = 20,
-  paths: 'trail' | 'real' = 'trail',
+  admission: 'site' | 'worker' = 'site',
 ) {
   const lots: Array<Awaited<ReturnType<typeof lot>>> = [];
   let at = t;
   for (let step = 0; step < 160 && lots.length < max; step++) {
-    if (paths === 'real') await admitVillageWorksites(tx, { worldId, villageId, through: at });
-    else await admitWorksites(tx, { worldId, villageId, through: at }, village, async () => trail);
+    if (admission === 'worker') await admitVillageWorksites(tx, { worldId, villageId, through: at });
+    else await admitWorksites(tx, { worldId, villageId, through: at }, village);
     const running = await tx
       .selectFrom('depositExtractions')
       .selectAll()
@@ -877,19 +886,13 @@ it('refuses a tree the case does not have, and a cut designation of stumps only'
     const owned = await ownedVillage(tx, DEVELOPMENT_IDS.account, 'aube', villageId);
     const economy = { worldId, villageId, through: t };
     const select = (mode: 'cut' | 'clear', treeIndices: number[]) =>
-      prepareWorksiteSelection(
-        tx,
-        owned,
-        economy,
-        {
-          commandId: randomUUID(),
-          mode,
-          workerCap: 10,
-          featureIds: [id],
-          woodTrees: [{ featureId: id, treeIndices }],
-        },
-        async () => trail,
-      );
+      prepareWorksiteSelection(tx, owned, economy, {
+        commandId: randomUUID(),
+        mode,
+        workerCap: 10,
+        featureIds: [id],
+        woodTrees: [{ featureId: id, treeIndices }],
+      });
     const at = { featureId: id, cellX: cell.cellX, cellY: cell.cellY };
     // Tree 7 is not in the case; the stump (0) is left out of a cut, silently.
     expect(await select('cut', [1, 7, 0, 2])).toEqual({
@@ -905,19 +908,13 @@ it('refuses a tree the case does not have, and a cut designation of stumps only'
     expect(await select('clear', [0, 2])).toEqual({ included: [{ ...at, treeIndices: [0, 2] }], excluded: [] });
     // A designation must name a selected case.
     await expect(
-      prepareWorksiteSelection(
-        tx,
-        owned,
-        economy,
-        {
-          commandId: randomUUID(),
-          mode: 'cut',
-          workerCap: 10,
-          featureIds: [id],
-          woodTrees: [{ featureId: randomUUID(), treeIndices: [0] }],
-        },
-        async () => trail,
-      ),
+      prepareWorksiteSelection(tx, owned, economy, {
+        commandId: randomUUID(),
+        mode: 'cut',
+        workerCap: 10,
+        featureIds: [id],
+        woodTrees: [{ featureId: randomUUID(), treeIndices: [0] }],
+      }),
     ).rejects.toMatchObject({ statusCode: 400, code: 'WOOD_TREES_OUTSIDE_SELECTION' });
   }, 3);
 }, 60_000);
@@ -1141,7 +1138,7 @@ it('publishes the chunk of a case to the journal when a tree falls and when a st
           featureIds: [id],
           woodTrees: [{ featureId: id, treeIndices: [0] }],
         });
-        await admitWorksites(tx, economy, village, async () => trail);
+        await admitWorksites(tx, economy, village);
         const removal = await tx
           .selectFrom('depositExtractions')
           .selectAll()
@@ -1307,7 +1304,7 @@ it('queues trees for clearing through a gesture: the queue fells them, then remo
 // Staging, 29 October: every clearing gesture on a case of stumps only was
 // refused « Sans chemin » (unreachable). The route search took a case without
 // wood left for finished, although its stumps are still work to do.
-it('queues a case of stumps only for clearing, on a real path, then removes each stump and frees the case', async () => {
+it('queues a case of stumps only for clearing, admitted by the worker, then removes each stump and frees the case', async () => {
   await fixture(async (tx, id, t) => {
     await cut(tx, id, t, 2, { 0: 0, 1: 0 });
     expect(await readStoneDeposit(tx, worldId, id)).toMatchObject({ remainingAmount: 0, cleared: false });
@@ -1315,19 +1312,19 @@ it('queues a case of stumps only for clearing, on a real path, then removes each
       accepted: [{ key: id, resource: 'wood', amount: 0, treeIndices: [1, 0], woodMode: 'clear' }],
       refused: [],
     });
-    // The queue removes the stumps, in the designated order, on the routes of production.
-    const lots = await runSite(tx, await poolSite(tx), t, 20, 'real');
+    // The queue removes the stumps, in the designated order.
+    const lots = await runSite(tx, await poolSite(tx), t, 20, 'worker');
     expect(lotsOf(lots)).toEqual([
       [1, 0],
       [0, 0],
     ]);
-    expect(lots.every((l) => (l.pathCells?.length ?? 0) > 1)).toBe(true);
+    expect(lots.every((l) => l.transportMs === villageTripMs({ cellX: 1024, cellY: 512 }, cell, village))).toBe(true);
     expect(await readStoneDeposit(tx, worldId, id)).toMatchObject({ cleared: true, blocksCell: false });
     expect(await occupied(tx, id)).toBe(0);
   });
 }, 120_000);
 
-it('removes the stumps of a clearing once its last wood is cut, on a real path, instead of abandoning it', async () => {
+it('removes the stumps of a clearing once its last wood is cut, admitted by the worker, instead of abandoning it', async () => {
   await fixture(async (tx, id, t) => {
     // One lot of wood left on tree 0; tree 1 is a stump.
     await cut(tx, id, t, 2, { 0: 100, 1: 0 });
@@ -1336,7 +1333,7 @@ it('removes the stumps of a clearing once its last wood is cut, on a real path, 
       { worldId, villageId, through: t },
       { commandId: randomUUID(), mode: 'clear', workerCap: 10, featureIds: [id] },
     );
-    const lots = await runSite(tx, siteId, t, 20, 'real');
+    const lots = await runSite(tx, siteId, t, 20, 'worker');
     // Once the case had no wood left, its stumps were abandoned as unreachable.
     expect(await targetOf(tx, siteId)).toMatchObject({ status: 'completed', reason: 'goal-reached' });
     expect(lotsOf(lots)).toEqual([
@@ -1390,7 +1387,7 @@ it('cancels a gesture: its trees leave the queue, the lot under way only is deli
     const g = randomUUID();
     await gesture(local(tx), id, g, [2, 0, 1]);
     // The pool takes tree 2: its first lot is under way.
-    await admitWorksites(tx, { worldId, villageId, through: t }, village, async () => trail);
+    await admitWorksites(tx, { worldId, villageId, through: t }, village);
     const lots = await running(tx, id);
     expect(lotsOf(lots)).toEqual([[2, 100]]);
     const receipt = await cancelIn(tx, g);
@@ -1428,7 +1425,7 @@ it('cancels a gesture: its trees leave the queue, the lot under way only is deli
         .where('featureId', '=', id)
         .executeTakeFirstOrThrow(),
     ).toEqual({ status: 'completed', reason: 'goal-reached' });
-    await admitWorksites(tx, { worldId, villageId, through: lots[0]!.completesAt }, village, async () => trail);
+    await admitWorksites(tx, { worldId, villageId, through: lots[0]!.completesAt }, village);
     expect(await running(tx, id)).toEqual([]);
     expect(await tree(tx, id, 2)).toMatchObject({ remainingAmount: 400, reservedAmount: 0, stumpRemovedAt: null });
     expect(await tree(tx, id, 0)).toBeUndefined();
@@ -1441,7 +1438,7 @@ it('cancels a clearing under way: its lot is delivered, the trunk and its stump 
   await fixture(async (tx, id, t) => {
     const g = randomUUID();
     await gesture(local(tx), id, g, [1, 0], 'clear');
-    await admitWorksites(tx, { worldId, villageId, through: t }, village, async () => trail);
+    await admitWorksites(tx, { worldId, villageId, through: t }, village);
     const lots = await running(tx, id);
     expect(lotsOf(lots)).toEqual([[1, 100]]);
     expect((await cancelIn(tx, g)).trees).toEqual([
@@ -1452,7 +1449,7 @@ it('cancels a clearing under way: its lot is delivered, the trunk and its stump 
     // Like stopping a clearing (§8.2): no further lot, no stump removed.
     for (const hours of [0, 1, 24]) {
       const at = new Date(lots[0]!.completesAt.getTime() + hours * 3_600_000);
-      await admitWorksites(tx, { worldId, villageId, through: at }, village, async () => trail);
+      await admitWorksites(tx, { worldId, villageId, through: at }, village);
       expect(await running(tx, id)).toEqual([]);
     }
     expect(await tree(tx, id, 1)).toMatchObject({ remainingAmount: 400, stumpRemovedAt: null });
@@ -1495,7 +1492,7 @@ it('withdraws only the trees of the gesture from a case another gesture queued f
     expect(
       await tx.selectFrom('extractionWorksiteTargets').select('status').where('featureId', '=', id).execute(),
     ).toEqual([]);
-    await admitWorksites(tx, { worldId, villageId, through: t }, village, async () => trail);
+    await admitWorksites(tx, { worldId, villageId, through: t }, village);
     expect(await tx.selectFrom('depositExtractions').select('id').where('featureId', '=', id).execute()).toEqual([]);
     expect((await readExtractionPools(tx, worldId, villageId, ['wood']))[0]).toMatchObject({
       mobilized: 0,
@@ -1612,19 +1609,18 @@ async function race(firstIs: 'worker' | 'cancel') {
   const pid = async (tx: Transaction<Database>) =>
     (await tx.selectNoFrom(sql<number>`pg_backend_pid()`.as('pid')).executeTakeFirstOrThrow()).pid;
   let holder = 0;
-  /** The worker's wake: the village, then its admission, held at its route search when first. */
+  /** The worker's wake: the village, then its admission, held at the departure when first. */
   const worker = (hold: boolean) =>
     db.transaction().execute(async (tx) => {
       if (hold) holder = await pid(tx);
       else waiting(await pid(tx));
       const economy = await beginVillageEconomy(tx, worldId, villageId);
-      await admitWorksites(tx, economy, village, async () => {
-        if (hold) {
+      if (hold)
+        stoneExtractionTestHooks.beforeCoverage = async () => {
           ready();
           await gate;
-        }
-        return trail;
-      });
+        };
+      await admitWorksites(tx, economy, village);
       return undefined;
     });
   const cancel = (hold: boolean) =>
@@ -1681,6 +1677,7 @@ async function race(firstIs: 'worker' | 'cancel') {
     };
   } finally {
     release?.();
+    delete stoneExtractionTestHooks.beforeCoverage;
     await Promise.allSettled([first, second].filter((p) => p !== undefined));
     await resetE2eState(url);
     await dropGrove(id);

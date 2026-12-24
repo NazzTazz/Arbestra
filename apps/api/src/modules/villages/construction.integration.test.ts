@@ -266,7 +266,28 @@ it('creates only the requested building and debit, without reconciling unrelated
   expect(statements.join('\n')).not.toMatch(/reconcile|science_programs|processing_orders|exploitation_orders/i);
 });
 
-it('protects nearby equipment and sparse engaged paths without advancing their missions', async () => {
+/** A survey in progress: with the convoys, the only trips whose way the server keeps. */
+async function survey(path: Array<{ cellX: number; cellY: number }>) {
+  await db.insertInto('playerScience').values({ worldId, accountId }).execute();
+  await db
+    .insertInto('scienceActivities')
+    .values({
+      worldId,
+      villageId,
+      accountId,
+      kind: 'survey',
+      status: 'in-progress',
+      workerCount: 1,
+      workMs: 0,
+      startedAt: new Date(),
+      completesAt: new Date(Date.now() + 600000),
+      pathCells: sql`${JSON.stringify(path)}::jsonb`,
+      surveyCells: sql`'[]'::jsonb`,
+    })
+    .execute();
+}
+
+it('protects nearby equipment and the sparse path of a survey, not that of a harvest, without advancing them', async () => {
   const plan = {
     ...emptyInfrastructure(),
     equipment: [{ id: randomUUID(), x: 66 * 8, y: 64 * 8, quarterTurns: 0, version: 1 }],
@@ -296,35 +317,26 @@ it('protects nearby equipment and sparse engaged paths without advancing their m
       ])}::jsonb`,
     })
     .execute();
+  await survey([
+    { cellX: 60, cellY: 62 },
+    { cellX: 72, cellY: 62 },
+  ]);
   const before = await db.selectFrom('gardenHarvests').selectAll().where('worldId', '=', worldId).execute();
-  expect((await post(payload())).json().code, errors.at(-1)?.stack).toBe('ENGAGED_PASSAGE');
+  expect((await post(payload(66, 62))).json().code, errors.at(-1)?.stack).toBe('ENGAGED_PASSAGE');
+  // Across the recorded path of a harvest that left before 24 December 2026.
+  expect((await post(payload(66, 64))).statusCode, errors.at(-1)?.stack).toBe(201);
   expect((await post(payload(66, 66))).statusCode, errors.at(-1)?.stack).toBe(201);
   expect(await db.selectFrom('gardenHarvests').selectAll().where('worldId', '=', worldId).execute()).toEqual(before);
-  expect(await wood()).toBe(1975);
+  expect(await wood()).toBe(1950);
 });
 
 it('protects a sparse engaged path across the torus seam', async () => {
   await db.updateTable('villages').set({ anchorCellX: 0, anchorCellY: 0 }).where('id', '=', villageId).execute();
   await db.updateTable('worldCellOccupancies').set({ cellX: 0, cellY: 0 }).where('buildingId', '=', hallId).execute();
-  await db
-    .insertInto('gardenHarvests')
-    .values({
-      worldId,
-      villageId,
-      buildingId: hallId,
-      commandId: randomUUID(),
-      status: 'in-progress',
-      workerCount: 1,
-      reservedCarrots: 1,
-      startedAt: new Date(),
-      completesAt: new Date(Date.now() + 600000),
-      completedAt: null,
-      pathCells: sql`${JSON.stringify([
-        { cellX: 509, cellY: 0 },
-        { cellX: 3, cellY: 0 },
-      ])}::jsonb`,
-    })
-    .execute();
+  await survey([
+    { cellX: 509, cellY: 0 },
+    { cellX: 3, cellY: 0 },
+  ]);
   expect((await post(payload(-1, 0))).json().code, errors.at(-1)?.stack).toBe('ENGAGED_PASSAGE');
   expect(await wood()).toBe(2000);
 });

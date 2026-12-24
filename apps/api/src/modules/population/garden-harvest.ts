@@ -1,5 +1,4 @@
 import { sql, type Transaction } from 'kysely';
-import type { TravelCell } from '@arbestra/contracts';
 
 import type { Database } from '../../database/schema.js';
 import { assertSpatialCoverage } from '../worlds/spatial-locks.js';
@@ -20,7 +19,6 @@ export async function startGardenHarvest(
   cellY: number,
   commandId: string,
   through: Date,
-  path: TravelCell[] = [],
   transportMs = 0,
 ) {
   const repeated = await tx
@@ -89,7 +87,7 @@ export async function startGardenHarvest(
   if (buffer.amount === 0)
     throw new HttpError(409, 'GARDEN_EMPTY', 'Cette parcelle ne contient aucune carotte à récolter.');
   const completesAt = new Date(through.getTime() + durationMs);
-  await assertSpatialCoverage(tx, worldId, path, 'shared', 1, 'garden trip');
+  await assertSpatialCoverage(tx, worldId, [{ cellX, cellY }], 'shared', 1, 'garden trip');
   const harvest = await tx
     .insertInto('gardenHarvests')
     .values({
@@ -106,7 +104,7 @@ export async function startGardenHarvest(
       workerCount: 1,
       reservedCarrots: buffer.amount,
       transportMs,
-      pathCells: sql`${JSON.stringify(path)}::jsonb`,
+      pathCells: sql`'[]'::jsonb`,
     })
     .returning('id')
     .executeTakeFirstOrThrow();

@@ -8,7 +8,6 @@ import { migrateToLatest } from '../../database/migrate.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
 import { resetE2eState } from '../../database/reset-e2e.js';
 import { DEVELOPMENT_IDS } from '../../database/seed.js';
-import { HttpError } from '../../errors.js';
 import type { Database } from '../../database/schema.js';
 import { appendPoolTargets, changeExtractionPool, readExtractionPools } from '../deposits/extraction-pools.js';
 import { admitWorksites, changeWorksite } from '../deposits/worksites.js';
@@ -55,12 +54,7 @@ afterAll(async () => {
     });
   await db.destroy();
 }, 60000);
-const dimensions = { widthCells: 2048, heightCells: 1024 };
-const route = async () => [
-  { cellX: 1024, cellY: 512 },
-  { cellX: 1024, cellY: 513 },
-  { cellX: 1023, cellY: 514 },
-];
+const dimensions = { widthCells: 2048, heightCells: 1024, anchorCellX: 1024, anchorCellY: 512 };
 async function seed(tx: Transaction<Database>, count = 30) {
   await tx
     .selectFrom('villages')
@@ -184,7 +178,7 @@ it.each([false, true])(
           .insertInto('extractionWorksiteTargets')
           .values({ ...history, featureId: targets[1]!, ordinal: 0 })
           .execute();
-      await admitWorksites(tx, ctx, dimensions, route);
+      await admitWorksites(tx, ctx, dimensions);
       const jobs = await active(tx);
       expect(jobs).toHaveLength(2);
       expect(jobs.find((j) => j.worksiteId === consumer)?.featureId).toBe(targets[1]);
@@ -210,7 +204,7 @@ it('shares one wood queue between two consumers, excludes occupied targets and k
     await appendPoolTargets(tx, ctx, 'wood', targets);
     await changeExtractionPool(tx, ctx, { commandId: randomUUID(), resource: 'wood', action: 'people-up' });
     await changeExtractionPool(tx, ctx, { commandId: randomUUID(), resource: 'wood', action: 'sites-up' });
-    await admitWorksites(tx, ctx, dimensions, route);
+    await admitWorksites(tx, ctx, dimensions);
     const jobs = await active(tx);
     expect(jobs).toHaveLength(2);
     expect(new Set(jobs.map((j) => j.featureId)).size).toBe(2);
@@ -228,18 +222,18 @@ it('shares one wood queue between two consumers, excludes occupied targets and k
     expect(new Set(queued.map((t) => t.featureId)).size).toBe(4);
     for (const job of jobs) await completeStoneExtractionAt(tx, worldId, villageId, job.id, job.completesAt);
     const through = new Date(Math.max(...jobs.map((j) => j.completesAt.getTime())));
-    await admitWorksites(tx, { ...ctx, through }, dimensions, route);
+    await admitWorksites(tx, { ...ctx, through }, dimensions);
     expect((await active(tx)).reduce((n, j) => n + j.workerCount, 0)).toBeLessThanOrEqual(5);
   });
 });
 
-it('does not search or transfer a target when engaged teams already consume the whole pool budget', async () => {
+it('does not transfer a target when engaged teams already consume the whole pool budget', async () => {
   await db.transaction().execute(async (tx) => {
     const { ctx, targets } = await seed(tx);
     await appendPoolTargets(tx, ctx, 'wood', targets.slice(0, 2));
     for (const action of ['people-up', 'sites-up', 'people-up', 'sites-up'] as const)
       await changeExtractionPool(tx, ctx, { commandId: randomUUID(), resource: 'wood', action });
-    await admitWorksites(tx, ctx, dimensions, route);
+    await admitWorksites(tx, ctx, dimensions);
     const engaged = await active(tx);
     expect(engaged).toHaveLength(2);
     expect(engaged.reduce((n, e) => n + e.workerCount, 0)).toBe(10);
@@ -253,147 +247,10 @@ it('does not search or transfer a target when engaged teams already consume the 
         .where('featureId', '=', targets[2]!)
         .orderBy('worksiteId')
         .execute();
-    const before = await rows(),
-      search = vi.fn(route);
-    await admitWorksites(tx, ctx, dimensions, search);
-    expect(search).not.toHaveBeenCalled();
+    const before = await rows();
+    await admitWorksites(tx, ctx, dimensions);
     expect(await active(tx)).toEqual(engaged);
     expect(await rows()).toEqual(before);
-  });
-});
-
-it.each(['NAVIGATION_BUSY', 'NAVIGATION_UNAVAILABLE'])(
-  'defers an automatic pool departure on %s without losing its target or blocking the village',
-  async (code) => {
-    await db.transaction().execute(async (tx) => {
-      const { ctx, targets } = await seed(tx);
-      await appendPoolTargets(tx, ctx, 'wood', [targets[0]!]);
-      const tasks = () =>
-        tx
-          .selectFrom('scheduledTasks')
-          .selectAll()
-          .where('worldId', '=', worldId)
-          .where('taskType', '=', 'deposit.worksite.wake')
-          .orderBy('id')
-          .execute();
-      const existingTasks = await tasks();
-      const rows = () =>
-        tx
-          .selectFrom('extractionWorksiteTargets')
-          .selectAll()
-          .where('worldId', '=', worldId)
-          .where('villageId', '=', villageId)
-          .orderBy('worksiteId')
-          .orderBy('ordinal')
-          .execute();
-      const before = await rows(),
-        search = vi.fn(async () => {
-          throw new HttpError(503, code, 'Navigation temporarily busy');
-        });
-      await admitWorksites(tx, ctx, dimensions, search);
-      expect(search).toHaveBeenCalledTimes(1);
-      expect(await active(tx)).toHaveLength(0);
-      expect(await rows()).toEqual(before);
-      const deposit = await tx
-        .selectFrom('woodlandDeposits')
-        .select('reservedAmount')
-        .where('worldId', '=', worldId)
-        .where('featureId', '=', targets[0]!)
-        .executeTakeFirstOrThrow();
-      expect(Number(deposit.reservedAmount)).toBe(0);
-      const site = await tx
-        .selectFrom('extractionWorksites')
-        .selectAll()
-        .where('worldId', '=', worldId)
-        .where('villageId', '=', villageId)
-        .where('poolResource', '=', 'wood')
-        .executeTakeFirstOrThrow();
-      expect(site.waitReason).toBe('navigation-busy');
-      expect(site.nextWakeAt!.getTime()).toBeGreaterThan(ctx.through.getTime());
-      const scheduled = await tasks();
-      expect(scheduled).toHaveLength(existingTasks.length + 1);
-      expect(scheduled.filter((t) => existingTasks.some((old) => old.id === t.id))).toEqual(existingTasks);
-      await admitWorksites(tx, ctx, dimensions, search);
-      expect(search).toHaveBeenCalledTimes(1);
-      expect(await tasks()).toEqual(scheduled);
-      await admitWorksites(tx, { ...ctx, through: site.nextWakeAt! }, dimensions, route);
-      expect(await active(tx)).toHaveLength(1);
-      expect((await active(tx))[0]).toMatchObject({ featureId: targets[0], workerCount: 5 });
-      expect(await tasks()).toEqual(scheduled);
-    });
-  },
-);
-
-it('waits on a search budget, retries at three wakes, then abandons the target with its reason (T2b, §8.8)', async () => {
-  await db.transaction().execute(async (tx) => {
-    const { ctx, targets } = await seed(tx);
-    await appendPoolTargets(tx, ctx, 'wood', [targets[0]!, targets[1]!]);
-    const site = () =>
-      tx
-        .selectFrom('extractionWorksites')
-        .selectAll()
-        .where('worldId', '=', worldId)
-        .where('villageId', '=', villageId)
-        .where('poolResource', '=', 'wood')
-        .executeTakeFirstOrThrow();
-    const target = (featureId: string) =>
-      tx
-        .selectFrom('extractionWorksiteTargets')
-        .select(['status', 'reason', 'budgetWakes'])
-        .where('worldId', '=', worldId)
-        .where('featureId', '=', featureId)
-        .executeTakeFirstOrThrow();
-    // The first target exhausts its budget every time; the second is found.
-    const search = vi.fn(async (featureId: string) => {
-      if (featureId === targets[0]) throw new HttpError(503, 'NAVIGATION_BUDGET', 'Budget');
-      return route();
-    });
-    // Order of the pool: the nearest first. Make the first target the one tried.
-    let through = ctx.through;
-    for (let wake = 1; wake <= worksiteService.BUDGET_WAKES; wake++) {
-      await admitWorksites(tx, { ...ctx, through }, dimensions, search);
-      expect(await target(targets[0]!)).toEqual({ status: 'pending', reason: null, budgetWakes: wake });
-      const waiting = await site();
-      expect(waiting.waitReason).toBe('navigation-budget');
-      expect(await active(tx)).toHaveLength(0);
-      // Before the wake, no search at all.
-      const calls = search.mock.calls.length;
-      await admitWorksites(tx, { ...ctx, through: new Date(waiting.nextWakeAt!.getTime() - 1) }, dimensions, search);
-      expect(search.mock.calls.length).toBe(calls);
-      through = waiting.nextWakeAt!;
-    }
-    // The third wake fails as well: abandoned with reason `budget`, never
-    // `unreachable`, and the pool moves on to the next target.
-    await admitWorksites(tx, { ...ctx, through }, dimensions, search);
-    expect(await target(targets[0]!)).toEqual({ status: 'abandoned', reason: 'budget', budgetWakes: 3 });
-    expect(await active(tx)).toHaveLength(1);
-    expect((await active(tx))[0]).toMatchObject({ featureId: targets[1] });
-    expect(search.mock.calls.filter(([id]) => id === targets[0])).toHaveLength(worksiteService.BUDGET_WAKES + 1);
-  });
-});
-
-it('resets the budget wakes of a target once its path is found', async () => {
-  await db.transaction().execute(async (tx) => {
-    const { ctx, targets } = await seed(tx);
-    await appendPoolTargets(tx, ctx, 'wood', [targets[0]!]);
-    await admitWorksites(tx, ctx, dimensions, async () => {
-      throw new HttpError(503, 'NAVIGATION_BUDGET', 'Budget');
-    });
-    const { nextWakeAt } = await tx
-      .selectFrom('extractionWorksites')
-      .select('nextWakeAt')
-      .where('worldId', '=', worldId)
-      .where('poolResource', '=', 'wood')
-      .executeTakeFirstOrThrow();
-    await admitWorksites(tx, { ...ctx, through: nextWakeAt! }, dimensions, route);
-    expect(await active(tx)).toHaveLength(1);
-    const row = await tx
-      .selectFrom('extractionWorksiteTargets')
-      .select(['status', 'budgetWakes'])
-      .where('worldId', '=', worldId)
-      .where('featureId', '=', targets[0]!)
-      .executeTakeFirstOrThrow();
-    expect(row).toEqual({ status: 'pending', budgetWakes: 0 });
   });
 });
 
@@ -410,7 +267,7 @@ it('feeds all active workers without losing assignments, respects quotas and rot
     await appendPoolTargets(tx, ctx, 'wood', targets);
     for (const action of ['people-up', 'sites-up', 'people-up', 'sites-up', 'people-up', 'people-up'] as const)
       await changeExtractionPool(tx, ctx, { commandId: randomUUID(), resource: 'wood', action });
-    await admitWorksites(tx, ctx, dimensions, route);
+    await admitWorksites(tx, ctx, dimensions);
     const jobs = await active(tx);
     expect(jobs.reduce((n, j) => n + j.workerCount, 0)).toBe(25);
     const before = await tx
@@ -472,11 +329,11 @@ it('keeps queued targets at zero sites and resumes without changing another reso
     const { ctx, targets } = await seed(tx);
     await appendPoolTargets(tx, ctx, 'wood', targets);
     await changeExtractionPool(tx, ctx, { commandId: randomUUID(), resource: 'wood', action: 'sites-down' });
-    await admitWorksites(tx, ctx, dimensions, route);
+    await admitWorksites(tx, ctx, dimensions);
     expect(await active(tx)).toHaveLength(0);
     expect((await readExtractionPools(tx, worldId, villageId))[0]).toMatchObject({ siteCount: 0, pendingTargets: 4 });
     await changeExtractionPool(tx, ctx, { commandId: randomUUID(), resource: 'wood', action: 'sites-up' });
-    await admitWorksites(tx, ctx, dimensions, route);
+    await admitWorksites(tx, ctx, dimensions);
     expect(await active(tx)).toHaveLength(1);
     expect((await readExtractionPools(tx, worldId, villageId))[1]).toMatchObject({ resource: 'stone', mobilized: 0 });
   });
@@ -643,7 +500,7 @@ it('replaces an idle-directed extraction team before its former members can depa
   await db.transaction().execute(async (tx) => {
     const { ctx, targets } = await seed(tx, 15);
     await appendPoolTargets(tx, ctx, 'wood', targets);
-    await admitWorksites(tx, ctx, dimensions, route);
+    await admitWorksites(tx, ctx, dimensions);
     const job = (await active(tx))[0]!;
     const old = await tx
       .selectFrom('populationCohorts')
@@ -659,7 +516,7 @@ it('replaces an idle-directed extraction team before its former members can depa
     ).rejects.toMatchObject({ code: 'WORKSITE_POOL_MANAGED' });
     await completeStoneExtractionAt(tx, worldId, villageId, job.id, job.completesAt);
     const next = { ...ctx, through: job.completesAt };
-    await admitWorksites(tx, next, dimensions, route);
+    await admitWorksites(tx, next, dimensions);
     const replacement = (await active(tx))[0]!;
     expect(replacement.id).not.toBe(job.id);
     expect(replacement.workerCount).toBe(5);
@@ -711,7 +568,7 @@ it('shares stone targets between distinct consumers and keeps an engaged lot whe
     }
     await appendPoolTargets(tx, ctx, 'stone', targets);
     await changeExtractionPool(tx, ctx, { commandId: randomUUID(), resource: 'stone', action: 'sites-up' });
-    await admitWorksites(tx, ctx, dimensions, route);
+    await admitWorksites(tx, ctx, dimensions);
     const jobs = await active(tx);
     expect(jobs).toHaveLength(2);
     expect(new Set(jobs.map((j) => j.featureId)).size).toBe(2);
@@ -931,7 +788,7 @@ it('keeps the designated trees of a queued case when another consumer of the que
         .orderBy('createdAt')
         .orderBy('id')
         .execute();
-      await admitWorksites(tx, ctx, dimensions, route);
+      await admitWorksites(tx, ctx, dimensions);
       // The second consumer takes the case over, with its designation.
       expect((await active(tx)).find((job) => job.featureId === targets[1])).toMatchObject({
         worksiteId: sites[1]!.id,

@@ -13,7 +13,6 @@ import {
   buildingAccesses,
   canWalkSpawnSegment,
   type BuildingAccessState,
-  type TravelCell,
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
@@ -216,23 +215,17 @@ export async function auditTerrainVertices(db: Kysely<Database>, worldId: string
       }
     }
   }
-  // Extraction clocks depend on horizontal distance. Keep their contracts and
-  // deadlines unchanged, provided the complete outward/return corridor survives.
-  const extractions = await db
-    .selectFrom('depositExtractions')
-    .select(['id', 'pathCells'])
-    .where('worldId', '=', worldId)
-    .where('completedAt', 'is', null)
-    .execute();
-  const lostPath = (path: TravelCell[]) =>
-    path.some(
-      (p, i) => i > 0 && losesPassage({ x: path[i - 1]!.cellX, y: path[i - 1]!.cellY }, { x: p.cellX, y: p.cellY }),
-    );
-  for (const extraction of extractions) {
-    stats.extractions++;
-    if (!extraction.pathCells?.length || lostPath(extraction.pathCells))
-      issues.push(`Trajet d’extraction à préserver : ${extraction.id}`);
-  }
+  // An extraction lasts the straight distance to its target, whatever the ground: nothing to preserve.
+  stats.extractions = Number(
+    (
+      await db
+        .selectFrom('depositExtractions')
+        .select((eb) => eb.fn.countAll().as('count'))
+        .where('worldId', '=', worldId)
+        .where('completedAt', 'is', null)
+        .executeTakeFirstOrThrow()
+    ).count,
+  );
   // Other persisted contracts must finish under the model which quoted them.
   for (const table of ['tradeDeliveries', 'gardenHarvests', 'scienceActivities'] as const) {
     const active = await db

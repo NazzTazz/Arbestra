@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { travelDuration } from '@arbestra/contracts';
+import { villageTripMs } from '@arbestra/contracts';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase } from '../../database/connection.js';
@@ -335,7 +335,7 @@ describe.sequential('stone regression proofs', () => {
     expect(all.cohorts.reduce((n, cohort) => n + cohort.memberCount, 0)).toBe(15);
   });
 
-  it('records the stone route and adds both journeys to the work deadline', async () => {
+  it('adds both journeys, as the crow flies, to the work deadline and records no route', async () => {
     const id = await stone();
     const result = await startVillageStoneExtraction(
       db,
@@ -347,8 +347,10 @@ describe.sequential('stone regression proofs', () => {
       1,
     );
     const work = result.extraction;
-    expect(work.path.length).toBeGreaterThan(1);
-    expect(work.transportMs).toBe(travelDuration(work.path, { widthCells: 2048, heightCells: 1024 }));
+    expect(work.path).toEqual([]);
+    expect(work.transportMs).toBe(
+      villageTripMs({ cellX: 1024, cellY: 512 }, result.deposit, { widthCells: 2048, heightCells: 1024 }),
+    );
     expect(Date.parse(work.completesAt) - Date.parse(work.startedAt)).toBe(600_000 + work.transportMs * 2);
     const detail = await getStoneDepositDetails(db, DEVELOPMENT_IDS.account, 'aube', villageId, id);
     expect(detail.eligibility.workerOptions[0]?.durationMs).toBe(600_000 + work.transportMs * 2);
