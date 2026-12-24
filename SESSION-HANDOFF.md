@@ -16,6 +16,7 @@ Index court : une ligne par chantier, le détail est dans la spec ou l'inventair
 
 Ordre proposé et dépendances : [feuille de route](docs/ROADMAP.md) (4 novembre).
 
+- **Équilibrage économique** ([spec](docs/SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md)) : jardins ÷10, puis repas automatiques et Oracle à réserves ; direction validée le 24 décembre, rien de codé.
 - **Test de charge** : deux passages sur staging le 15 novembre (2, 5, 10 bots), avant et après T1 et T2 (`staging-2026.11.15.1`) : commandes, verrou de navigation et scheduler nettement mieux, la présentation (réseau « tous buts ») reste saturée dès 5 bots ; bots laissés en place ; [résultats](docs/TEST-DE-CHARGE.md) §12 et §13, décisions §9.
 
 - **Voirie** (S5 et S6 après l'alpha, décision du 3 novembre) : S5 (factory : buissons, tonneau, modèles de placette 2 × 2 et de place 3 × 3 avec leurs ancrages ; Tristan modélise les éléments dans Blender), S6 (achat des places dans le HUD), un accessoire manuel peut remplacer un brasero automatique (souhait validé).
