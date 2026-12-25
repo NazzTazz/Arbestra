@@ -73,7 +73,7 @@ La [documentation d’exploitation](docs/architecture/operations.md) décrit les
 
 ## Travail avec les agents
 
-Commencer par [AGENTS.md](./AGENTS.md) et l'état courant de [SESSION-HANDOFF.md](./SESSION-HANDOFF.md). Le [workflow de tranche](./docs/AGENT-WORKFLOW.md) précise les statuts, la validation et le format de passation.
+Commencer par [AGENTS.md](./AGENTS.md) et l'état des environnements dans [SESSION-HANDOFF.md](./SESSION-HANDOFF.md). Le travail en cours est dans les [tickets](https://github.com/NazzTazz/Arbestra/issues). Le [workflow de tranche](./docs/AGENT-WORKFLOW.md) précise les statuts, la validation et le format de passation.
 
 Les conventions durables sont dans [docs/architecture](./docs/architecture/README.md). Les specs prospectives y sont signalées séparément du code livré.
 

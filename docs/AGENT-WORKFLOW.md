@@ -10,7 +10,8 @@ Ce document complète [AGENTS.md](../AGENTS.md). Objectif : passer d'une intenti
 | Spec de tranche | Cible bornée, invariants, décisions validées et points ouverts. Une proposition n'est pas automatiquement approuvée. |
 | Code, migrations et contrats actuels | Preuve de ce qui existe. Un écart avec la cible doit être résolu ou signalé, pas rationalisé. |
 | `docs/architecture/` | Conventions durables et comportement implémenté, sauf statut prospectif explicite. |
-| `SESSION-HANDOFF.md` | Index de reprise court et daté ; liens vers preuves et travail courant. |
+| Tickets et pull requests GitHub | Travail à faire, à valider, à trancher ; preuves de chaque livraison. Règles dans [AGENTS.md](../AGENTS.md). |
+| `SESSION-HANDOFF.md` | Environnements et repères durables. |
 | Handoffs/reviews datés et contexte historique | Preuves au moment de leur rédaction, contexte et pistes. Pas des instructions éternelles. |
 
 Si deux documents se contredisent, vérifier leur date, leur statut et la conversation. Corriger une note obsolète lorsqu'on connaît la décision ; demander uniquement si le conflit porte sur un choix produit réellement indécidable.
@@ -55,6 +56,8 @@ Statuts : **en cadrage**, **prête à implémenter**, **en cours**, **implément
 
 ## Handoff minimal à copier et remplir
 
+Pour une tranche livrée par PR, la description de la PR en tient lieu. Ce modèle sert à passer un travail inachevé, en commentaire du ticket.
+
 ```markdown
 # Handoff — nom de la tranche
 
@@ -88,8 +91,8 @@ Pas besoin d'un journal de chaque commande ni d'une liste générale de dangers 
 
 ## Prompts de passage de relais
 
-**Implémentation :** « Lis AGENTS.md, le handoff courant et cette spec. Implémente la tranche et vérifie ses critères. Prends les décisions techniques locales ; isole les décisions produit manquantes. Termine les corrections nécessaires dans le périmètre. [Commit/push autorisé ou non.] »
+**Implémentation :** « Lis AGENTS.md, le ticket et cette spec. Implémente la tranche et vérifie ses critères. Prends les décisions techniques locales ; isole les décisions produit manquantes. Termine les corrections nécessaires dans le périmètre. [Commit/push autorisé ou non.] »
 
 **Revue seule :** « Confronte cette spec au diff actuel et aux preuves. Identifie les réserves qui empêchent l'acceptation, avec un scénario et les chemins concernés. N'implémente pas. Distingue observations, inférences et comportements reproduits. »
 
-**Finition :** « Reprends les réserves de cette revue, corrige-les et valide la tranche sans élargir son architecture. Mets à jour le handoff avec les preuves réellement obtenues. [Commit/push autorisé ou non.] »
+**Finition :** « Reprends les réserves de cette revue, corrige-les et valide la tranche sans élargir son architecture. Mets à jour la PR avec les preuves réellement obtenues. [Commit/push autorisé ou non.] »

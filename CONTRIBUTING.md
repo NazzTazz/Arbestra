@@ -97,8 +97,8 @@ Les détails (organisation du code, commande de bout en bout, pièges connus) so
 
 | Tu cherches… | Va voir |
 |---|---|
-| Ce qui est prévu, dans quel ordre | [Feuille de route](docs/ROADMAP.md) : ordre proposé et dépendances, réordonnable par Tristan. |
-| L'état du travail en cours | [SESSION-HANDOFF.md](SESSION-HANDOFF.md) : index court, une ligne par chantier. |
+| Ce qui est prévu, dans quel ordre | Les [jalons](https://github.com/NazzTazz/Arbestra/milestones) et la [feuille de route](docs/ROADMAP.md). |
+| L'état du travail en cours | Les [tickets](https://github.com/NazzTazz/Arbestra/issues) et les [pull requests](https://github.com/NazzTazz/Arbestra/pulls). |
 | Les règles durables du code | [Index d'architecture](docs/architecture/README.md). |
 | Comment une fonctionnalité doit se comporter | Les specs `docs/SPEC-*.md`. Une spec décrit une **cible**, pas forcément ce qui est déjà livré : le code fait foi pour l'existant. |
 | Ce qui est connu comme imparfait | [Registre de dette technique](docs/DETTE-TECHNIQUE.md). |
@@ -115,7 +115,7 @@ Les détails (organisation du code, commande de bout en bout, pièges connus) so
 5. **Fais de petits commits**, avec un message en anglais, une ligne, à l'impératif, dans le style de `git log --oneline` (par exemple `Fix the Android render resolution`).
 6. **Ouvre une PR vers `main`.** Le modèle de PR te guide : quoi, pourquoi, comment tu l'as vérifié, captures si c'est visuel.
 7. **Attends une CI verte.** Elle contrôle le formatage, le lint, le typecheck et toute la suite de tests. Une PR dont la CI est rouge n'est pas relue en détail ; si le rouge te semble sans rapport avec ton changement, dis-le dans la PR.
-8. **Relecture.** Tristan ou un agent relit, demande parfois des changements. Rien de personnel : même le code de Tristan est relu.
+8. **Relecture.** Tristan ou un agent relit, demande parfois des changements. Rien de personnel : Tristan et ses agents passent aussi par des PR.
 
 Les tranches de travail (d'une idée à une livraison) suivent le [workflow des tranches](docs/AGENT-WORKFLOW.md). Tu n'as pas à le suivre en détail pour une petite contribution, mais il explique le vocabulaire (« tranche », « à valider », « spec »).
 
@@ -140,7 +140,7 @@ Elles viennent de [AGENTS.md](AGENTS.md), en version humaine.
 Une grande partie du code a été écrite par des agents d'IA, pilotés par Tristan. Pour que tout le monde (humain ou agent) travaille avec les mêmes règles :
 
 - [AGENTS.md](AGENTS.md) est le **mode d'emploi du dépôt**, lu par les agents à chaque reprise ; il est utile aux humains aussi. Si une règle de ce `CONTRIBUTING.md` et celle d'`AGENTS.md` se contredisent sur un point technique, signale-le dans une issue.
-- [SESSION-HANDOFF.md](SESSION-HANDOFF.md) est le **passage de relais** : une ligne par chantier, avec son statut et un lien vers la spec. Les preuves détaillées vivent dans les specs et dans les messages de commit, pas dans ce fichier. Si ta PR termine ou fait avancer un chantier listé, ajoute ou ajuste **une seule ligne** ; sinon, n'y touche pas.
+- [SESSION-HANDOFF.md](SESSION-HANDOFF.md) décrit les environnements et les repères durables. Tu n'as pas à y toucher : l'avancement se lit dans les tickets et les PR, et les preuves vont dans la description de ta PR.
 - Les statuts (**proposé**, **validé**, **à valider**, **ouvert**, **hors scope**) ont un sens précis ; voir le [workflow](docs/AGENT-WORKFLOW.md). Une livraison reste « à valider » tant que Tristan n'a pas fait sa recette.
 - Tu peux t'aider d'un assistant d'IA pour contribuer. Tu restes responsable de ce que tu proposes : relis-le, comprends-le, teste-le, et dis-le dans la PR si une part importante a été générée.
 - Le travail en cours se montre sur le dev local ; l'alpha publique ne reçoit que des tranches terminées et validées.
