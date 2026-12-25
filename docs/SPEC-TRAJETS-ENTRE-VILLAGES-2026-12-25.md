@@ -1,6 +1,6 @@
 # Trajets entre villages : contrôler le sol une fois, chercher sur une grille
 
-25 décembre 2026, base relue : `e71f3ea`. Ticket [nᵒ 26](https://github.com/NazzTazz/Arbestra/issues/26). Statut : **décisions du §2 validées par Tristan le 25 décembre, rien n'est codé**. La conception (§5) est en contre-revue ; la tranche 1 commence après.
+25 décembre 2026, base relue : `e71f3ea`. Ticket [nᵒ 26](https://github.com/NazzTazz/Arbestra/issues/26). Statut : **décisions du §2 validées par Tristan le 25 décembre, rien n'est codé**. Conception (§5) corrigée le même jour après une contre-revue (§8) ; la tranche 1 est prête à commencer.
 
 Suite de R3d ([trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md), §8 et §9) et de C4 ([feuille de route 2027](ROADMAP-2027.md), §3). Les trajets à l'intérieur d'un village n'en font pas partie : ils ont [leur spec](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md).
 
@@ -76,37 +76,58 @@ Recherche seule, sans lecture en base. Les longueurs de la grille partent de la 
 - **Après un trait de terraformation** de 10 sommets : 144 passages à revoir, 16 ms.
 - **Une seule recherche donne la distance vers tous les villages** : 0,08 à 0,36 s.
 
-Un prototype de 150 lignes, un seul monde, trois paires avec un chemin. Les verdicts n'ont pas été comparés à grande échelle avec la recherche actuelle : c'est la première tâche de la tranche 1.
+Un petit prototype, un seul monde, trois paires avec un chemin. Les verdicts n'ont pas été comparés à grande échelle avec la recherche actuelle : c'est un critère de la tranche 1.
+
+### 4.1 Second essai : une grille livrée toute faite
+
+Proposé par la contre-revue (§8), puis essayé. Tous les mondes en service partagent la même géographie, imposée par `context.ts`. La grille du sol nu est donc calculée une fois pour toutes, et chaque monde ne recontrôle que les cases qu'il a modifiées.
+
+| Monde | Modifications | Cases recontrôlées | Temps | Écarts avec la grille calculée en entier |
+|---|---|---|---|---|
+| Base locale de charge | 80 sommets, 3 arbres | 514 | 0,6 s | **0 sur 131 072** |
+| Dev (`rc1-dev`) | 896 sommets, 12 terrasses, 353 arbres | 2 501 | 1,7 s | **0 sur 131 072** |
+
+Le fichier pèse 131 Ko, 19 Ko compressé. Ce temps ne se paie qu'une fois par démarrage du serveur ; ensuite, seules les nouvelles modifications comptent.
 
 ## 5. Conception
 
 ### 5.1 La grille du sol
 
-- **Contenu** : pour chaque case, ses passages vers l'est, le sud-est, le sud et le sud-ouest ; un octet par case, soit 131 Ko pour le monde. C'est le format actuel de `ChunkNavigationCache`, avec les mêmes contrôles (`canWalkSpawnSegment`) : on marche exactement là où l'on marche aujourd'hui.
-- **Physique seulement** : eau, pente, rochers, troncs. Aucun bâtiment, aucune parcelle.
-- **Rangement** : une ligne par secteur en base, relue par le worker, gardée en mémoire. Le remplissage se fait en tâche de fond, secteur par secteur (environ une demi-seconde chacun), après le déploiement et à la création d'un monde. Tant qu'un passage n'est pas connu, la recherche le contrôle elle-même : le jeu fonctionne pendant le remplissage, à la vitesse d'aujourd'hui.
-- **Mise à jour** : seuls les changements du sol (sommets, terrasses, arbres abattus, souches retirées) remettent leurs passages à « inconnu », autour des cases touchées. Les déclencheurs de la migration 046 connaissent déjà ces cases ; il faut y séparer le sol des emprises. À écrire en ajout seul, comme les versions actuelles, pour ne pas créer d'interblocage avec les gisements.
+- **Contenu** : pour chaque case, ses passages vers l'est, le sud-est, le sud et le sud-ouest, de centre à centre ; un octet par case. Même contrôle qu'aujourd'hui (`canWalkSpawnSegment`), sur le sol seul : eau, pente, rochers, troncs. Ni bâtiment, ni parcelle, ni route.
+- **Base livrée dans le dépôt**, produite par un script. Un test de la CI vérifie son empreinte, celle de la géographie et celle des règles du sol : si la physique change sans que le fichier soit refait, la CI échoue.
+- **Écarts d'un monde** : à chaque calcul, le worker reçoit déjà les sommets, les terrasses et les arbres modifiés, lus dans un seul instantané de la base. Il les compare à ceux du calcul précédent et ne recontrôle que les cases autour de ce qui diffère.
+- **Ni migration, ni table, ni déclencheur** : ce qui périme la grille est la donnée elle-même, donc aucun écrivain du sol ne peut être oublié.
+- **Anciens mondes de test** (`legacy`, sans relief) : grille calculée à la volée depuis leurs codes de terrain. Coût à vérifier.
 
 ### 5.2 Le masque
 
-Lu à chaque calcul : emprises et chantiers de nivellement (fermés), parcelles (prix ×30, décision 30), accessoires de route (fermés), cases de route (0,7). Les bâtiments de départ et d'arrivée ouvrent leur porte, comme aujourd'hui.
+Relu à chaque calcul : emprises et chantiers (fermés), jardins en service (prix ×30, décision 30), jardins en travaux (fermés, comme pour les habitants), accessoires de route (fermés), cases de route (0,7).
 
-Coût mesuré aujourd'hui avec 1 062 cases occupées : au plus 0,5 s, pour un chargement qui lit bien davantage. À remesurer avec 25 000 cases, soit une centaine de gros villages.
+Coût mesuré avec 1 062 cases occupées : au plus 0,5 s, pour un chargement qui lit bien davantage. À remesurer avec 25 000 cases, soit une centaine de gros villages.
 
 ### 5.3 La recherche
 
-- Une seule fonction pour le marché et les expéditions, dans `packages/contracts`, à partir de la recherche à la case de `village-search.ts` (8 directions, pas de passage entre deux coins, point libre dans une case boisée), étendue de la région au monde entier.
-- Mêmes entrées, même chemin : les égalités se tranchent par coordonnées.
-- Trois réponses : un chemin, aucun chemin (prouvé, toutes les cases accessibles ont été vues), ou une erreur technique. « Occupé » n'est plus utilisé que pour une vraie attente.
-- Le chemin trouvé reste gardé avec les versions de ses secteurs, et revérifié à l'admission, comme aujourd'hui. Les expéditions adoptent cette règle à la place de la version unique du monde.
+- **Une fonction neuve et courte** pour le marché et les expéditions, dans `packages/contracts` : elle va de centre de case en centre de case, dans 8 directions, sans passer entre deux coins. `village-search.ts` ne convient pas : une seule case d'arrivée, une cible occupée toujours admise, et des points décalés que l'octet ne contient pas.
+- **Départ et arrivée** : par les portes des hôtels de ville, plusieurs possibles de chaque côté. Près des extrémités, un raccord fin et borné, comme aujourd'hui, pour une porte étroite ou une cible coincée entre des arbres.
+- **Cible d'une expédition** : refusée si sa case est occupée ou si son centre est pris, comme aujourd'hui.
+- **Déterminisme** : mêmes entrées, même chemin ; les égalités se tranchent par coordonnées.
+- **Trois réponses** : un chemin, aucun chemin, ou une erreur technique. « Occupé » ne sert plus que pour une vraie attente.
+- **« Aucun chemin » veut dire : aucun chemin de case en case.** Un passage plus fin qu'une case, loin des extrémités, n'est plus vu. Sur le dev, 1 459 cases sur 89 135 sont isolées par la grille ; la recherche fine actuelle en atteint 27 sur 150 essayées, à 7 cases au plus, ce que le raccord doit couvrir.
+- **Validité** : un chemin trouvé garde les versions de ses secteurs, revérifiées à l'admission, comme aujourd'hui. Les expéditions adoptent cette règle. Un « aucun chemin » n'a pas de secteurs : il est revérifié avec la version du monde, et recalculé si elle a bougé.
+- **Clé du cache** : l'empreinte de la grille de base y remplace `HIERARCHICAL_ROUTE_VERSION`.
 
-### 5.4 Ce qui disparaît
+### 5.4 Ce que les expéditions doivent changer
 
-`hierarchical-route.ts`, la recherche au huitième de case de `route-planner.ts`, la réparation d'un ancien chemin, le second essai `preferShortest`, les tables `navigation_chunk_crossings` et `navigation_chunk_meshes`. Jusqu'à 900 lignes hors tests, dont quelques fonctions encore utiles à garder.
+- `finaliseExpedition` refuse aujourd'hui tout pas en diagonale : sans correction, la décision 31 ferait échouer toutes les expéditions concernées.
+- Le rappel d'une expédition mesure le chemin parcouru en pas droits ; il doit compter une diagonale pour √2, sinon le demi-tour est mal placé.
 
-**Attention à l'ordre avec la [tranche C](https://github.com/NazzTazz/Arbestra/issues/10) des trajets de village** : elle doit garder `village-search.ts`, dont cette spec a besoin.
+### 5.5 Ce qui disparaît
 
-### 5.5 Le voyage, indépendant de son motif (C4)
+`hierarchical-route.ts`, la recherche au huitième de case à travers le monde, la réparation d'un ancien chemin, le second essai `preferShortest`, les tables `navigation_chunk_crossings` et `navigation_chunk_meshes`. Jusqu'à 900 lignes hors tests, dont quelques fonctions encore utiles à garder.
+
+La [tranche C](https://github.com/NazzTazz/Arbestra/issues/10) des trajets de village reste indépendante : elle peut supprimer `village-search.ts`.
+
+### 5.6 Le voyage, indépendant de son motif (C4)
 
 Aujourd'hui, `trade_journeys` exige une annonce, et une expédition vit dans `science_activities`. La cible est une table `journeys` :
 
@@ -116,36 +137,51 @@ Aujourd'hui, `trade_journeys` exige une annonce, et une expédition vit dans `sc
 | départ, arrivée | un village, ou une case pour une expédition |
 | motif, référence | marché, expédition ; plus tard apprenti, convoi d'alliance, escorte |
 | nombre d'habitants | qui marche |
-| chemin, départ, arrivée, retour | figés à l'admission ; retour facultatif (un apprenti reste sur place) |
+| chemin, heure de départ, heure d'arrivée | figés à l'admission |
+| départ du retour, retour | facultatifs : un apprenti séjourne, ou reste sur place |
+| fin du voyage | toujours remplie : c'est elle qui protège le passage contre une construction |
 
 - Le motif et sa cargaison restent privés ; la position reste publique. C'est la règle actuelle des convois, à confirmer motif par motif.
 - Le marché passe le premier. Les expéditions gardent leur stockage actuel tant qu'aucun besoin ne les pousse à en changer : elles n'utilisent que le calcul.
-- Rien pour l'interception, l'attaque ou le demi-tour : ces règles n'existent pas encore. Le chemin et ses heures suffisent à les ajouter.
+- Rien pour l'interception, l'attaque ou le demi-tour : ces règles n'existent pas encore.
 - `population_cohorts.trade_journey_id` rejoint l'affectation unique (C2, étape 2) : C4 vient après.
 
 ## 6. Tranches
 
 | Tranche | Contenu | Quand |
 |---|---|---|
-| **1. Calcul** | Grille, masque, recherche unique, « aucun chemin » dit clairement ; décisions 30 et 31 | **Étape 1** (décision 32), avant la prochaine mesure sous charge |
-| **2. Suppression** | §5.4, après une semaine sans retour en arrière | À la suite |
+| **1. Calcul** | Grille livrée, masque, recherche unique, « aucun chemin » dit clairement, expéditions en diagonale ; décisions 30 et 31 | **Étape 1** (décision 32), avant la prochaine mesure sous charge |
+| **2. Suppression** | §5.5, après une semaine sans retour en arrière | À la suite |
 | **3. Voyage (C4)** | Table `journeys`, marché déplacé | Étape 3, comme prévu |
-
-Le ticket prévoyait tout le code à l'étape 3. La mesure du 25 décembre change la donne pour la tranche 1 : le devis de trajet est le premier frein du serveur avec de gros villages, et l'équilibrage de l'étape 1 compte sur un marché qui se régule seul.
 
 **Critères de la tranche 1** :
 
-- comparaison avec la recherche actuelle sur au moins 200 paires tirées au hasard : tout trajet trouvé aujourd'hui l'est encore, jamais plus long hors jardins ; chaque écart est expliqué ;
-- aucun contrôle du sol pendant une recherche sur un secteur déjà rempli (test déterministe, exécuté par la CI) ;
-- poser une maison ou une parcelle ne périme aucun passage du sol ; un trait de terraformation ne périme que ses voisins ;
-- trajets par la couture du tore, porte étroite, village enfermé, deux calculs identiques ;
-- §16 du test de charge refait à l'identique, avec les mêmes villages. Objectif : devis sous 0,5 s (p95) à 10 bots, sous 1 s à 20.
+- **Grille** : reconstituée à partir de la base, elle est identique à la grille calculée en entier, sur un monde modifié (sommets, terrasses, souches, bosquets, défrichage). Une case modifiée ne recontrôle que ses voisines ; une maison ou une parcelle, rien.
+- **Chemin chaud** : aucun contrôle du sol pendant une recherche hors des raccords, test déterministe exécuté par la CI.
+- **Comparaison** avec la recherche actuelle sur au moins 200 paires tirées au hasard, plus des passages étroits construits exprès : tout trajet trouvé aujourd'hui l'est encore et n'est jamais plus long, hors jardins ; chaque écart est expliqué.
+- **Cas à part** : couture du tore, porte étroite, plusieurs portes, village enfermé, jardin en travaux puis terminé, cible occupée, expédition en diagonale puis rappelée, deux calculs identiques.
+- **Mémoire** du worker relevée : son tas est limité à 256 Mo.
+- **Charge** : §16 du test refait à l'identique, avec les mêmes villages. Objectif, non acquis : devis sous 0,5 s (p95) à 10 bots, sous 1 s à 20. Les lectures en base peuvent devenir la première dépense.
 
 **Idée pour plus tard** : une seule recherche donne la distance à tous les villages. La liste du marché pourrait afficher le temps de trajet de chaque offre sans devis. À décider séparément.
 
 ## 7. Limites de l'étude
 
 - Temps relevés sur le poste de Tristan, une fois par paire, avec le serveur de dev en marche. Des ordres de grandeur, pas des valeurs fines.
-- Aucun prototype de la mise à jour après terraformation, ni du remplissage en tâche de fond.
-- Mémoire du worker non mesurée ; la grille elle-même est petite (131 Ko par monde).
-- Vieux mondes sans relief (`legacy`) : ils gardent la règle d'une case de destination occupée ; à traiter ou à retirer dans la tranche 1.
+- Reconstitution vérifiée sur deux mondes, et sur leur état d'un instant : la mise à jour au fil des modifications n'est pas prototypée.
+- Le raccord fin aux extrémités et le masque des routes ne sont pas dans le prototype.
+- Recherche fine sur les cases isolées : 150 essais tirés au hasard, chacun limité à 6 000 points. Une limite atteinte ne prouve pas qu'il n'y a pas de chemin.
+
+## 8. Contre-revue du 25 décembre
+
+Relecture par un agent neuf, sur [brief](modeles/CONTRE-REVUE-TRAJETS-ENTRE-VILLAGES-2026-12-25.md). Verdict : principe bon, conception à corriger avant de coder. Constats vérifiés dans le code, puis repris ici :
+
+| Constat | Suite |
+|---|---|
+| La mise à jour par déclencheurs oubliait des écrivains du sol (bosquets de départ, souches, sommets) et demandait des marques par case, à replier et à purger | Abandonnée pour la grille livrée (§4.1, §5.1) |
+| `village-search.ts` ne s'étend pas au monde en changeant sa région | Recherche neuve et plus courte (§5.3) |
+| Les expéditions refusent les diagonales et mesurent leur rappel en pas droits | §5.4 |
+| Un « aucun chemin » ne peut pas être revérifié par secteurs | Version du monde (§5.3) |
+| « Aucun chemin » était présenté comme une preuve absolue | Formulation corrigée, passages étroits ajoutés aux tests |
+| Rien ne périmait la grille si les règles du sol changent | Empreintes vérifiées par la CI (§5.1) |
+| Un voyage sans retour échappait à la protection des passages | Fin du voyage toujours remplie (§5.6) |
