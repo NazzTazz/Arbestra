@@ -89,19 +89,25 @@ test('un serveur indisponible finit sur l’écran de connexion, qui réessaie s
   await page.goto('http://localhost:5274/?world=aube');
   const screen = page.getByText('Connexion au village impossible.');
   await expect.poll(() => attempts, { timeout: 30_000 }).toBe(1);
-  // Each failed attempt waits its step: jump over it, then wait for the next attempt.
-  while (attempts < 7) {
-    const before = attempts;
-    await page.clock.fastForward(31_000);
-    await expect.poll(() => attempts, { timeout: 15_000 }).toBeGreaterThan(before);
-  }
+  // Each failed attempt waits its step: jump over it. A jump made before the page has read the failure
+  // finds no timer yet, so jump again while the attempt does not come.
+  const nextAttempt = (expected: number) =>
+    expect
+      .poll(
+        async () => {
+          if (attempts < expected) await page.clock.fastForward(31_000);
+          return attempts;
+        },
+        { timeout: 15_000, intervals: [1_000] },
+      )
+      .toBe(expected);
+  for (let attempt = 2; attempt <= 7; attempt++) await nextAttempt(attempt);
   await expect(screen).toBeVisible();
   expect(attempts).toBe(7);
   await expect(page.getByText('Nouvelle tentative automatique en cours.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Réessayer' })).toBeVisible();
   // The screen tries again by itself at the capped cadence...
-  await page.clock.fastForward(31_000);
-  await expect.poll(() => attempts, { timeout: 15_000 }).toBe(8);
+  await nextAttempt(8);
   await expect(screen).toBeVisible();
   // ...and at once when the player asks.
   await page.getByRole('button', { name: 'Réessayer' }).click();
