@@ -8,7 +8,10 @@ test('le zoom rapproche la caméra du plan du sol', async ({ page }) => {
   await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
   for (let step = 0; step < 8; step++) await page.mouse.wheel(0, -1_000);
   await expect
-    .poll(() => canvas.evaluate((element) => (JSON.parse(element.dataset.camera ?? '[]') as number[])[2] ?? Infinity))
+    // The zoom eases over the drawn frames, which are rare without a GPU.
+    .poll(() => canvas.evaluate((element) => (JSON.parse(element.dataset.camera ?? '[]') as number[])[2] ?? Infinity), {
+      timeout: 25_000,
+    })
     .toBeLessThan(20);
   await expect
     .poll(() => canvas.evaluate((element) => (JSON.parse(element.dataset.cameraLimits ?? '[]') as number[])[1] ?? 0))
