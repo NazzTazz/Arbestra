@@ -56,6 +56,7 @@ export const COMMAND_KINDS = new Set([
   'market-cancel',
   'market-accept',
   'expedition',
+  'processing',
 ]);
 
 /** Server-Timing phases kept per request (x-arbestra-dev-timing). */

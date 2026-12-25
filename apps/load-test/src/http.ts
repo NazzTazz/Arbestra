@@ -28,6 +28,7 @@ export function requestKind(method: string, path: string, body?: string): string
   }
   if (p.endsWith('/market/offers')) return 'market-browse';
   if (p.endsWith('/science')) return 'expedition';
+  if (p.endsWith('/processing')) return 'processing';
   if (p === '/api/health') return 'health';
   if (p === '/api/auth/login') return 'login';
   return method.toLowerCase() + ':' + p.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id').slice(0, 80);

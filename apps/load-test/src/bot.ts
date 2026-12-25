@@ -7,6 +7,7 @@ import {
   villageStateFromSyncV2,
   type HarvestReceipt,
   type ResolvedVillagePresentation,
+  type SyncV2Batch,
   type SyncV2State,
   type TradePage,
   type VillageState,
@@ -14,9 +15,15 @@ import {
 import { SYNC_V2_VILLAGE_INCLUDE } from '../../world-web/src/api/sync-v2-initial.js';
 import { SyncV2SessionExpired } from '../../world-web/src/api/sync-v2-session.js';
 import { SyncV2Transport } from '../../world-web/src/api/sync-v2-transport.js';
-import { acceptableOffers, chooseAction, type BotMemory, type Mix, type PlannedAction } from './actions.js';
+import { acceptableOffers, chooseAction, type BotMemory, type Mix, type PlannedAction, type Scale } from './actions.js';
 import type { BotCredential } from './cli.js';
 import { BotHttp, type HttpObserver } from './http.js';
+import {
+  changesOnly,
+  EXTRACTION_READ_DELAY_MS,
+  footprintsKnown,
+  presentationReadNeeded,
+} from './presentation-reads.js';
 import { rng } from './placement.js';
 
 export interface BotObserver extends HttpObserver {
@@ -29,6 +36,9 @@ export interface BotOptions {
   cookieName: string;
   credential: BotCredential;
   mix: Mix;
+  scale: Scale;
+  /** Rereads the presentation when the game client does, not only before the bot's own gestures. */
+  clientReads: boolean;
   /** Mean think time between two gestures, milliseconds. */
   paceMs: number;
   serverTiming: boolean;
@@ -67,6 +77,9 @@ export class Bot {
   private presentation: ResolvedVillagePresentation | null = null;
   private presentationAt = 0;
   private dirty = true;
+  private covered: bigint | null = null;
+  private deferred: ReturnType<typeof setTimeout> | null = null;
+  private reading: Promise<void> | null = null;
   private readonly memory: BotMemory = { terraformed: [] };
   private readonly random: () => number;
   private readonly storage = new MemoryStorage() as unknown as Storage;
@@ -98,6 +111,7 @@ export class Bot {
     this.transport?.close();
     this.transport = null;
     this.presentation = null;
+    this.covered = null;
     this.latest = null;
     const transport = await SyncV2Transport.bootstrapWorld(this.options.world, {
       include: SYNC_V2_VILLAGE_INCLUDE,
@@ -105,8 +119,9 @@ export class Bot {
       storage: this.storage,
       publish: (state, observedAt, batch) => {
         this.latest = { state, observedAt };
+        if (this.options.clientReads) this.follow(batch);
         // A snapshot was installed: the game rereads its presentation.
-        if (batch.coverage === 'scope-snapshot') this.dirty = true;
+        else if (batch.coverage === 'scope-snapshot') this.dirty = true;
       },
       expired: () => {
         this.expired = true;
@@ -131,20 +146,59 @@ export class Bot {
     await response.arrayBuffer();
   }
 
+  /** The open village's own reads, on what the stream brings, played or not. */
+  private follow(batch: SyncV2Batch) {
+    const presentation = this.presentation;
+    if (!presentation || changesOnly(batch, 'offers') || changesOnly(batch, 'desire')) return;
+    const read = presentationReadNeeded(batch, this.covered);
+    if (!read.needed) return;
+    this.covered = read.through;
+    const known = !read.buildings || footprintsKnown(this.latest!.state, this.transport?.villageId ?? '', presentation);
+    // The next gesture waits for this read, as the player waits for the display.
+    if (read.urgent || !known) {
+      this.dirty = true;
+      this.reread();
+    } else
+      this.deferred ??= setTimeout(
+        () => {
+          this.dirty = true;
+          this.reread();
+        },
+        Math.max(0, this.presentationAt + EXTRACTION_READ_DELAY_MS - Date.now()),
+      );
+  }
+  private reread() {
+    this.read().catch((error: unknown) => this.options.observer.failure(this.index, 'presentation', error));
+  }
+  /** Single flight; a change during a read triggers one more. */
+  private read(): Promise<void> {
+    return (this.reading ??= (async () => {
+      while (this.dirty && this.transport) {
+        this.dirty = false;
+        if (this.deferred) clearTimeout(this.deferred);
+        this.deferred = null;
+        this.presentationAt = Date.now();
+        try {
+          const read = await this.transport.presentation(this.presentation?.version, this.presentation?.regionVersion);
+          if (!read) continue;
+          const region = read.region ?? this.presentation?.region;
+          if (!region) throw Error('Présentation sans région.');
+          this.presentation = { ...read, region };
+        } catch (error) {
+          this.dirty = true;
+          throw error;
+        }
+      }
+    })().finally(() => {
+      this.reading = null;
+    }));
+  }
+
   /** Village state as the game assembles it: stream projection + presentation. */
   private async state(): Promise<VillageState> {
-    const transport = this.transport;
-    if (!transport) throw Error('Village non chargé.');
-    if (this.dirty || !this.presentation || Date.now() - this.presentationAt > PRESENTATION_MAX_AGE_MS) {
-      const read = await transport.presentation(this.presentation?.version, this.presentation?.regionVersion);
-      if (read) {
-        const region = read.region ?? this.presentation?.region;
-        if (!region) throw Error('Présentation sans région.');
-        this.presentation = { ...read, region };
-      }
-      this.presentationAt = Date.now();
-      this.dirty = false;
-    }
+    if (!this.transport) throw Error('Village non chargé.');
+    if (!this.presentation || Date.now() - this.presentationAt > PRESENTATION_MAX_AGE_MS) this.dirty = true;
+    if (this.dirty || this.reading) await this.read();
     if (!this.latest || !this.presentation) throw Error('Projection V2 incomplète.');
     const state = villageStateFromSyncV2(this.latest.state, this.presentation, this.latest.observedAt);
     if (!state) throw Error('Projection V2 incomplète.');
@@ -192,6 +246,8 @@ export class Bot {
   async stop() {
     this.running = false;
     this.wake?.();
+    if (this.deferred) clearTimeout(this.deferred);
+    this.deferred = null;
     await this.loop?.catch(() => undefined);
     this.transport?.close();
     this.transport = null;
@@ -205,6 +261,7 @@ export class Bot {
       random: this.random,
       uuid: randomUUID,
       now: Date.now(),
+      scale: this.options.scale,
     });
     this.options.observer.action(planned?.kind ?? 'none');
     if (planned) await this.execute(planned, state);
@@ -226,7 +283,7 @@ export class Bot {
         });
         if (response.ok) {
           (await response.json()) as HarvestReceipt;
-          this.dirty = true;
+          this.acted();
         }
         return;
       }
@@ -238,26 +295,29 @@ export class Bot {
         return;
       case 'build':
         await this.refused(transport.construct(planned.body));
-        this.dirty = true;
+        this.acted();
         return;
       case 'upgrade':
         await this.refused(transport.upgrade(planned.buildingId, planned.body));
-        this.dirty = true;
+        this.acted();
         return;
       case 'terraform':
         if (await this.refused(transport.terrainEdits(planned.body)).then((r) => r && !r.refused?.length))
           this.memory.terraformed.push(planned.record);
-        this.dirty = true;
+        this.acted();
         return;
       case 'terrain-restore':
         // The undo is spent whatever the answer, as the game's « Annuler ».
         this.memory.terraformed = this.memory.terraformed.filter((r) => r !== planned.record);
         await this.refused(transport.terrainEdits(planned.body));
-        this.dirty = true;
+        this.acted();
         return;
       case 'market-publish':
       case 'market-cancel':
         await this.refused(transport.trade(planned.body));
+        return;
+      case 'processing':
+        await this.refused(transport.processing(planned.body));
         return;
       case 'market-accept': {
         // As the market panel: browse others' offers, preview the trip, accept.
@@ -291,6 +351,10 @@ export class Bot {
     }
   }
 
+  /** The next gesture reads the presentation again, unless the stream already asks for it. */
+  private acted() {
+    if (!this.options.clientReads) this.dirty = true;
+  }
   /** A business refusal was already counted by the HTTP layer: it is not a bot failure. */
   private async refused<T>(promise: Promise<T>): Promise<T | null> {
     try {

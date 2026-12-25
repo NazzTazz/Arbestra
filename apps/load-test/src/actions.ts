@@ -13,6 +13,7 @@ import {
   type ExtractionPoolCommand,
   type HarvestIntent,
   type PopulationGesture,
+  type ProcessingCommand,
   type TerrainEditsRequest,
   type TradeCommand,
   type VillageState,
@@ -31,6 +32,7 @@ export const ACTION_KINDS = [
   'market-cancel',
   'market-accept',
   'expedition',
+  'processing',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 export type Mix = Partial<Record<ActionKind, number>>;
@@ -51,11 +53,32 @@ export const DEFAULT_MIX: Mix = {
   expedition: 0.5,
 };
 
+/** How much one gesture asks for: a new village and an established one do not play alike. */
+export interface Scale {
+  /** Garden plots, trees and stones of one harvest, at most. */
+  plots: number;
+  woods: number;
+  stones: number;
+  /** Extraction sites opened from the HUD, at most, per resource. */
+  sites: number;
+}
+export const DEFAULT_SCALE: Scale = { plots: 2, woods: 1, stones: 1, sites: 3 };
+/** `--profile established`, for the villages of grow.ts: a brush over the gardens and
+ * the trees, workshops and a market at work, building all along. */
+export const PROFILES: Readonly<Record<string, { mix: Mix; scale: Scale; clientReads: boolean }>> = {
+  new: { mix: DEFAULT_MIX, scale: DEFAULT_SCALE, clientReads: false },
+  established: {
+    mix: { ...DEFAULT_MIX, harvest: 4, build: 2, upgrade: 2, processing: 1 },
+    scale: { plots: 20, woods: 5, stones: 3, sites: 8 },
+    clientReads: true,
+  },
+};
+
 /** "harvest=3,build=1,market-accept=0" over the defaults; `only:` drops the others. */
-export function parseMix(text: string | undefined): Mix {
-  if (!text) return { ...DEFAULT_MIX };
+export function parseMix(text: string | undefined, defaults: Mix = DEFAULT_MIX): Mix {
+  if (!text) return { ...defaults };
   const only = text.startsWith('only:');
-  const mix: Mix = only ? {} : { ...DEFAULT_MIX };
+  const mix: Mix = only ? {} : { ...defaults };
   for (const part of text
     .replace(/^only:/, '')
     .split(',')
@@ -113,7 +136,8 @@ export type PlannedAction =
   | { kind: 'market-publish'; body: TradeCommand }
   | { kind: 'market-cancel'; body: TradeCommand }
   | { kind: 'market-accept' }
-  | { kind: 'expedition'; body: ExpeditionIntent };
+  | { kind: 'expedition'; body: ExpeditionIntent }
+  | { kind: 'processing'; body: ProcessingCommand };
 
 export interface PlanContext {
   state: VillageState;
@@ -121,11 +145,17 @@ export interface PlanContext {
   random: () => number;
   uuid: () => string;
   now: number;
+  scale?: Scale;
 }
 
 const key = (c: Cell) => `${c.cellX}:${c.cellY}`;
 const pick = <T>(items: readonly T[], random: () => number): T | undefined =>
   items.length ? items[Math.floor(random() * items.length)] : undefined;
+/** Up to `count` distinct items, from a random one onwards: neighbours, as under a brush. */
+const sample = <T>(items: readonly T[], count: number, random: () => number): T[] => {
+  const from = Math.floor(random() * items.length);
+  return Array.from({ length: Math.min(count, items.length) }, (_, i) => items[(from + i) % items.length]!);
+};
 const stock = (state: VillageState, code: string) => state.village.resources.find((r) => r.code === code)?.amount ?? 0;
 const affordable = (state: VillageState, costs: ReadonlyArray<{ resourceCode: string; amount: number }>) =>
   costs.every((c) => stock(state, c.resourceCode) >= c.amount);
@@ -175,7 +205,7 @@ function buildings(state: VillageState) {
 const definition = (state: VillageState, code: string): BuildingTypeDefinition | undefined =>
   state.buildingTypes.find((t) => t.code === code);
 
-function planHarvest({ state, random, uuid }: PlanContext): PlannedAction | null {
+function planHarvest({ state, random, uuid, scale = DEFAULT_SCALE }: PlanContext): PlannedAction | null {
   if (state.village.population.available < 1) return null;
   const gardens = buildings(state)
     .flatMap((b) => b.garden?.plots ?? [])
@@ -187,13 +217,14 @@ function planHarvest({ state, random, uuid }: PlanContext): PlannedAction | null
       .filter((f) => f.deposit?.resourceCode === resource && f.deposit.state === 'available')
       .filter((f) => (f.deposit?.availableAmount ?? 0) > 0)
       .sort((a, b) => torusGap(a, anchor, state) - torusGap(b, anchor, state))
-      .slice(0, 6);
+      .slice(0, 6 * Math.max(scale.woods, scale.stones));
   const woods = deposits('wood'),
     stones = deposits('stone');
-  const chosenGardens = random() < 0.6 ? gardens.slice(0, 1 + Math.floor(random() * 2)) : [];
-  const wood = random() < 0.7 ? pick(woods, random) : undefined;
-  const stone = random() < 0.2 ? pick(stones, random) : undefined;
-  if (!chosenGardens.length && !wood && !stone) {
+  const some = (most: number) => 1 + Math.floor(random() * most);
+  const chosenGardens = random() < 0.6 ? sample(gardens, some(scale.plots), random) : [];
+  const chosenWoods = random() < 0.7 ? sample(woods, some(scale.woods), random) : [];
+  const chosenStones = random() < 0.2 ? sample(stones, some(scale.stones), random) : [];
+  if (!chosenGardens.length && !chosenWoods.length && !chosenStones.length) {
     const fallback = gardens[0] ? { gardens: [gardens[0]] } : woods[0] ? { wood: [woods[0].id] } : null;
     if (!fallback) return null;
     return {
@@ -206,22 +237,23 @@ function planHarvest({ state, random, uuid }: PlanContext): PlannedAction | null
     body: {
       commandId: uuid(),
       gardens: chosenGardens,
-      wood: wood ? [wood.id] : [],
+      wood: chosenWoods.map((d) => d.id),
       woodMode: 'cut',
-      stone: stone ? [stone.id] : [],
+      stone: chosenStones.map((d) => d.id),
     },
   };
 }
 
-function planPool({ state, random, uuid }: PlanContext): PlannedAction | null {
+function planPool({ state, random, uuid, scale = DEFAULT_SCALE }: PlanContext): PlannedAction | null {
   const options: ExtractionPoolCommand[] = [];
   for (const pool of state.village.extractionPools ?? [])
     for (const action of ['sites-up', 'sites-down', 'people-up', 'people-down'] as const) {
       try {
         const next = extractionPoolSettings(pool, action);
         if (next.siteCount === pool.siteCount && next.workerCap === pool.workerCap) continue;
-        // Bounded like a cautious player: at most three sites, people only while some are free.
-        if (action === 'sites-up' && (pool.siteCount >= 3 || state.village.population.available < 3)) continue;
+        // Bounded like a cautious player: a few sites, people only while some are free.
+        if (action === 'sites-up' && (pool.siteCount >= scale.sites || state.village.population.available < 3))
+          continue;
         if (action === 'people-up' && state.village.population.available < 5) continue;
       } catch {
         continue;
@@ -415,6 +447,32 @@ function planExpedition({ state, random, uuid }: PlanContext): PlannedAction | n
   };
 }
 
+/** An hour of work in an idle workshop, with the whole team its recipe allows. */
+function planProcessing({ state, random, uuid }: PlanContext): PlannedAction | null {
+  const busy = new Set(
+    (state.village.processingOrders ?? [])
+      .filter((o) => o.status !== 'completed' && o.status !== 'cancelled')
+      .map((o) => o.buildingId),
+  );
+  const idle = buildings(state).flatMap((b) => {
+    const recipe = definition(state, b.type)?.levels.find((l) => l.level === b.level)?.processing;
+    if (!recipe || b.status !== 'completed' || b.targetLevel !== null || busy.has(b.id)) return [];
+    return stock(state, recipe.inputResource) >= recipe.inputAmount ? [{ id: b.id, team: recipe.workerCap }] : [];
+  });
+  const workshop = pick(idle, random);
+  if (!workshop || state.village.population.available < workshop.team) return null;
+  return {
+    kind: 'processing',
+    body: {
+      commandId: uuid(),
+      action: 'start',
+      buildingId: workshop.id,
+      durationSeconds: 3600,
+      workerCount: workshop.team,
+    },
+  };
+}
+
 const planners: Record<ActionKind, (context: PlanContext) => PlannedAction | null> = {
   reload: () => ({ kind: 'reload' }),
   harvest: planHarvest,
@@ -428,6 +486,7 @@ const planners: Record<ActionKind, (context: PlanContext) => PlannedAction | nul
   'market-cancel': planCancel,
   'market-accept': ({ state }) => (state.village.market?.unlocked ? { kind: 'market-accept' } : null),
   expedition: planExpedition,
+  processing: planProcessing,
 };
 
 export const planAction = (kind: ActionKind, context: PlanContext) => planners[kind](context);

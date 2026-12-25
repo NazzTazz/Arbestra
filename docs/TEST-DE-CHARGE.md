@@ -6,11 +6,12 @@
 
 Mesurer combien de joueurs actifs un serveur unique tient, et **ce qui casse en premier** : pool PostgreSQL de l'API, verrous (village, navigation du monde, verrou mondial des poses), worker de trajets, scheduler économique, CPU de l'API. Le résultat éclaire la taille du monde, le nombre de joueurs par monde et l'ordre des chantiers structurants (trajets, verrous mondiaux, worker hors de l'API).
 
-Le paquet `apps/load-test` (`@arbestra/load-test`) contient quatre scripts et aucune dépendance nouvelle (Node, `fetch`, `kysely` déjà présent dans l'API). En développement ils tournent par `tsx` ; sur un serveur déployé, par leur version compilée (`corepack pnpm --filter @arbestra/load-test build`, sortie `apps/load-test/dist/`, installée par `ops/deploy/load-test.py`, §7.1) :
+Le paquet `apps/load-test` (`@arbestra/load-test`) contient cinq scripts et aucune dépendance nouvelle (Node, `fetch`, `kysely` déjà présent dans l'API). En développement ils tournent par `tsx` ; sur un serveur déployé, par leur version compilée (`corepack pnpm --filter @arbestra/load-test build`, sortie `apps/load-test/dist/`, installée par `ops/deploy/load-test.py`, §7.1) :
 
 | Script | Rôle | Touche la base |
 |---|---|---|
 | `provision.ts` | crée N comptes et villages de bots par le code réel du jeu | oui, comptes et villages des bots |
+| `grow.ts` | fait grandir les villages des bots jusqu'à la taille d'un village établi, par le code réel du jeu (§3) | oui, les villages des bots |
 | `run.ts` | fait jouer les bots par paliers via l'API HTTP réelle, écrit les résultats | non (passe par l'API) |
 | `sampler.ts` | échantillonne le serveur en lecture seule ; lancé par `run.ts` dans un processus à part, ou seul (`nohup` possible : il ne s'arrête que sur SIGINT/SIGTERM, ou sur la fermeture de son stdin si `--stop-on-stdin-close`, que passe `run.ts`) | lecture seule |
 | `cleanup.ts` | supprime les seuls bots ; essai à blanc par défaut | oui, avec `--apply` |
@@ -39,8 +40,13 @@ Les résultats et les identifiants des bots vont dans `apps/load-test/out/`, ign
 | `market-publish` / `market-cancel` | offre de 50 (bois, carottes, pierre) ; annulation d'une offre ouverte | marché débloqué (hôtel de ville niveau 2) |
 | `market-accept` | parcourt les offres, devis du trajet (`trade-preview`), acceptation | marché débloqué ; **seulement l'offre d'un autre bot** |
 | `expedition` | relevé d'un point à 20 cases | un cartographe |
+| `processing` | une heure de fabrication dans un atelier libre, équipe complète | profil `established` ; atelier libre, matière et habitants disponibles |
 
-Mélange par défaut : `reload 0.3, harvest 3, hud-pool 1.5, hud-population 1.5, build 1, upgrade 1, terraform 1, terrain-restore 1, market-publish 1, market-cancel 0.5, market-accept 0.5, expedition 0.5`. `--mix harvest=5,build=0` modifie des poids ; `--mix only:terraform=1,terrain-restore=1` n'en garde que certains. Le rythme est un temps de réflexion exponentiel autour de `--pace-seconds` (8 s par défaut), borné entre 0,2 et 5 fois cette moyenne.
+Mélange par défaut : `reload 0.3, harvest 3, hud-pool 1.5, hud-population 1.5, build 1, upgrade 1, terraform 1, terrain-restore 1, market-publish 1, market-cancel 0.5, market-accept 0.5, expedition 0.5`. 
+
+**Profils** (`--profile`). `new`, par défaut : le mélange ci-dessus, celui des mesures du 4 novembre au 25 décembre. `established`, pour les villages de `grow.ts` : récoltes au pinceau (jusqu'à 20 parcelles, 5 arbres et 3 pierres par geste), 8 sites d'extraction par ressource, plus de chantiers, ateliers en marche ; poids `harvest 4, build 2, upgrade 2, processing 1`, le reste inchangé. Ces bots relisent aussi la présentation comme le vrai jeu : dès qu'un chantier s'ouvre ou se retire, et au plus toutes les 30 s quand seules des extractions avancent (`presentation-reads.ts`, comparé au client par un test).
+
+`--mix harvest=5,build=0` modifie des poids ; `--mix only:terraform=1,terrain-restore=1` n'en garde que certains. Le rythme est un temps de réflexion exponentiel autour de `--pace-seconds` (8 s par défaut), borné entre 0,2 et 5 fois cette moyenne.
 
 Le calcul de trajets est sollicité par la lecture de la présentation (routes du village), les sites d'extraction, les récoltes de bois, le devis et l'acceptation d'une offre et, indirectement, par chaque trait de terraformation (identité du sol du monde entier, voir la [dette](DETTE-TECHNIQUE.md) « Trajets »).
 
@@ -61,7 +67,19 @@ npx tsx src/provision.ts --target local --world charge-b --create-world --count 
 - **Code réel** : inscription `register()`, session `login()`, installation `installVillage()` comme le bouton « Installer » (mode `grouped` par défaut ; `--mode manual` pose l'hôtel de ville puis chaque élément du kit par `poseRemainingStarter()`, le chemin du verrou mondial des poses). Aucun INSERT à la main.
 - **Emplacements** : `--layout cluster` (défaut : spirale autour de `--center x,y`, centre du monde par défaut) ou `--layout spread` (grille sur tout le tore, ordre pseudo-aléatoire reproductible, `--seed`). Avant d'envoyer un point, le script applique le contrôle de terrain que l'atlas fait avant que le joueur puisse cliquer (même inspecteur que le plan du serveur) ; un point refusé par le serveur passe au suivant. Le jeu exige plus de 50 cases entre deux villages : **un monde RC1 (512 × 256) tient environ 21 villages** (mesuré : 21 au premier monde, plein ensuite). Au-delà, le script s'arrête proprement (« monde plein ») et on provisionne un autre monde ; `run.ts --world charge,charge-b` répartit alors les bots de chaque palier entre les mondes.
 - **Idempotent** : un bot existant garde son compte, sa session valide et son village ; un village absent est installé. Si le fichier d'identifiants a été perdu, un nouveau mot de passe est généré pour le seul compte bot.
+- **Villages établis** : `grow.ts` (ci-dessous).
 - **Mesure** : chaque inscription, connexion, installation (acceptée ou refusée) et pose est chronométrée dans `out/provision-*.json`. `--concurrency 2..4` installe en parallèle, pour mesurer l'attente du verrou mondial `infrastructure:<monde>`.
+
+**Faire grandir les villages.** Un village neuf pèse bien moins qu'un village de joueur. `grow.ts` amène ceux des bots à un profil établi : par défaut 48 maisons de niveau 2, 200 parcelles, hôtel de ville 2, scierie 3, université et tailleur de pierre si le terrain le permet, et environ 600 habitants en autant de groupes (les villages 1 et 5 du [relevé de l'alpha](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md) §1.1 en ont 645 et 642).
+
+```sh
+npx tsx src/grow.ts --target local --world charge --count 10   # --start 1 --houses 48 --plots 200 --concurrency 1
+```
+
+- **Code réel** : poses et améliorations par les commandes V2 du jeu, fins de chantier par la réconciliation, habitants par les arrivées. Deux accélérations : les chantiers durent zéro seconde et l'horloge des arrivées est reculée. Une case refusée par le jeu est passée.
+- **Écrits directement** : stocks (200 000 bois et carottes, 40 000 bois d'œuvre et pierres, 20 000 pierres taillées), parcelles mûres, trois cartographes si l'université est posée.
+- **Bots seulement**, reconnus par le motif exact de leur e-mail ; relancer complète un village inachevé.
+- Environ une minute par village, surtout dans PostgreSQL. Lancer `analyze` après une création massive de villages : sans statistiques à jour, c'est près de deux fois plus long.
 
 ```sh
 npx tsx src/cleanup.ts --target local --world charge          # essai à blanc : table par table
@@ -167,7 +185,7 @@ Une commande de l'outil sur le VPS s'écrit toujours sous la même forme. `--sta
 sudo python3 ops/deploy/load-test.py run staging --staging-worlds charge-1,charge-2 SCRIPT -- ARGUMENTS DU SCRIPT
 ```
 
-`SCRIPT` vaut `provision`, `run`, `sampler` ou `cleanup`. Les arguments du script sont ceux du §3 et du §4, avec `--target staging --confirm-staging`.
+`SCRIPT` vaut `provision`, `grow`, `run`, `sampler` ou `cleanup`. Les arguments du script sont ceux du §3 et du §4, avec `--target staging --confirm-staging`.
 
 - **Provisionnement et nettoyage** (écrivent dans `arbestra_staging`, rôle applicatif du staging : DML, sans DDL, sans accès à `arbestra_alpha`).
 - **Échantillonneur** : sur le VPS, même rôle, session en lecture seule ; `--api-pid` = PID de `arbestra-api@staging`.
