@@ -22,7 +22,7 @@ import sys
 import tarfile
 
 ENVIRONMENTS = ('staging', 'load')
-SCRIPTS = ('provision', 'run', 'sampler', 'cleanup')
+SCRIPTS = ('provision', 'grow', 'run', 'sampler', 'cleanup')
 ALLOWED = ('dist', 'package.json', 'revision', 'environment')
 GUARD_VARIABLES = {'staging_worlds': 'ARBESTRA_LOAD_STAGING', 'dedicated_host': 'ARBESTRA_LOAD_DEDICATED_HOST'}
 

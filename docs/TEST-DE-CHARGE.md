@@ -1,16 +1,17 @@
 # Test de charge
 
-4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). Trois passages sur staging : 15 novembre (§12, §13) et **25 décembre 2026 (§14, le plus récent)**. Aucun script n'a visé l'alpha ; la machine dédiée (§10) n'a pas servi.
+4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). Passages sur staging : 15 novembre (§12, §13) et 25 décembre 2026 (§14 à 10 bots, §15 jusqu'à 50 bots, **§16 avec de gros villages, le plus représentatif**). Aucun script n'a visé l'alpha ; la machine dédiée (§10) n'a pas servi.
 
 ## 1. À quoi sert l'outil
 
 Mesurer combien de joueurs actifs un serveur unique tient, et **ce qui casse en premier** : pool PostgreSQL de l'API, verrous (village, navigation du monde, verrou mondial des poses), worker de trajets, scheduler économique, CPU de l'API. Le résultat éclaire la taille du monde, le nombre de joueurs par monde et l'ordre des chantiers structurants (trajets, verrous mondiaux, worker hors de l'API).
 
-Le paquet `apps/load-test` (`@arbestra/load-test`) contient quatre scripts et aucune dépendance nouvelle (Node, `fetch`, `kysely` déjà présent dans l'API). En développement ils tournent par `tsx` ; sur un serveur déployé, par leur version compilée (`corepack pnpm --filter @arbestra/load-test build`, sortie `apps/load-test/dist/`, installée par `ops/deploy/load-test.py`, §7.1) :
+Le paquet `apps/load-test` (`@arbestra/load-test`) contient cinq scripts et aucune dépendance nouvelle (Node, `fetch`, `kysely` déjà présent dans l'API). En développement ils tournent par `tsx` ; sur un serveur déployé, par leur version compilée (`corepack pnpm --filter @arbestra/load-test build`, sortie `apps/load-test/dist/`, installée par `ops/deploy/load-test.py`, §7.1) :
 
 | Script | Rôle | Touche la base |
 |---|---|---|
 | `provision.ts` | crée N comptes et villages de bots par le code réel du jeu | oui, comptes et villages des bots |
+| `grow.ts` | fait grandir les villages des bots jusqu'à la taille d'un village établi, par le code réel du jeu (§3) | oui, les villages des bots |
 | `run.ts` | fait jouer les bots par paliers via l'API HTTP réelle, écrit les résultats | non (passe par l'API) |
 | `sampler.ts` | échantillonne le serveur en lecture seule ; lancé par `run.ts` dans un processus à part, ou seul (`nohup` possible : il ne s'arrête que sur SIGINT/SIGTERM, ou sur la fermeture de son stdin si `--stop-on-stdin-close`, que passe `run.ts`) | lecture seule |
 | `cleanup.ts` | supprime les seuls bots ; essai à blanc par défaut | oui, avec `--apply` |
@@ -39,8 +40,13 @@ Les résultats et les identifiants des bots vont dans `apps/load-test/out/`, ign
 | `market-publish` / `market-cancel` | offre de 50 (bois, carottes, pierre) ; annulation d'une offre ouverte | marché débloqué (hôtel de ville niveau 2) |
 | `market-accept` | parcourt les offres, devis du trajet (`trade-preview`), acceptation | marché débloqué ; **seulement l'offre d'un autre bot** |
 | `expedition` | relevé d'un point à 20 cases | un cartographe |
+| `processing` | une heure de fabrication dans un atelier libre, équipe complète | profil `established` ; atelier libre, matière et habitants disponibles |
 
-Mélange par défaut : `reload 0.3, harvest 3, hud-pool 1.5, hud-population 1.5, build 1, upgrade 1, terraform 1, terrain-restore 1, market-publish 1, market-cancel 0.5, market-accept 0.5, expedition 0.5`. `--mix harvest=5,build=0` modifie des poids ; `--mix only:terraform=1,terrain-restore=1` n'en garde que certains. Le rythme est un temps de réflexion exponentiel autour de `--pace-seconds` (8 s par défaut), borné entre 0,2 et 5 fois cette moyenne.
+Mélange par défaut : `reload 0.3, harvest 3, hud-pool 1.5, hud-population 1.5, build 1, upgrade 1, terraform 1, terrain-restore 1, market-publish 1, market-cancel 0.5, market-accept 0.5, expedition 0.5`. 
+
+**Profils** (`--profile`). `new`, par défaut : le mélange ci-dessus, celui des mesures du 4 novembre au 25 décembre. `established`, pour les villages de `grow.ts` : récoltes au pinceau (jusqu'à 20 parcelles, 5 arbres et 3 pierres par geste), 8 sites d'extraction par ressource, plus de chantiers, ateliers en marche ; poids `harvest 4, build 2, upgrade 2, processing 1`, le reste inchangé. Ces bots relisent aussi la présentation comme le vrai jeu : dès qu'un chantier s'ouvre ou se retire, et au plus toutes les 30 s quand seules des extractions avancent (`presentation-reads.ts`, comparé au client par un test).
+
+`--mix harvest=5,build=0` modifie des poids ; `--mix only:terraform=1,terrain-restore=1` n'en garde que certains. Le rythme est un temps de réflexion exponentiel autour de `--pace-seconds` (8 s par défaut), borné entre 0,2 et 5 fois cette moyenne.
 
 Le calcul de trajets est sollicité par la lecture de la présentation (routes du village), les sites d'extraction, les récoltes de bois, le devis et l'acceptation d'une offre et, indirectement, par chaque trait de terraformation (identité du sol du monde entier, voir la [dette](DETTE-TECHNIQUE.md) « Trajets »).
 
@@ -61,7 +67,19 @@ npx tsx src/provision.ts --target local --world charge-b --create-world --count 
 - **Code réel** : inscription `register()`, session `login()`, installation `installVillage()` comme le bouton « Installer » (mode `grouped` par défaut ; `--mode manual` pose l'hôtel de ville puis chaque élément du kit par `poseRemainingStarter()`, le chemin du verrou mondial des poses). Aucun INSERT à la main.
 - **Emplacements** : `--layout cluster` (défaut : spirale autour de `--center x,y`, centre du monde par défaut) ou `--layout spread` (grille sur tout le tore, ordre pseudo-aléatoire reproductible, `--seed`). Avant d'envoyer un point, le script applique le contrôle de terrain que l'atlas fait avant que le joueur puisse cliquer (même inspecteur que le plan du serveur) ; un point refusé par le serveur passe au suivant. Le jeu exige plus de 50 cases entre deux villages : **un monde RC1 (512 × 256) tient environ 21 villages** (mesuré : 21 au premier monde, plein ensuite). Au-delà, le script s'arrête proprement (« monde plein ») et on provisionne un autre monde ; `run.ts --world charge,charge-b` répartit alors les bots de chaque palier entre les mondes.
 - **Idempotent** : un bot existant garde son compte, sa session valide et son village ; un village absent est installé. Si le fichier d'identifiants a été perdu, un nouveau mot de passe est généré pour le seul compte bot.
+- **Villages établis** : `grow.ts` (ci-dessous).
 - **Mesure** : chaque inscription, connexion, installation (acceptée ou refusée) et pose est chronométrée dans `out/provision-*.json`. `--concurrency 2..4` installe en parallèle, pour mesurer l'attente du verrou mondial `infrastructure:<monde>`.
+
+**Faire grandir les villages.** Un village neuf pèse bien moins qu'un village de joueur. `grow.ts` amène ceux des bots à un profil établi : par défaut 48 maisons de niveau 2, 200 parcelles, hôtel de ville 2, scierie 3, université et tailleur de pierre si le terrain le permet, et environ 600 habitants en autant de groupes (les villages 1 et 5 du [relevé de l'alpha](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md) §1.1 en ont 645 et 642).
+
+```sh
+npx tsx src/grow.ts --target local --world charge --count 10   # --start 1 --houses 48 --plots 200 --concurrency 1
+```
+
+- **Code réel** : poses et améliorations par les commandes V2 du jeu, fins de chantier par la réconciliation, habitants par les arrivées. Deux accélérations : les chantiers durent zéro seconde et l'horloge des arrivées est reculée. Une case refusée par le jeu est passée.
+- **Écrits directement** : stocks (200 000 bois et carottes, 40 000 bois d'œuvre et pierres, 20 000 pierres taillées), parcelles mûres, trois cartographes si l'université est posée.
+- **Bots seulement**, reconnus par le motif exact de leur e-mail ; relancer complète un village inachevé.
+- Environ une minute par village, surtout dans PostgreSQL. Lancer `analyze` après une création massive de villages : sans statistiques à jour, c'est près de deux fois plus long.
 
 ```sh
 npx tsx src/cleanup.ts --target local --world charge          # essai à blanc : table par table
@@ -167,7 +185,7 @@ Une commande de l'outil sur le VPS s'écrit toujours sous la même forme. `--sta
 sudo python3 ops/deploy/load-test.py run staging --staging-worlds charge-1,charge-2 SCRIPT -- ARGUMENTS DU SCRIPT
 ```
 
-`SCRIPT` vaut `provision`, `run`, `sampler` ou `cleanup`. Les arguments du script sont ceux du §3 et du §4, avec `--target staging --confirm-staging`.
+`SCRIPT` vaut `provision`, `grow`, `run`, `sampler` ou `cleanup`. Les arguments du script sont ceux du §3 et du §4, avec `--target staging --confirm-staging`.
 
 - **Provisionnement et nettoyage** (écrivent dans `arbestra_staging`, rôle applicatif du staging : DML, sans DDL, sans accès à `arbestra_alpha`).
 - **Échantillonneur** : sur le VPS, même rôle, session en lecture seule ; `--api-pid` = PID de `arbestra-api@staging`.
@@ -504,3 +522,88 @@ Lancé sur demande de Tristan, de 12 h 42 à 12 h 52 UTC, sans arrêt automatiqu
 **État laissé.** Mondes, 20 bots et villages en place ; outil installé pour `12e4383` ; relevés arrêtés ; copie locale des identifiants effacée. Identifiants et échantillons dans `/srv/arbestra/staging/load-test/out/` (fichiers de novembre gardés, préfixe `novembre-` pour les identifiants). Deux sauvegardes de la base avant l'ouverture des mondes. Nettoyage (§7.6) après le passage suivant.
 
 **Suite proposée.** Palier de 20 bots avec ceux déjà créés, puis mondes supplémentaires jusqu'à trouver la limite de ce VPS. La machine dédiée (§10) n'est plus un préalable. Un passage avec `--grant` ou des villages développés, marché compris, donnerait un chiffre plus proche de vrais joueurs.
+
+## 15. De 20 à 50 bots, villages neufs (25 décembre 2026)
+
+Suite du §14 sur demande de Tristan, de 13 h 05 à 13 h 17 UTC : même release, mêmes gestes, même rythme (un geste toutes les 8 s en moyenne par bot), paliers de 180 s, seuils de l'hôte désactivés. 50 bots dans cinq mondes (`charge-1` à `charge-5`, 10 bots chacun).
+
+| Bots | 20 | 30 | 40 | 50 |
+|---|---|---|---|---|
+| Commandes / erreurs / refus métier | 380 / 0 / 2 | 543 / 0 / 13 | 682 / 0 / 11 | 847 / 0 / 24 |
+| Commandes, médiane / p95 | 110 ms / 518 ms | 128 ms / 697 ms | 248 ms / 1,61 s | 560 ms / 2,22 s |
+| Présentation, médiane / p95 | 266 ms / 708 ms | 372 ms / 984 ms | 622 ms / 1,81 s | 1,01 s / 2,53 s |
+| Lectures de présentation | 270 | 387 | 488 | 593 |
+| Récolte | 51 ms / 181 ms | 59 ms / 220 ms | 79 ms / 545 ms | 202 ms / 1,00 s |
+| Construction | 131 ms / 459 ms | 158 ms / 539 ms | 375 ms / 1,52 s | 643 ms / 1,51 s |
+| Amélioration | 447 ms / 824 ms | 310 ms / 806 ms | 820 ms / 3,59 s | 1,28 s / 3,62 s |
+| Terraformation | 268 ms / 1,50 s | 329 ms / 1,92 s | 555 ms / 2,72 s | 1,24 s / 3,02 s |
+| Extraction (HUD) | 99 ms / 448 ms | 136 ms / 564 ms | 290 ms / 1,42 s | 598 ms / 2,13 s |
+| Attente de connexion PostgreSQL p95 (pire type) | 0 ms | 0 ms | 1,44 s | 1,84 s |
+| Retard du scheduler max | 1,45 s | 1,9 s | 9,98 s | 22,3 s |
+| Machine entière, CPU moyen / p95 | 49 / 65 % | 63 / 85 % | 79 / 94 % | 90 / 95 % |
+| API, fil principal | 29 % | 37 % | 48 % | 55 % |
+| API, ramasse-miettes et compilation | 12 % | 17 % | 24 % | 30 % |
+| API, workers de trajets | 0 % | 0 % | 0 % | 0 % |
+| PostgreSQL pour staging | 33 % | 45 % | 60 % | 69 % |
+| Charge de l'hôte p95 | 1,9 | 2,7 | 4,8 | 6,7 |
+| Mémoire disponible au plus bas | 1313 Mo | 1252 Mo | 1176 Mo | 1131 Mo |
+| Santé publique de l'alpha max | 0,19 s | 0,20 s | 0,22 s | 0,17 s |
+
+Les pourcentages de l'API et de PostgreSQL sont des parts **d'un cœur** ; la machine en a deux, partagés avec l'alpha.
+
+**Lecture.**
+- **50 bots passent sans aucune erreur**, mais la machine est alors à 90 % en moyenne.
+- **Confortable jusqu'à 30 bots.** À 40, les requêtes commencent à attendre une connexion PostgreSQL (seuil du §5 dépassé) et le scheduler prend du retard.
+- **La limite est le processeur**, partagé entre PostgreSQL et l'API. L'attente de connexions en est au moins en partie la conséquence : des requêtes plus lentes gardent leur connexion plus longtemps. Agrandir le pool n'a pas été essayé.
+- **La présentation prend 50 à 59 % du temps de traitement** des requêtes, à tous ces paliers.
+- Aucun calcul de trajet.
+
+## 16. De 2 à 50 bots, gros villages (25 décembre 2026)
+
+Lancé sur demande de Tristan, de 13 h 41 à 14 h 03 UTC, avec les mêmes bots et les mêmes mondes. Entre-temps, `grow.ts` a porté chaque village à 48 maisons, environ 200 parcelles de jardin et 615 habitants en 570 à 600 groupes, soit la taille des plus gros villages de l'alpha. Profil `established` (§3) : récoltes au pinceau, constructions, améliorations, ateliers, marché, et relecture de la présentation au même rythme que le vrai jeu. Arrêt automatique relevé à 10 s de p95 : avec le seuil par défaut (5 s), le palier de 50 bots aurait été interrompu.
+
+| Bots | 2 | 5 | 10 | 20 | 30 | 40 | 50 |
+|---|---|---|---|---|---|---|---|
+| Commandes / erreurs / refus métier | 43 / 0 / 0 | 92 / 0 / 0 | 187 / 0 / 3 | 357 / 0 / 7 | 445 / 0 / 7 | 592 / 1 / 29 | 563 / 2 / 23 |
+| Commandes, médiane / p95 | 94 ms / 238 ms | 93 ms / 385 ms | 110 ms / 477 ms | 212 ms / 2,23 s | 798 ms / 3,48 s | 1,21 s / 4,74 s | 3,85 s / 8,43 s |
+| Présentation, médiane / p95 | 226 ms / 348 ms | 319 ms / 668 ms | 333 ms / 622 ms | 462 ms / 4,01 s | 1,36 s / 4,31 s | 1,78 s / 4,22 s | 5,39 s / 8,65 s |
+| Lectures de présentation | 21 | 36 | 72 | 171 | 214 | 259 | 272 |
+| Récolte | 43 ms / 123 ms | 43 ms / 194 ms | 48 ms / 197 ms | 98 ms / 884 ms | 203 ms / 1,08 s | 495 ms / 1,88 s | 2,42 s / 3,81 s |
+| Construction | 97 ms / 186 ms | 104 ms / 385 ms | 127 ms / 940 ms | 202 ms / 2,34 s | 807 ms / 2,88 s | 1,23 s / 2,66 s | 3,12 s / 4,91 s |
+| Amélioration | 238 ms / 247 ms | 203 ms / 230 ms | 222 ms / 400 ms | 228 ms / 4,17 s | 1,25 s / 2,66 s | 1,68 s / 5,58 s | 4,22 s / 8,00 s |
+| Terraformation | — | 184 ms / 841 ms | 217 ms / 1,05 s | 560 ms / 3,22 s | 1,66 s / 3,66 s | 2,91 s / 5,67 s | 7,30 s / 10,37 s |
+| Extraction (HUD) | 89 ms / 108 ms | 82 ms / 310 ms | 89 ms / 477 ms | 211 ms / 2,96 s | 971 ms / 3,11 s | 1,78 s / 4,22 s | 5,74 s / 8,04 s |
+| Atelier | 143 ms / 151 ms | 93 ms / 109 ms | 126 ms / 977 ms | 207 ms / 1,17 s | 558 ms / 2,20 s | 1,66 s / 3,88 s | 3,51 s / 4,97 s |
+| Attente de connexion PostgreSQL p95 (pire type) | 26 ms | 40 ms | 30 ms | 714 ms | 2,57 s | 5,13 s | 16,68 s |
+| Retard du scheduler max | 0,92 s | 1,13 s | 1,1 s | 2,95 s | 30,56 s | 64,2 s | 193,77 s |
+| Machine entière, CPU moyen / p95 | 19 / 29 % | 24 / 40 % | 36 / 49 % | 57 / 86 % | 92 / 98 % | 96 / 99 % | 94 / 99 % |
+| API, fil principal | 6 % | 10 % | 18 % | 31 % | 41 % | 46 % | 49 % |
+| API, ramasse-miettes et compilation | 1 % | 4 % | 7 % | 16 % | 35 % | 35 % | 35 % |
+| API, workers de trajets | 0 % | 0 % | 2 % | 8 % | 37 % | 30 % | 19 % |
+| PostgreSQL pour staging | 8 % | 12 % | 21 % | 34 % | 48 % | 56 % | 57 % |
+| Charge de l'hôte p95 | 1,6 | 1,6 | 1,5 | 3,2 | 5,8 | 6,6 | 6,6 |
+| Mémoire disponible au plus bas | 1403 Mo | 1341 Mo | 1092 Mo | 1023 Mo | 862 Mo | 837 Mo | 846 Mo |
+| Santé publique de l'alpha max | 0,22 s | 0,24 s | 0,28 s | 0,42 s | 0,25 s | 0,18 s | 0,25 s |
+
+**Lecture.**
+- **Confortable jusqu'à 10 bots, limite vers 20, saturé à 30.** À 20 bots la médiane reste bonne (0,21 s), mais une commande sur vingt dépasse 2,2 s. À 30, la machine est à 92 %.
+- **À 50 bots, le serveur ne suit plus** : il traite un peu moins de commandes qu'à 40 (563 contre 592) et le scheduler a jusqu'à 3 min 14 s de retard : des fins de chantier ou de récolte peuvent donc arriver en retard.
+- **Il ne tombe pas** : 3 commandes en erreur sur 2 279, toutes des 503 « réessayez », plus 9 devis de trajet refusés faute de place (`TRADE_PREPARATION_BUSY`).
+- **Des villages sans joueur connecté ne coûtent presque rien.** Avant l'arrivée des bots, la machine était à 16 % avec les 50 gros villages, contre 13 à 17 % avec des villages neufs.
+- **Les devis de trajet du marché sont le nouveau point faible.** Accepter une offre demande au serveur le trajet exact entre deux villages : 2 s en médiane à 10 bots, 21 s à 30 bots, 74 s au pire. À 30 bots, 17 devis occupent 40 % du temps de traitement cumulé, et les workers de trajets 37 % d'un cœur.
+- **La présentation reste le premier poste hors devis** : 0,33 s en médiane à 10 bots, contre 0,16 s pour un village neuf.
+- **La mémoire de l'API passe de 471 à 667 Mo** au plus haut, et le ramasse-miettes avec la compilation à 35 % d'un cœur. Le lien avec la taille des présentations ou les calculs de trajets n'a pas été cherché.
+- Alpha : santé publique sous 0,42 s, tous les contrôles réussis.
+
+**Limites, pour les §15 et §16.**
+- **Un bot n'est pas un joueur** : il agit toutes les 8 s sans pause. Un vrai joueur lit, réfléchit, laisse l'onglet ouvert. Le nombre de joueurs connectés que tient le serveur est sans doute plus élevé que le nombre de bots, dans un rapport non mesuré.
+- **Le §16 change trois choses à la fois** : la taille des villages, les gestes joués et le rythme de relecture. L'écart avec le §15 mesure l'ensemble, pas la taille seule.
+- **Les paliers s'enchaînent sans pause** : le retard accumulé à 30 bots pèse sur 40, puis sur 50.
+- Les villages ont grandi d'un coup : carrés de jardins, peu de routes, stocks remplis. Un village de joueur est moins régulier.
+- **Aucune expédition** : une erreur de `grow.ts` a empêché la pose des universités, donc pas de cartographe. Leur coût n'est pas mesuré. L'outil est corrigé depuis et vérifié en local (université de niveau 2, 3 cartographes) ; les 50 villages de staging n'en ont pas.
+- Un seul passage par palier ; 4 à 17 devis de trajet selon le palier, des chiffres à prendre comme un ordre de grandeur.
+- Serveur partagé avec l'alpha, 2 cœurs. Rien ici ne dit ce que donnerait une machine plus grande.
+
+**État laissé sur staging.** Cinq mondes `charge-1` à `charge-5`, 50 bots et leurs gros villages, une sauvegarde de la base avant l'ouverture de chaque monde. Nettoyage (§7.6) à confirmer par Tristan.
+
+**Suite proposée**, par gain attendu : les devis de trajet entre villages, puis le coût de la présentation, puis la sortie du scheduler hors de l'API. Refaire ensuite le §16 à l'identique, avec les mêmes villages.

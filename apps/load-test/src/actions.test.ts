@@ -7,6 +7,7 @@ import {
   freeCells,
   parseMix,
   planAction,
+  PROFILES,
   regionVertexHeight,
   type BotMemory,
   type PlanContext,
@@ -189,6 +190,62 @@ describe('bot action choice', () => {
     expect(parseMix('only:terraform=1')).toEqual({ terraform: 1 });
     expect(() => parseMix('fly=1')).toThrow(/Mélange invalide/);
     expect(() => parseMix('build=-1')).toThrow(/Mélange invalide/);
+  });
+
+  it('draws the default mix of a profile, overridden weight by weight', () => {
+    const { mix } = PROFILES.established!;
+    expect(parseMix(undefined, mix)).toEqual(mix);
+    expect(parseMix('harvest=0', mix)).toEqual({ ...mix, harvest: 0 });
+    // A new village's run keeps the mix of the earlier measures: no workshop.
+    expect(PROFILES.new!.mix.processing).toBeUndefined();
+  });
+
+  it('harvests a couple of plots in a new village, a whole brush in an established one', () => {
+    const state = village();
+    const plots = Array.from({ length: 30 }, (_, i) => ({
+      cellX: 300 + i,
+      cellY: 140,
+      storedCarrots: 5,
+      harvest: null,
+    }));
+    state.cells.find((c) => !c.building)!.building = {
+      id: 'dddddddd-0000-4000-8000-000000000001',
+      type: 'garden',
+      level: 1,
+      targetLevel: null,
+      status: 'completed',
+      garden: { plots },
+    } as never;
+    const largest = (scale?: PlanContext['scale']) =>
+      Math.max(
+        ...Array.from({ length: 200 }, (_, seed) => {
+          const planned = planAction('harvest', { ...context(state, undefined, seed), ...(scale ? { scale } : {}) });
+          if (planned?.kind !== 'harvest') return 0;
+          const cells = planned.body.gardens.map((c) => `${c.cellX}:${c.cellY}`);
+          expect(new Set(cells).size).toBe(cells.length);
+          return cells.length;
+        }),
+      );
+    expect(largest()).toBe(2);
+    expect(largest(PROFILES.established!.scale)).toBe(20);
+  });
+
+  it('starts an idle workshop that has its input and a full team free', () => {
+    const state = village({ wood: 500, available: 5 });
+    const hall = state.cells.find((c) => c.building)!.building!;
+    const recipe = { inputResource: 'wood', inputAmount: 10, workerCap: 3 };
+    state.buildingTypes.find((t) => t.code === hall.type)!.levels.find((l) => l.level === hall.level)!.processing =
+      recipe as never;
+    expect(planAction('processing', context(state))).toMatchObject({
+      kind: 'processing',
+      body: { action: 'start', buildingId: hall.id, durationSeconds: 3600, workerCount: 3 },
+    });
+    state.village.processingOrders = [{ buildingId: hall.id, status: 'running' }] as never;
+    expect(planAction('processing', context(state))).toBeNull();
+    state.village.processingOrders = [{ buildingId: hall.id, status: 'completed' }] as never;
+    expect(planAction('processing', context(state))).not.toBeNull();
+    state.village.population.available = 2;
+    expect(planAction('processing', context(state))).toBeNull();
   });
 
   it('builds only on free cells whose ring is free, with the costs it can pay', () => {

@@ -4,7 +4,7 @@
  *
  *   tsx src/run.ts --target local --base-url http://127.0.0.1:3300 --world charge
  *     --stages 10,30 --stage-seconds 120 [--ramp-seconds 20] [--pace-seconds 8]
- *     [--mix harvest=3,build=1] [--max-p95-ms 5000] [--max-error-rate 5]
+ *     [--profile new|established] [--mix harvest=3,build=1] [--max-p95-ms 5000] [--max-error-rate 5]
  *     [--api-probe-file out/api-probe-3300.json | --api-pid PID]
  *
  * Several worlds: --world a,b (one credentials file each, bots interleaved). */
@@ -13,7 +13,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, re
 import { resolve } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
-import { parseMix } from './actions.js';
+import { parseMix, PROFILES } from './actions.js';
 import { Bot, type BotObserver } from './bot.js';
 import {
   credentialsPath,
@@ -42,6 +42,7 @@ const { values } = parseArgs({
     'ramp-seconds': { type: 'string', default: '20' },
     'pace-seconds': { type: 'string', default: '8' },
     mix: { type: 'string' },
+    profile: { type: 'string', default: 'new' },
     'max-p95-ms': { type: 'string', default: String(DEFAULT_THRESHOLDS.maxP95Ms) },
     'max-error-rate': { type: 'string', default: String(DEFAULT_THRESHOLDS.maxErrorRate) },
     'max-health-ms': { type: 'string', default: String(DEFAULT_THRESHOLDS.maxHealthMs) },
@@ -106,7 +107,9 @@ await main(async () => {
     ['--min-free-mem-percent', thresholds.minFreeMemPercent],
   ] as const)
     if (!Number.isFinite(value) || value < 0) throw new LoadTargetRefused(`${name} : un nombre positif (0 désactive).`);
-  const mix = parseMix(values.mix);
+  const profile = PROFILES[values.profile!];
+  if (!profile) throw new LoadTargetRefused(`--profile : ${Object.keys(PROFILES).join(' ou ')}.`);
+  const mix = parseMix(values.mix, profile.mix);
   const files = (values.credentials ?? '').split(',').filter(Boolean);
   const pools = worlds.map((world, i) =>
     readCredentials(credentialsPath(checked.target, world, files[i]), checked.target, world)
@@ -218,6 +221,8 @@ await main(async () => {
           cookieName: values['cookie-name']!,
           credential,
           mix,
+          scale: profile.scale,
+          clientReads: profile.clientReads,
           paceMs,
           serverTiming: !values['no-server-timing'],
           observer,
@@ -296,6 +301,7 @@ await main(async () => {
     rampSeconds: rampMs / 1000,
     paceSeconds: paceMs / 1000,
     worlds,
+    profile: values.profile,
     mix,
     thresholds,
     serverTiming: !values['no-server-timing'],
