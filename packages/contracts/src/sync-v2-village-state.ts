@@ -1,7 +1,7 @@
 import type { VillageState } from './villages.js';
 import type { ProcessingOrder } from './processing.js';
 import type { MarketJourney, TradeOffer } from './market.js';
-import type { ResolvedVillagePresentation } from './village-presentation.js';
+import type { PresentedVillage } from './village-presentation.js';
 import { visibleSyncV2Scope, type SyncV2Change, type SyncV2Scope, type SyncV2State } from './sync-v2.js';
 import { emptyInfrastructure } from './infrastructure.js';
 import type { TravelRoute } from './travel-paths.js';
@@ -25,7 +25,7 @@ const byTime = (a: string, b: string) => Date.parse(a) - Date.parse(b);
  * stream is not loaded: the caller keeps its previous state. */
 export function villageStateFromSyncV2(
   sync: SyncV2State,
-  presentation: ResolvedVillagePresentation,
+  presentation: PresentedVillage,
   observedAt: string,
 ): VillageState | null {
   const scope = (kind: string) => [...sync.scopes].find(([key]) => key.startsWith(kind + ':'))?.[1];
@@ -67,7 +67,7 @@ export function villageStateFromSyncV2(
   const plots = list('gardenPlots').sort((a, b) => a.cellX - b.cellX || a.cellY - b.cellY);
   const harvests = list('gardenHarvests'),
     expansions = list('buildingExpansions');
-  const footprintOf = new Map<string, ResolvedVillagePresentation['cells']>();
+  const footprintOf = new Map<string, PresentedVillage['cells']>();
   const ownerAt = new Map<string, string>();
   for (const cell of presentation.cells)
     if (cell.footprint) {

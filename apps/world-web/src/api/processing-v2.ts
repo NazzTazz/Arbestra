@@ -10,12 +10,13 @@ import {
   type DesirePaths,
   type ExpeditionReceipt,
   type HarvestReceipt,
+  type HeldPresentation,
   type HudWorkforceIntent,
   type HudWorkforceState,
   type PathSource,
+  type PresentedVillage,
   type ProcessingCommand,
   type ProcessingOrder,
-  type ResolvedVillagePresentation,
   type SyncV2Batch,
   type SyncV2ExpeditionReceipt,
   type SyncV2HarvestReceipt,
@@ -75,7 +76,7 @@ export const offersOnlyBatch = (batch: SyncV2Batch): boolean => changesOnly(batc
  * `desirePaths()` reads the session's latest state whenever it is asked. */
 export const desireOnlyBatch = (batch: SyncV2Batch): boolean => changesOnly(batch, 'desire');
 /** Whether a batch that changes nothing but desire chunks renders the village. */
-export const desireRendersVillage = (presentation: Pick<ResolvedVillagePresentation, 'pathSource'>): boolean =>
+export const desireRendersVillage = (presentation: Pick<PresentedVillage, 'pathSource'>): boolean =>
   presentation.pathSource === 'desire';
 /**
  * The desire chunks a session holds against the ones the village's window needs (slice T3c): the
@@ -139,36 +140,38 @@ export interface ConfirmedPlacement {
 /** The footprint the server just confirmed, shown before the recomputed
  * presentation (whose travel network can take a few hundred ms) arrives.
  * Same roles and state as the server for a new building under construction.
+ * These cells are the client's, not a version of the server's: the copy forgets
+ * theirs, so that the next read asks for them.
  * Null when it cannot be shown faithfully: a garden may merge with others,
  * and an unknown cell means the client's window is stale. */
 export function presentationWithPlacement(
-  presentation: ResolvedVillagePresentation,
+  { presentation, versions }: HeldPresentation,
   placed: ConfirmedPlacement,
-): ResolvedVillagePresentation | null {
+): HeldPresentation | null {
   if (placed.buildingType === 'garden') return null;
   const key = (cell: { cellX: number; cellY: number }) => `${cell.cellX}:${cell.cellY}`,
     footprint = new Set(placed.cells.map(key));
   const anchor = key(placed.anchor);
   if (!footprint.has(anchor) || presentation.cells.filter((cell) => footprint.has(key(cell))).length !== footprint.size)
     return null;
-  return {
-    ...presentation,
-    cells: presentation.cells.map((cell) =>
-      !footprint.has(key(cell))
-        ? cell
-        : {
-            ...cell,
-            canBuild: false,
-            displaysBuilding: key(cell) === anchor,
-            footprint: {
-              buildingId: placed.buildingId,
-              buildingType: placed.buildingType as NonNullable<typeof cell.footprint>['buildingType'],
-              role: key(cell) === anchor ? ('anchor' as const) : ('extension' as const),
-              state: 'reserved' as const,
-            },
+  const cells = presentation.cells.map((cell) =>
+    !footprint.has(key(cell))
+      ? cell
+      : {
+          ...cell,
+          canBuild: false,
+          displaysBuilding: key(cell) === anchor,
+          footprint: {
+            buildingId: placed.buildingId,
+            buildingType: placed.buildingType as NonNullable<typeof cell.footprint>['buildingType'],
+            role: key(cell) === anchor ? ('anchor' as const) : ('extension' as const),
+            state: 'reserved' as const,
           },
-    ),
-  };
+        },
+  );
+  const kept = { ...versions };
+  delete kept.cells;
+  return { presentation: { ...presentation, cells }, versions: kept };
 }
 
 /** Whether a batch changes the presentation beyond what an already
@@ -213,7 +216,7 @@ export function presentationReadNeeded(
 export function footprintsKnown(
   state: SyncV2State,
   villageId: string | undefined,
-  presentation: ResolvedVillagePresentation,
+  presentation: PresentedVillage,
 ): boolean {
   const scope = state.scopes.get(`village:${villageId}`);
   if (!scope) return false;
@@ -280,7 +283,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
       setStatus('off');
       return;
     }
-    let presentation: ResolvedVillagePresentation | null = null,
+    let held: HeldPresentation | null = null,
       latest: { state: SyncV2State; observedAt: string } | null = null;
     // The village state projected from `latest`, kept for the workforce HUD.
     let projection: { source: object; state: VillageState } | null = null;
@@ -301,18 +304,13 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     };
     const watchDesireChunks = desireChunkWatch();
     const emit = () => {
-      if (!presentation || !latest || transport.current !== current) return;
-      const projected = villageStateFromSyncV2(latest.state, presentation, latest.observedAt);
+      if (!held || !latest || transport.current !== current) return;
+      const projected = villageStateFromSyncV2(latest.state, held.presentation, latest.observedAt);
       if (!projected) return;
       if (watchDesireChunks(latest.state, projected)) void current.resubscribe();
       projection = { source: latest, state: projected };
       accept.current({ state: projected, serverOffsetMs: serverClock.offsetMs });
       setVillageReady(true);
-    };
-    const fullPresentation = async (): Promise<ResolvedVillagePresentation> => {
-      const full = await current.presentation();
-      if (!full?.region) throw Error('Présentation incomplète.');
-      return { ...full, region: full.region };
     };
     // Single flight; a structural change during a read triggers one more.
     const loadPresentation = async () => {
@@ -328,14 +326,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
       try {
         do {
           stale = false;
-          const next = await current.presentation(presentation?.version, presentation?.regionVersion);
-          // An omitted region means our copy of that exact version is current.
-          if (next)
-            presentation = next.region
-              ? { ...next, region: next.region }
-              : presentation && next.regionVersion === presentation.regionVersion
-                ? { ...next, region: presentation.region }
-                : await fullPresentation();
+          held = await current.presentation(() => held);
         } while (stale && transport.current === current);
       } catch (error) {
         if (error instanceof SyncV2SessionExpired && transport.current === current) {
@@ -352,20 +343,20 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     // its promise settles): the HUD basis is the state the session has now, at
     // the session's latest instant, whether or not it has been displayed yet.
     hudBasis.current = (owner) => {
-      if (!latest || !presentation || transport.current !== owner) return null;
+      if (!latest || !held || transport.current !== owner) return null;
       const village =
         projection?.source === latest
           ? projection.state
-          : villageStateFromSyncV2(latest.state, presentation, latest.observedAt);
+          : villageStateFromSyncV2(latest.state, held.presentation, latest.observedAt);
       return village ? hudFromVillage(village) : null;
     };
     desireOf.current = () =>
       latest && transport.current === current ? desirePathsFromSyncV2(latest.state) : NO_DESIRE_PATHS;
     // A confirmed placement shows at once; the pending read replaces it.
     placed.current = (placement) => {
-      const patched = presentation && presentationWithPlacement(presentation, placement);
+      const patched = held && presentationWithPlacement(held, placement);
       if (patched && transport.current === current) {
-        presentation = patched;
+        held = patched;
         placing = true;
         emit();
       }
@@ -381,6 +372,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
         latest = { state, observedAt: latest && latest.observedAt > observedAt ? latest.observedAt : observedAt };
         // No village render for a market change (the panel rereads its own list), nor for desire
         // paths unless the village draws them (they are then its routes).
+        const presentation = held?.presentation;
         if (presentation && offersOnlyBatch(batch)) return;
         if (presentation && desireOnlyBatch(batch)) {
           if (desireRendersVillage(presentation)) emit();
@@ -427,7 +419,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     if (adopted) {
       retrying.reset();
       current.rebind(handlers);
-      presentation = adopted.presentation;
+      held = adopted.held;
       const last = adopted.latest();
       latest = { state: last.state, observedAt: last.observedAt };
       setOrders(processingOrdersV2(last.state));

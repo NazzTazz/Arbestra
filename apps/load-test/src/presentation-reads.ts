@@ -4,7 +4,7 @@
 import {
   VILLAGE_PRESENTATION_COMPONENTS,
   visibleSyncV2Scope,
-  type ResolvedVillagePresentation,
+  type PresentedVillage,
   type SyncV2Batch,
   type SyncV2State,
 } from '@arbestra/contracts';
@@ -43,7 +43,7 @@ export function presentationReadNeeded(batch: SyncV2Batch, covered: bigint | nul
   return { needed: through !== null, through, urgent, buildings };
 }
 
-export function footprintsKnown(state: SyncV2State, villageId: string, presentation: ResolvedVillagePresentation) {
+export function footprintsKnown(state: SyncV2State, villageId: string, presentation: PresentedVillage) {
   const scope = state.scopes.get(`village:${villageId}`);
   if (!scope) return false;
   const placed = new Set(presentation.cells.flatMap((cell) => (cell.footprint ? [cell.footprint.buildingId] : [])));

@@ -1,9 +1,4 @@
-import {
-  villageStateFromSyncV2,
-  type ResolvedVillagePresentation,
-  type SyncV2Batch,
-  type SyncV2State,
-} from '@arbestra/contracts';
+import { villageStateFromSyncV2, type HeldPresentation, type SyncV2Batch, type SyncV2State } from '@arbestra/contracts';
 import { serverClock } from './server-clock.js';
 import { SyncV2Transport } from './sync-v2-transport.js';
 
@@ -20,7 +15,7 @@ export const SYNC_V2_VILLAGE_INCLUDE = ['knowledge', 'manifest', 'traffic', 'off
 type Latest = { state: SyncV2State; observedAt: string; batch: SyncV2Batch };
 export interface InitialSyncV2 {
   transport: SyncV2Transport;
-  presentation: ResolvedVillagePresentation;
+  held: HeldPresentation;
   latest: () => Latest;
 }
 let handoff: InitialSyncV2 | null = null;
@@ -47,13 +42,11 @@ async function readSyncV2Village(worldSlug: string, keep: boolean): Promise<Time
     expired: () => undefined,
   });
   try {
-    const read = await transport.presentation();
-    const presentation = read?.region ? { ...read, region: read.region } : null;
+    const held = await transport.presentation();
     const current = latest as Latest | null;
-    const state =
-      presentation && current ? villageStateFromSyncV2(current.state, presentation, current.observedAt) : null;
-    if (!presentation || !current || !state) throw Error('Projection V2 incomplète.');
-    if (keep) handoff = { transport, presentation, latest: () => latest ?? current };
+    const state = current ? villageStateFromSyncV2(current.state, held.presentation, current.observedAt) : null;
+    if (!current || !state) throw Error('Projection V2 incomplète.');
+    if (keep) handoff = { transport, held, latest: () => latest ?? current };
     else transport.close();
     return { state, serverOffsetMs: serverClock.offsetMs };
   } catch (error) {

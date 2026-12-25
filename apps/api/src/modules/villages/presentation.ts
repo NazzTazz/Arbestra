@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
-import type { ResolvedVillagePresentation, VillageState } from '@arbestra/contracts';
+import type {
+  PresentationVersions,
+  ResolvedVillagePresentation,
+  VillagePresentationLayers,
+  VillageState,
+} from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { devTime } from '../operations/dev-timing.js';
 import { rc1CellIsFree } from '../worlds/rc1-ground.js';
@@ -223,6 +228,29 @@ export class VillagePresentationReader {
   }
   async read(accountId: string, worldSlug: string, villageId: string): Promise<ResolvedVillagePresentation> {
     return (await this.entry(accountId, worldSlug, villageId)).presentation;
+  }
+  /** The same capture by layers: those the client already holds come back without their content. */
+  async layers(
+    accountId: string,
+    worldSlug: string,
+    villageId: string,
+    known: PresentationVersions = {},
+  ): Promise<VillagePresentationLayers> {
+    const { layers, presentation } = await this.entry(accountId, worldSlug, villageId);
+    const unless = <T>(version: string | undefined, { version: current, data }: PresentationLayer<T>) => ({
+      version: current,
+      data: version === current ? null : data,
+    });
+    return {
+      protocol: 2,
+      worldId: presentation.worldId,
+      villageId: presentation.villageId,
+      observedAt: presentation.observedAt,
+      ground: unless(known.ground, layers.ground),
+      resources: unless(known.resources, layers.resources),
+      cells: unless(known.cells, layers.cells),
+      market: presentation.market,
+    };
   }
   private async entry(accountId: string, worldSlug: string, villageId: string): Promise<Entry> {
     const village = await ownedVillage(this.db, accountId, worldSlug, villageId);

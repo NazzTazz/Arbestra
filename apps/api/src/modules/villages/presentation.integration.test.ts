@@ -2,7 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { villagePresentationIsValid, type VillagePresentation } from '@arbestra/contracts';
+import {
+  heldPresentation,
+  PRESENTATION_LAYERS,
+  villagePresentationIsValid,
+  villagePresentationLayersIsValid,
+  type PresentationVersions,
+  type ResolvedVillagePresentation,
+  type VillagePresentation,
+  type VillagePresentationLayers,
+} from '@arbestra/contracts';
 import { createDatabase } from '../../database/connection.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
 import { resetE2eState } from '../../database/reset-e2e.js';
@@ -142,6 +151,75 @@ it('matches the historical projection, revalidates by version and mutates nothin
   expect((await app.inject({ method: 'GET', url: path, headers: { 'x-arbestra-protocol': '2' } })).statusCode).toBe(
     401,
   );
+}, 120000);
+
+it('sends by layers the same content, without those the client names', async () => {
+  const layersOf = (query: Record<string, string> = {}, cookies: Record<string, string> = { session: token }) =>
+    app.inject({
+      method: 'GET',
+      url: path + '/layers',
+      query,
+      cookies,
+      headers: { 'x-arbestra-protocol': '2' },
+    });
+  const before = await durableState();
+  const whole = (await read()).json<ResolvedVillagePresentation>(),
+    first = await layersOf();
+  expect(first.statusCode, first.body).toBe(200);
+  expect(first.headers['cache-control']).toBe('no-store');
+  const full = first.json<VillagePresentationLayers>();
+  expect(villagePresentationLayersIsValid(full)).toBe(true);
+  // Both forms are one capture: a client by layers holds what the other one receives.
+  const held = heldPresentation(null, full)!;
+  expect({ ...held.presentation, observedAt: undefined }).toEqual({
+    ...whole,
+    version: undefined,
+    regionVersion: undefined,
+    observedAt: undefined,
+  });
+  const known = held.versions as Required<PresentationVersions>;
+  const unchanged = await layersOf(known);
+  expect(unchanged.json()).toMatchObject({
+    ground: { version: known.ground, data: null },
+    resources: { version: known.resources, data: null },
+    cells: { version: known.cells, data: null },
+    market: full.market,
+  });
+  expect(unchanged.body.length).toBeLessThan(2_000);
+  for (const name of PRESENTATION_LAYERS) {
+    const others: PresentationVersions = { ...known };
+    delete others[name];
+    for (const query of [others, { ...known, [name]: '0'.repeat(64) }]) {
+      const answer = (await layersOf(query)).json<VillagePresentationLayers>();
+      for (const layer of PRESENTATION_LAYERS)
+        expect(answer[layer], `${name} asked, ${layer}`).toEqual(
+          layer === name ? full[layer] : { version: known[layer], data: null },
+        );
+    }
+  }
+  expect(await durableState()).toEqual(before);
+  expect((await layersOf({ ground: 'v1' })).statusCode).toBe(400);
+  expect((await layersOf({}, {})).statusCode).toBe(401);
+  // Another account's session names a village it does not own.
+  const stranger = randomUUID(),
+    strangerToken = randomUUID();
+  await db
+    .insertInto('accounts')
+    .values({ id: stranger, email: stranger + '@presentation.test', passwordHash: 'fixture' })
+    .execute();
+  try {
+    await db
+      .insertInto('sessions')
+      .values({
+        accountId: stranger,
+        tokenHash: hashSessionToken(strangerToken),
+        expiresAt: new Date(Date.now() + 3600000),
+      })
+      .execute();
+    expect((await layersOf(known, { session: strangerToken })).statusCode).toBe(404);
+  } finally {
+    await db.deleteFrom('accounts').where('id', '=', stranger).execute();
+  }
 }, 120000);
 
 it('keeps its version through an economic change and renews it for a new footprint', async () => {

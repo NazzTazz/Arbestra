@@ -3,11 +3,14 @@ import type { Kysely } from 'kysely';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import {
+  PresentationVersionsSchema,
   SYNC_V2_PAGES_HEADER,
   SyncV2BatchSchema,
   SyncV2ReadRequestSchema,
   SyncV2SnapshotPageSchema,
+  VillagePresentationLayersSchema,
   VillagePresentationSchema,
+  type PresentationVersions,
   type SyncV2ReadRequest,
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
@@ -94,6 +97,27 @@ export async function registerSyncV2Routes(
       return reply
         .serializer(JSON.stringify)
         .send(knownRegion === presentation.regionVersion ? { ...presentation, region: null } : presentation);
+    },
+  );
+  // The same presentation by layers: the client names those it holds and receives only the others.
+  app.get(
+    `${prefix}/presentation/layers`,
+    {
+      schema: {
+        params,
+        headers,
+        querystring: PresentationVersionsSchema,
+        response: { 200: VillagePresentationLayersSchema },
+      },
+    },
+    async (request, reply) => {
+      const account = await authenticate(db, request.cookies[config.cookieName]);
+      const { worldSlug, villageId } = request.params as { worldSlug: string; villageId: string };
+      const read = await bounded(
+        presentations.layers(account.id, worldSlug, villageId, request.query as PresentationVersions),
+        reply,
+      );
+      return reply.header('Cache-Control', 'no-store').serializer(JSON.stringify).send(read);
     },
   );
   const bootstrapQuery = Type.Object({

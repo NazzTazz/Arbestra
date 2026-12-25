@@ -13,7 +13,8 @@ export function requestKind(method: string, path: string, body?: string): string
   if (p.endsWith('/village/bootstrap') || /\/villages\/[^/]+\/bootstrap$/.test(p)) return 'bootstrap';
   if (p.endsWith('/sync/read')) return 'sync-read';
   if (p.endsWith('/sync/stream')) return 'sse-open';
-  if (p.endsWith('/presentation')) return 'presentation';
+  // One series for both forms, whole or by layers: campaigns compare them.
+  if (p.endsWith('/presentation') || p.endsWith('/presentation/layers')) return 'presentation';
   if (/\/terrain$/.test(p)) return 'terrain';
   if (p.endsWith('/commands/receipts/read')) return 'receipts-read';
   if (/\/buildings\/[^/]+\/upgrade$/.test(p)) return 'upgrade';

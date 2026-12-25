@@ -4,10 +4,12 @@ import {
   SYNC_V2_PRIVATE_COMPONENTS,
   SYNC_V2_KNOWLEDGE_COMPONENTS,
   visibleSyncV2Scope,
+  type HeldPresentation,
   type SyncV2Batch,
   type SyncV2ReadRequest,
   type SyncV2SnapshotPage,
   type SyncV2State,
+  type VillagePresentationLayers,
 } from '@arbestra/contracts';
 import { SyncV2Transport } from './sync-v2-transport';
 import { serverClock } from './server-clock';
@@ -287,6 +289,89 @@ it('reads the clock of the server as a message arrives, not when a slow read of 
     vi.unstubAllGlobals();
     vi.useRealTimers();
     observed.mockRestore();
+  }
+});
+it('names the layers it holds, takes the others, and reads whole what it no longer holds', async () => {
+  const version = (letter: string) => letter.repeat(64);
+  const full: VillagePresentationLayers = {
+    protocol: 2,
+    worldId,
+    villageId,
+    observedAt: '2026-12-25T12:00:00.000Z',
+    ground: {
+      version: version('a'),
+      data: { originCellX: 0, originCellY: 0, width: 1, height: 1, terrainCodes: [1], elevations: [0] },
+    },
+    resources: { version: version('b'), data: [] },
+    cells: {
+      version: version('c'),
+      data: [{ cellX: 0, cellY: 0, canBuild: true, footprint: null, displaysBuilding: false }],
+    },
+    market: { unlocked: false, deliveryMs: 1000, commissionPercent: 30, resources: [] },
+  };
+  const omit = <T>(layer: { version: string; data: T }) => ({ ...layer, data: null });
+  const urls: string[] = [],
+    answers: Array<() => unknown> = [];
+  const request: typeof fetch = async (url) => {
+    urls.push(String(url).split('/presentation/layers')[1]!);
+    const answer = answers.shift()!();
+    return answer instanceof Response ? answer : json(answer);
+  };
+  const transport = new SyncV2Transport('aube', worldId, villageId, {
+    request,
+    publish: () => undefined,
+    expired: () => undefined,
+  });
+  let held: HeldPresentation | null = null;
+  const read = async (...replies: Array<() => unknown>) => {
+    urls.length = 0;
+    answers.push(...replies);
+    held = await transport.presentation(() => held);
+    expect(answers).toHaveLength(0);
+    return held;
+  };
+  try {
+    const first = await read(() => full);
+    expect(urls).toEqual(['']);
+    const named = `?ground=${version('a')}&resources=${version('b')}&cells=${version('c')}`;
+    const cut = await read(() => ({
+      ...full,
+      ground: omit(full.ground),
+      cells: omit(full.cells),
+      resources: { version: version('d'), data: [] },
+    }));
+    expect(urls).toEqual([named]);
+    expect(cut.presentation.cells).toBe(first.presentation.cells);
+    expect(cut.versions.resources).toBe(version('d'));
+    // A footprint shown while the read is on its way: the omitted cells are no longer the ones held.
+    const placed = await read(
+      () => {
+        const versions = { ...held!.versions };
+        delete versions.cells;
+        held = { ...held!, versions };
+        return {
+          ...full,
+          ground: omit(full.ground),
+          resources: { version: version('d'), data: null },
+          cells: omit(full.cells),
+        };
+      },
+      () => full,
+    );
+    expect(urls).toEqual([named.replace(version('b'), version('d')), '']);
+    expect(placed.versions).toEqual({ ground: version('a'), resources: version('b'), cells: version('c') });
+    // The next read after a footprint of our own asks for the cells alone.
+    held = { ...placed, versions: { ground: version('a'), resources: version('b') } };
+    await read(() => ({ ...full, ground: omit(full.ground), resources: omit(full.resources) }));
+    expect(urls).toEqual([`?ground=${version('a')}&resources=${version('b')}`]);
+    // A refusal or an answer for another village changes nothing.
+    const before = held;
+    await expect(read(() => json({ code: 'NAVIGATION_BUSY' }, 503))).rejects.toMatchObject({ status: 503 });
+    await expect(read(() => ({ ...full, villageId: owner }))).rejects.toThrow('Présentation invalide.');
+    await expect(read(() => json({}, 401))).rejects.toBeInstanceOf(SyncV2SessionExpired);
+    expect(held).toBe(before);
+  } finally {
+    transport.close();
   }
 });
 it('follows the shared offer index: bootstrap with offers, then a stream delta moves its revision alone', async () => {
