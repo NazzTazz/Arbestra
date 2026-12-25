@@ -4,7 +4,7 @@ import { footprintVertices, isBuildingFootprintFlat } from '@arbestra/contracts'
 import { observationVillage } from '../admin/observation-actions.js';
 import { devTime } from '../operations/dev-timing.js';
 import { fixedBuildingFootprint, withinBuildReach, BUILD_REACH as BUILD_RADIUS } from '@arbestra/contracts';
-import { readRc1Ground } from '../worlds/rc1-ground.js';
+import { rc1CellIsFree, readRc1Ground } from '../worlds/rc1-ground.js';
 import { readRc1Source } from '../worlds/rc1-source.js';
 import { navigationBudgetError, networkJob, networkState, type NetworkJob } from '../navigation/network-job.js';
 import { commandTravelNetwork, transactionRefiner } from '../navigation/transaction-refinement.js';
@@ -42,6 +42,7 @@ import {
 import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
 import {
+  cellRanges,
   normalizeCell,
   toroidalChebyshev,
   toroidalManhattan,
@@ -242,7 +243,7 @@ function assertFlatVertexFoundation(
       'Construction impossible sur une pente. Préparez une surface plane avec la terraformation.',
     );
 }
-interface Snapshot {
+export interface Snapshot {
   rc1?: Awaited<ReturnType<typeof readRc1Ground>>;
   originCellX: number;
   originCellY: number;
@@ -253,7 +254,7 @@ interface Snapshot {
   terrainAt(x: number, y: number): number | undefined;
   elevationAt(x: number, y: number): number | undefined;
 }
-async function snapshot(
+export async function snapshot(
   tx: Transaction<Database>,
   village: OwnedVillage,
   existing?: { footprints?: readonly TravelCell[]; ground?: Awaited<ReturnType<typeof readRc1Ground>> | undefined },
@@ -661,25 +662,7 @@ export async function villageNavigationContext(
   return { context, rc1: ground.rc1 };
 }
 
-function candidates(footprints: Array<{ cellX: number; cellY: number }>, village: OwnedVillage) {
-  const keys = new Set<string>();
-  for (const footprint of footprints)
-    for (let dy = -BUILD_RADIUS; dy <= BUILD_RADIUS; dy += 1)
-      for (let dx = -BUILD_RADIUS; dx <= BUILD_RADIUS; dx += 1)
-        keys.add(
-          worldCellKey(
-            normalizeCell(footprint.cellX + dx, village.widthCells),
-            normalizeCell(footprint.cellY + dy, village.heightCells),
-          ),
-        );
-  return keys;
-}
-function parseCellKey(key: string): [number, number] {
-  const [rawX, rawY] = key.split(':');
-  if (rawX === undefined || rawY === undefined) throw new Error(`Invalid cell key: ${key}`);
-  return [Number(rawX), Number(rawY)];
-}
-async function clearings(tx: Transaction<Database>, worldId: string) {
+export async function clearings(tx: Transaction<Database>, worldId: string) {
   return tx
     .selectFrom('worldClearings')
     .select(['centerCellX', 'centerCellY', 'innerRadius'])
@@ -688,34 +671,20 @@ async function clearings(tx: Transaction<Database>, worldId: string) {
     .execute();
 }
 
-async function featuresInSnapshot(
+export async function featuresInSnapshot(
   tx: Transaction<Database>,
   village: OwnedVillage,
-  ground: Snapshot,
+  ground: Pick<Snapshot, 'originCellX' | 'originCellY' | 'width' | 'height'>,
   excludeWoodlands = false,
   withTrees = false,
 ) {
   return devTime('features', async () => {
-    const endX = ground.originCellX + ground.width;
-    const endY = ground.originCellY + ground.height;
-    const xs =
-      endX <= village.widthCells
-        ? [[ground.originCellX, endX]]
-        : [
-            [ground.originCellX, village.widthCells],
-            [0, endX - village.widthCells],
-          ];
-    const ys =
-      endY <= village.heightCells
-        ? [[ground.originCellY, endY]]
-        : [
-            [ground.originCellY, village.heightCells],
-            [0, endY - village.heightCells],
-          ];
+    const xs = cellRanges(ground.originCellX, ground.width, village.widthCells),
+      ys = cellRanges(ground.originCellY, ground.height, village.heightCells);
     return naturalFeaturesQuery(
       tx,
       village.worldId,
-      xs.flatMap(([minX, maxX]) => ys.map(([minY, maxY]) => ({ minX: minX!, maxX: maxX!, minY: minY!, maxY: maxY! }))),
+      xs.flatMap(([minX, maxX]) => ys.map(([minY, maxY]) => ({ minX, maxX, minY, maxY }))),
       excludeWoodlands,
       undefined,
       withTrees,
@@ -808,7 +777,7 @@ export function withVillageProjection<T>(
 }
 
 /** The same persisted footprints and garden components serve projection and road validation. */
-function readVillageOccupancies(tx: Transaction<Database>, village: OwnedVillage) {
+export function readVillageOccupancies(tx: Transaction<Database>, village: OwnedVillage) {
   return tx
     .selectFrom('worldCellOccupancies')
     .innerJoin('buildings', (join) =>
@@ -836,8 +805,107 @@ function readVillageOccupancies(tx: Transaction<Database>, village: OwnedVillage
     .where('buildings.villageId', '=', village.villageId)
     .execute();
 }
-type VillageOccupancyRows = Awaited<ReturnType<typeof readVillageOccupancies>>;
-function groupVillageOccupancies(
+export type VillageOccupancyRows = Awaited<ReturnType<typeof readVillageOccupancies>>;
+/** A deposit or feature as the village state and the presentation show it. */
+export function presentedFeature(
+  feature: Awaited<ReturnType<typeof featuresInSnapshot>>[number],
+): VillageState['region']['features'][number] {
+  return {
+    id: feature.id,
+    type: feature.featureTypeCode,
+    cellX: feature.cellX,
+    cellY: feature.cellY,
+    variantSeed: feature.variantSeed,
+    deposit:
+      feature.initialAmount !== null
+        ? {
+            featureId: feature.id,
+            resourceCode: feature.resourceCode!,
+            blocksCell: feature.blocksCell!,
+            cleared: feature.cleared ?? false,
+            cellX: feature.cellX,
+            cellY: feature.cellY,
+            initialAmount: safeAmount(feature.initialAmount!),
+            remainingAmount: safeAmount(feature.remainingAmount!),
+            reservedAmount: safeAmount(feature.reservedAmount!),
+            availableAmount: safeAmount(feature.remainingAmount!) - safeAmount(feature.reservedAmount!),
+            ...(feature.resourceCode === 'wood'
+              ? { cutAmount: safeAmount(feature.cutAmount!), ...woodlandTreesField(feature.trees) }
+              : {}),
+            state:
+              feature.cleared || feature.featureState === 'depleted' ? ('depleted' as const) : ('available' as const),
+            revision: safeAmount(feature.revision!),
+            updatedAt: feature.updatedAt!.toISOString(),
+          }
+        : null,
+  };
+}
+export interface VillageCell {
+  cellX: number;
+  cellY: number;
+  canBuild: boolean;
+  /** The occupancy itself, absent on a free cell. */
+  row: VillageOccupancyRows[number] | undefined;
+  footprint: VillageState['cells'][number]['footprint'];
+  /** A merged garden is shown once, although each of its members keeps an anchor. */
+  displaysBuilding: boolean;
+}
+/** Every cell a village shows: those it occupies, and those around its finished footprints where it
+ * may build. One rule for the historical state and the presentation. `buildable` answers for the
+ * ground alone and is asked last, for free cells only: it is the expensive part. */
+export function villageCells(
+  village: OwnedVillage,
+  occupancyRows: VillageOccupancyRows,
+  canonicalByBuilding: ReadonlyMap<string, string>,
+  features: ReadonlyArray<Awaited<ReturnType<typeof featuresInSnapshot>>[number]>,
+  protectedRows: Awaited<ReturnType<typeof clearings>>,
+  buildable: (cellX: number, cellY: number) => boolean,
+): VillageCell[] {
+  const { widthCells, heightCells } = village;
+  const at = (cellX: number, cellY: number) =>
+    normalizeCell(cellY, heightCells) * widthCells + normalizeCell(cellX, widthCells);
+  const available = new Set<number>();
+  for (const row of occupancyRows) {
+    if (row.pendingExpansionId !== null) continue;
+    if (row.status !== 'completed' && !(row.buildingType === 'town-hall' && row.targetLevel !== null)) continue;
+    for (let dy = -BUILD_RADIUS; dy <= BUILD_RADIUS; dy += 1)
+      for (let dx = -BUILD_RADIUS; dx <= BUILD_RADIUS; dx += 1) available.add(at(row.cellX + dx, row.cellY + dy));
+  }
+  const occupied = new Map(occupancyRows.map((row) => [at(row.cellX, row.cellY), row]));
+  const blocked = new Set(
+    features
+      .filter((feature) => (feature.resourceCode ? feature.blocksCell : feature.featureState !== 'depleted'))
+      .map((feature) => at(feature.cellX, feature.cellY)),
+  );
+  const cells: VillageCell[] = [];
+  for (const cell of new Set([...available, ...occupied.keys()])) {
+    const cellX = cell % widthCells,
+      cellY = (cell - cellX) / widthCells,
+      row = occupied.get(cell);
+    if (!row) {
+      if (!blocked.has(cell) && buildable(cellX, cellY) && !protectedCell(cellX, cellY, protectedRows, village))
+        cells.push({ cellX, cellY, canBuild: true, row, footprint: null, displaysBuilding: false });
+      continue;
+    }
+    const buildingId = canonicalByBuilding.get(row.buildingId) ?? row.buildingId;
+    cells.push({
+      cellX,
+      cellY,
+      canBuild: false,
+      row,
+      footprint: {
+        buildingId,
+        buildingType: row.buildingType as BuildingType,
+        role: row.role as 'anchor' | 'extension',
+        state: row.status === 'under-construction' || row.pendingExpansionId !== null ? 'reserved' : 'active',
+      },
+      displaysBuilding: row.role === 'anchor' && row.buildingId === buildingId,
+    });
+  }
+  return cells;
+}
+
+export function groupVillageOccupancies(
   occupancyRows: VillageOccupancyRows,
   village: Pick<OwnedVillage, 'widthCells' | 'heightCells'>,
 ) {
@@ -1056,25 +1124,8 @@ export async function state(
             .execute();
     const expansionById = new Map(expansions.map((item) => [item.id, item]));
     const hiddenSupplies = new Map(hiddenSupplyRows.map((item) => [item.buildingId, item.claimedAt === null]));
-    const available = candidates(
-      occupancyRows
-        .filter(
-          (row) =>
-            (row.status === 'completed' || (row.buildingType === 'town-hall' && row.targetLevel !== null)) &&
-            row.pendingExpansionId === null,
-        )
-        .map((row) => ({ cellX: row.cellX, cellY: row.cellY })),
-      village,
-    );
-    const occupied = new Map(occupancyRows.map((row) => [worldCellKey(row.cellX, row.cellY), row]));
-    const visible = new Set([...available, ...occupied.keys()]);
     // The snapshot shows each touched tree of its woodlands (slice 2d).
     const features = await featuresInSnapshot(tx, village, ground, false, true);
-    const featureCells = new Set(
-      features
-        .filter((feature) => (feature.resourceCode ? feature.blocksCell : feature.featureState !== 'depleted'))
-        .map((feature) => worldCellKey(feature.cellX, feature.cellY)),
-    );
     const wood = resources.find((item) => item.code === 'wood'),
       carrot = resources.find((item) => item.code === 'carrot');
     if (!wood || !carrot || !wood.productionUpdatedAt) throw new Error('Village resource seed is incomplete');
@@ -1138,180 +1189,132 @@ export async function state(
               ),
             }
           : {}),
-        features: features.map((feature) => ({
-          id: feature.id,
-          type: feature.featureTypeCode,
-          cellX: feature.cellX,
-          cellY: feature.cellY,
-          variantSeed: feature.variantSeed,
-          deposit:
-            feature.initialAmount !== null
-              ? {
-                  featureId: feature.id,
-                  resourceCode: feature.resourceCode!,
-                  blocksCell: feature.blocksCell!,
-                  cleared: feature.cleared ?? false,
-                  cellX: feature.cellX,
-                  cellY: feature.cellY,
-                  initialAmount: safeAmount(feature.initialAmount!),
-                  remainingAmount: safeAmount(feature.remainingAmount!),
-                  reservedAmount: safeAmount(feature.reservedAmount!),
-                  availableAmount: safeAmount(feature.remainingAmount!) - safeAmount(feature.reservedAmount!),
-                  ...(feature.resourceCode === 'wood'
-                    ? { cutAmount: safeAmount(feature.cutAmount!), ...woodlandTreesField(feature.trees) }
-                    : {}),
-                  state:
-                    feature.cleared || feature.featureState === 'depleted'
-                      ? ('depleted' as const)
-                      : ('available' as const),
-                  revision: safeAmount(feature.revision!),
-                  updatedAt: feature.updatedAt!.toISOString(),
-                }
-              : null,
-        })),
+        features: features.map(presentedFeature),
       },
-      cells: [...visible]
-        .map((key) => {
-          const [cellX, cellY] = parseCellKey(key);
-          const row = occupied.get(key),
-            logicalBuildingId = row ? (canonicalByBuilding.get(row.buildingId) ?? row.buildingId) : '',
-            footprint = row ? (byBuilding.get(logicalBuildingId) ?? []) : [],
-            activeCells = footprint.filter((item) => item.pendingExpansionId === null),
-            pendingCells = footprint.filter((item) => item.pendingExpansionId !== null),
-            gardenExpansions = [
-              ...new Set(pendingCells.flatMap((item) => (item.pendingExpansionId ? [item.pendingExpansionId] : []))),
-            ]
-              .flatMap((id) => {
-                const item = expansionById.get(id);
-                return item
-                  ? [
-                      {
-                        id,
-                        startedAt: item.startedAt.toISOString(),
-                        completesAt: item.completesAt.toISOString(),
-                        cells: pendingCells
-                          .filter((cell) => cell.pendingExpansionId === id)
-                          .map((cell) => ({ cellX: cell.cellX, cellY: cell.cellY })),
-                      },
-                    ]
-                  : [];
-              })
-              .sort((a, b) => a.completesAt.localeCompare(b.completesAt) || a.id.localeCompare(b.id)),
-            plots =
-              row?.buildingType === 'garden'
-                ? projectedPlots.filter((plot) =>
-                    (componentBuildings.get(logicalBuildingId) ?? new Set([row.buildingId])).has(plot.buildingId),
-                  )
+      cells: villageCells(
+        village,
+        occupancyRows,
+        canonicalByBuilding,
+        features,
+        protectedRows,
+        (cellX, cellY) =>
+          ground.terrainAt(cellX, cellY) === TERRAIN.grassland &&
+          (!ground.rc1 || rc1CellIsFree(ground.rc1.field, cellX, cellY)),
+      ).map(({ cellX, cellY, row, displaysBuilding, canBuild, footprint: shown }) => {
+        const logicalBuildingId = shown?.buildingId ?? '',
+          footprint = row ? (byBuilding.get(logicalBuildingId) ?? []) : [],
+          activeCells = footprint.filter((item) => item.pendingExpansionId === null),
+          pendingCells = footprint.filter((item) => item.pendingExpansionId !== null),
+          gardenExpansions = [
+            ...new Set(pendingCells.flatMap((item) => (item.pendingExpansionId ? [item.pendingExpansionId] : []))),
+          ]
+            .flatMap((id) => {
+              const item = expansionById.get(id);
+              return item
+                ? [
+                    {
+                      id,
+                      startedAt: item.startedAt.toISOString(),
+                      completesAt: item.completesAt.toISOString(),
+                      cells: pendingCells
+                        .filter((cell) => cell.pendingExpansionId === id)
+                        .map((cell) => ({ cellX: cell.cellX, cellY: cell.cellY })),
+                    },
+                  ]
                 : [];
-          return {
-            id: key,
-            cellX,
-            cellY,
-            x: wrappedDelta(cellX, village.anchorCellX, village.widthCells) * CELL_SIZE,
-            z: wrappedDelta(cellY, village.anchorCellY, village.heightCells) * CELL_SIZE,
-            building:
-              row?.role === 'anchor' &&
-              (!canonicalByBuilding.has(row.buildingId) || row.buildingId === logicalBuildingId)
-                ? {
-                    id: logicalBuildingId,
-                    type: row.buildingType as BuildingType,
-                    level: row.level,
-                    targetLevel: row.targetLevel,
-                    status: row.status,
-                    constructionStartedAt: row.constructionStartedAt?.toISOString() ?? null,
-                    constructionCompletesAt: row.constructionCompletesAt?.toISOString() ?? null,
-                    completedAt: row.completedAt?.toISOString() ?? null,
-                    hiddenSuppliesAvailable: hiddenSupplies.get(row.buildingId) ?? false,
-                    visualLayout: row.visualLayout,
-                    quarterTurns: row.visualLayout?.quarterTurns ?? row.quarterTurns,
-                    garden:
-                      row.buildingType === 'garden' && plots.length
-                        ? {
-                            storedCarrots: plots.reduce((sum, plot) => sum + plot.amount, 0),
-                            capacity: plots.reduce((sum, plot) => sum + plot.capacity, 0),
-                            productionPerHour: plots.reduce((sum, plot) => sum + plot.productionPerHour, 0),
-                            productionUpdatedAt: at.toISOString(),
-                            activeCellCount: row.status === 'completed' ? activeCells.length : 0,
-                            pendingCellCount: row.status === 'completed' ? pendingCells.length : footprint.length,
-                            plots: plots.map((plot) => {
-                              const harvest = harvestByPlot.get(worldCellKey(plot.cellX, plot.cellY));
-                              return {
-                                cellX: plot.cellX,
-                                cellY: plot.cellY,
-                                storedCarrots: plot.amount,
-                                capacity: plot.capacity,
-                                productionPerHour: plot.productionPerHour,
-                                productionUpdatedAt: plot.productionUpdatedAt.toISOString(),
-                                full: plot.amount >= plot.capacity,
-                                harvest: harvest
-                                  ? {
-                                      id: harvest.id,
-                                      startedAt: harvest.startedAt.toISOString(),
-                                      completesAt: harvest.completesAt.toISOString(),
-                                      reservedCarrots:
-                                        harvest.stops.find((s) => s.cellX === plot.cellX && s.cellY === plot.cellY)
-                                          ?.reservedCarrots ?? number(harvest.reservedCarrots),
-                                      transportMs: harvest.transportMs,
-                                      path: harvest.pathCells ?? [],
-                                      stops: harvest.stops,
-                                      returnPath: harvest.returnPathCells ?? [],
-                                    }
-                                  : null,
-                              };
-                            }),
-                            expansion: gardenExpansions[0] ?? null,
-                            expansions: gardenExpansions,
-                            harvest: [...(componentBuildings.get(logicalBuildingId) ?? new Set([row.buildingId]))]
-                              .map((id) => legacyHarvestByBuilding.get(id))
-                              .find(Boolean)
-                              ? (() => {
-                                  const harvest = [
-                                    ...(componentBuildings.get(logicalBuildingId) ?? new Set([row.buildingId])),
-                                  ]
-                                    .map((id) => legacyHarvestByBuilding.get(id))
-                                    .find(Boolean)!;
-                                  return {
+            })
+            .sort((a, b) => a.completesAt.localeCompare(b.completesAt) || a.id.localeCompare(b.id)),
+          plots =
+            row?.buildingType === 'garden'
+              ? projectedPlots.filter((plot) =>
+                  (componentBuildings.get(logicalBuildingId) ?? new Set([row.buildingId])).has(plot.buildingId),
+                )
+              : [];
+        return {
+          id: worldCellKey(cellX, cellY),
+          cellX,
+          cellY,
+          x: wrappedDelta(cellX, village.anchorCellX, village.widthCells) * CELL_SIZE,
+          z: wrappedDelta(cellY, village.anchorCellY, village.heightCells) * CELL_SIZE,
+          building:
+            row && displaysBuilding
+              ? {
+                  id: logicalBuildingId,
+                  type: row.buildingType as BuildingType,
+                  level: row.level,
+                  targetLevel: row.targetLevel,
+                  status: row.status,
+                  constructionStartedAt: row.constructionStartedAt?.toISOString() ?? null,
+                  constructionCompletesAt: row.constructionCompletesAt?.toISOString() ?? null,
+                  completedAt: row.completedAt?.toISOString() ?? null,
+                  hiddenSuppliesAvailable: hiddenSupplies.get(row.buildingId) ?? false,
+                  visualLayout: row.visualLayout,
+                  quarterTurns: row.visualLayout?.quarterTurns ?? row.quarterTurns,
+                  garden:
+                    row.buildingType === 'garden' && plots.length
+                      ? {
+                          storedCarrots: plots.reduce((sum, plot) => sum + plot.amount, 0),
+                          capacity: plots.reduce((sum, plot) => sum + plot.capacity, 0),
+                          productionPerHour: plots.reduce((sum, plot) => sum + plot.productionPerHour, 0),
+                          productionUpdatedAt: at.toISOString(),
+                          activeCellCount: row.status === 'completed' ? activeCells.length : 0,
+                          pendingCellCount: row.status === 'completed' ? pendingCells.length : footprint.length,
+                          plots: plots.map((plot) => {
+                            const harvest = harvestByPlot.get(worldCellKey(plot.cellX, plot.cellY));
+                            return {
+                              cellX: plot.cellX,
+                              cellY: plot.cellY,
+                              storedCarrots: plot.amount,
+                              capacity: plot.capacity,
+                              productionPerHour: plot.productionPerHour,
+                              productionUpdatedAt: plot.productionUpdatedAt.toISOString(),
+                              full: plot.amount >= plot.capacity,
+                              harvest: harvest
+                                ? {
                                     id: harvest.id,
                                     startedAt: harvest.startedAt.toISOString(),
                                     completesAt: harvest.completesAt.toISOString(),
-                                    workerCount: harvest.workerCount,
-                                    reservedCarrots: number(harvest.reservedCarrots),
+                                    reservedCarrots:
+                                      harvest.stops.find((s) => s.cellX === plot.cellX && s.cellY === plot.cellY)
+                                        ?.reservedCarrots ?? number(harvest.reservedCarrots),
                                     transportMs: harvest.transportMs,
                                     path: harvest.pathCells ?? [],
-                                  };
-                                })()
-                              : null,
-                          }
-                        : null,
-                  }
-                : null,
-            footprint: row
-              ? {
-                  buildingId: logicalBuildingId,
-                  buildingType: row.buildingType as BuildingType,
-                  role: row.role as 'anchor' | 'extension',
-                  state:
-                    row.status === 'under-construction' || row.pendingExpansionId !== null
-                      ? ('reserved' as const)
-                      : ('active' as const),
+                                    stops: harvest.stops,
+                                    returnPath: harvest.returnPathCells ?? [],
+                                  }
+                                : null,
+                            };
+                          }),
+                          expansion: gardenExpansions[0] ?? null,
+                          expansions: gardenExpansions,
+                          harvest: [...(componentBuildings.get(logicalBuildingId) ?? new Set([row.buildingId]))]
+                            .map((id) => legacyHarvestByBuilding.get(id))
+                            .find(Boolean)
+                            ? (() => {
+                                const harvest = [
+                                  ...(componentBuildings.get(logicalBuildingId) ?? new Set([row.buildingId])),
+                                ]
+                                  .map((id) => legacyHarvestByBuilding.get(id))
+                                  .find(Boolean)!;
+                                return {
+                                  id: harvest.id,
+                                  startedAt: harvest.startedAt.toISOString(),
+                                  completesAt: harvest.completesAt.toISOString(),
+                                  workerCount: harvest.workerCount,
+                                  reservedCarrots: number(harvest.reservedCarrots),
+                                  transportMs: harvest.transportMs,
+                                  path: harvest.pathCells ?? [],
+                                };
+                              })()
+                            : null,
+                        }
+                      : null,
                 }
               : null,
-            canBuild:
-              available.has(key) &&
-              !row &&
-              !featureCells.has(key) &&
-              ground.terrainAt(cellX, cellY) === TERRAIN.grassland &&
-              (!ground.rc1 ||
-                (!ground.rc1.field.surfaceReason(
-                  { x: cellX, y: cellY, halfWidth: 0.5, halfHeight: 0.5 },
-                  null,
-                  0.125,
-                ) &&
-                  !ground.rc1.field.intersectsTree({ x: cellX, y: cellY, halfWidth: 0.5, halfHeight: 0.5 }))) &&
-              !protectedCell(cellX, cellY, protectedRows, village),
-          };
-        })
-        .filter((cell) => cell.canBuild || cell.footprint !== null),
+          footprint: shown,
+          canBuild,
+        };
+      }),
     };
     villageState.infrastructure = await devTime('infrastructure', () =>
       readInfrastructure(tx, village.worldId, village.villageId),

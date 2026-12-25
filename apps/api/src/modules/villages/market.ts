@@ -166,9 +166,17 @@ export async function deliverMarketAt(tx: Transaction<Database>, ctx: Context, i
     .where('id', '=', id)
     .execute();
 }
+/** The market's rules alone, without any exchange, offer or journey. */
+export async function marketSettings(
+  tx: Transaction<Database>,
+  ctx: Context,
+): Promise<Pick<MarketState, 'unlocked' | 'deliveryMs' | 'commissionPercent' | 'resources'>> {
+  const [resources, enabled] = await Promise.all([prices(tx), unlocked(tx, ctx)]);
+  return { unlocked: enabled, deliveryMs: MARKET_DELIVERY_MS, commissionPercent: 30, resources };
+}
 export async function marketSnapshot(tx: Transaction<Database>, ctx: Context): Promise<MarketState> {
-  const [resources, active, recent, enabled] = await Promise.all([
-    prices(tx),
+  const [settings, active, recent] = await Promise.all([
+    marketSettings(tx, ctx),
     tx
       .selectFrom('marketExchanges')
       .selectAll()
@@ -188,13 +196,9 @@ export async function marketSnapshot(tx: Transaction<Database>, ctx: Context): P
       .orderBy('id')
       .limit(20)
       .execute(),
-    unlocked(tx, ctx),
   ]);
   return {
-    unlocked: enabled,
-    deliveryMs: MARKET_DELIVERY_MS,
-    commissionPercent: 30,
-    resources,
+    ...settings,
     offers: await ownTradeOffers(tx, ctx),
     journeys: await tradeJourneys(tx, ctx),
     exchanges: [...active, ...recent].map((e) => ({

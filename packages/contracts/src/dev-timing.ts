@@ -27,6 +27,7 @@ export const DEV_TIMING_PHASES = {
   knowledge: 'Connaissance géographique',
   chunks: 'Assemblage des chunks',
   rc1_ground: 'Terrain RC1 / éditions locales',
+  window_ground: 'Terrain RC1 / fenêtre du village',
   rc1_source: 'Source RC1 / identité',
   rc1_parse: 'Décodage JSON de la source',
   rc1_checksum: 'Vérification du checksum',

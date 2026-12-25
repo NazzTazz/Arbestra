@@ -3,6 +3,19 @@ export function normalizeCell(value: number, size: number): number {
   return ((value % size) + size) % size;
 }
 
+/** The one or two canonical ranges `[from, to[` covered by `size` cells from `origin` on one axis of the torus. */
+export function cellRanges(origin: number, size: number, period: number): Array<[number, number]> {
+  if (size >= period) return [[0, period]];
+  const from = normalizeCell(origin, period),
+    to = from + size;
+  return to <= period
+    ? [[from, to]]
+    : [
+        [from, period],
+        [0, to - period],
+      ];
+}
+
 export function wrappedDelta(value: number, origin: number, size: number): number {
   const direct = value - origin;
   if (direct > size / 2) return direct - size;

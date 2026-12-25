@@ -13,7 +13,7 @@ import { networkJob, networkState } from '../navigation/network-job.js';
 import { commandTravelNetwork } from '../navigation/transaction-refinement.js';
 import { readNavigationInfrastructure } from './infrastructure.js';
 import { VillagePresentationReader, villagePresentation } from './presentation.js';
-import { state } from './service.js';
+import { readVillageOccupancies, state } from './service.js';
 import { constructBuilding, readVillageProjection, startVillageStoneExtraction } from './legacy-commands.fixture.js';
 
 // Spies over the real functions: what a presentation read asks for.
@@ -31,7 +31,7 @@ vi.mock('./infrastructure.js', async (importOriginal) => {
 });
 vi.mock('./service.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('./service.js')>();
-  return { ...real, state: vi.fn(real.state) };
+  return { ...real, state: vi.fn(real.state), readVillageOccupancies: vi.fn(real.readVillageOccupancies) };
 });
 const routing = [networkState, networkJob, commandTravelNetwork, readNavigationInfrastructure];
 const routingCalls = () => routing.map((spy) => vi.mocked(spy).mock.calls.length);
@@ -230,12 +230,12 @@ it('reuses one capture while its journal streams stand still and shares a new on
   const reader = new VillagePresentationReader(db, { freshMs: 60_000, now: () => clock });
   const read = () => reader.read(ids.account, 'aube', ids.village);
   vi.mocked(state).mockClear();
+  vi.mocked(readVillageOccupancies).mockClear();
   forgetRouting();
-  const captures = () => vi.mocked(state).mock.calls.length;
+  // Each capture reads the footprints once, and never builds the whole village state.
+  const captures = () => vi.mocked(readVillageOccupancies).mock.calls.length;
   const first = await read();
   expect(captures()).toBe(1);
-  // The seventh argument of the projection: nothing is read or computed for the routes.
-  expect(vi.mocked(state).mock.calls[0]![6]).toBe('none');
   expect(first.cells.some((cell) => cell.footprint?.buildingType === 'town-hall')).toBe(true);
   // Unchanged village inside the freshness bound: the very same capture.
   clock += 30_000;
@@ -261,6 +261,7 @@ it('reuses one capture while its journal streams stand still and shares a new on
   expect(Date.parse(refreshed.observedAt)).toBeGreaterThan(Date.parse(recaptured.observedAt));
   expect(captures()).toBe(3);
   expect(await read()).toBe(refreshed);
+  expect(vi.mocked(state)).not.toHaveBeenCalled();
   // Ownership is checked on every read, cached or not.
   await expect(reader.read(randomUUID(), 'aube', ids.village)).rejects.toMatchObject({ statusCode: 404 });
   expect(routingCalls()).toEqual([0, 0, 0, 0]);
@@ -277,14 +278,14 @@ it('reuses one capture while its journal streams stand still and shares a new on
     entered = new Promise<void>((resolve) => {
       arrived = resolve;
     });
-  const { state: project } = await vi.importActual<typeof import('./service.js')>('./service.js');
+  const { readVillageOccupancies: footprints } = await vi.importActual<typeof import('./service.js')>('./service.js');
   // The fixture command computes routes for its own reply: count the reads only.
   forgetRouting();
-  vi.mocked(state).mockClear();
-  vi.mocked(state).mockImplementationOnce(async (...args) => {
+  vi.mocked(readVillageOccupancies).mockClear();
+  vi.mocked(readVillageOccupancies).mockImplementationOnce(async (...args) => {
     arrived();
     await gate;
-    return project(...args);
+    return footprints(...args);
   });
   const reads = [read(), read()] as const;
   try {
