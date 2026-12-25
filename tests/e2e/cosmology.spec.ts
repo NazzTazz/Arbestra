@@ -34,14 +34,22 @@ test('cosmological pause, rotating torus picking and local return preserve navig
       rotationPeriodMs: number;
       paused: boolean;
     };
+  // The slider follows the scene four times a second, and a key steps from the value it shows.
+  const slider = page.getByLabel('Phase cosmologique');
+  const pressOnSlider = async (key: 'Home' | 'PageUp' | 'PageDown') => {
+    await expect
+      .poll(async () => Number(await slider.inputValue()) * 2 * Math.PI - (await phase()).phase)
+      .toBeCloseTo(0, 2);
+    await slider.press(key);
+  };
   await expect.poll(async () => (await phase()).paused).toBe(true);
   const frozen = (await phase()).phase;
   await page.waitForTimeout(1200);
   expect((await phase()).phase).toBe(frozen);
-  await page.getByLabel('Phase cosmologique').focus();
-  await page.getByLabel('Phase cosmologique').press('Home');
+  await slider.focus();
+  await pressOnSlider('Home');
   await expect.poll(async () => (await phase()).phase).toBe(0);
-  await page.getByLabel('Phase cosmologique').press('PageUp');
+  await pressOnSlider('PageUp');
   await expect.poll(async () => (await phase()).phase).toBeGreaterThan(0);
   const chosenPhase = (await phase()).phase;
   expect((await phase()).torusPhase).toBeCloseTo(chosenPhase * 3);
@@ -69,7 +77,7 @@ test('cosmological pause, rotating torus picking and local return preserve navig
   expect(attached.screen[1]).toBeCloseTo(0.5, 3);
   expect(attached.radius).toBeGreaterThan(0);
   expect(attached.radius).toBeLessThan(2);
-  await page.getByLabel('Phase cosmologique').press('PageUp');
+  await pressOnSlider('PageUp');
   await expect.poll(async () => (await cameraState()).position).not.toEqual(attached.position);
   const rotated = await cameraState();
   expect(rotated.screen[0]).toBeCloseTo(attached.screen[0]!, 3);
@@ -77,7 +85,7 @@ test('cosmological pause, rotating torus picking and local return preserve navig
   expect(rotated.alpha).toBeCloseTo(attached.alpha, 6);
   expect(rotated.beta).toBeCloseTo(attached.beta, 6);
   expect(rotated.radius).toBeCloseTo(attached.radius, 6);
-  await page.getByLabel('Phase cosmologique').press('PageDown');
+  await pressOnSlider('PageDown');
   await expect.poll(async () => (await phase()).phase).toBeCloseTo(chosenPhase);
   const renderer = await canvas.evaluate((el) => {
     const gl = (el as HTMLCanvasElement).getContext('webgl2') ?? (el as HTMLCanvasElement).getContext('webgl');
