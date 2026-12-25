@@ -1,6 +1,6 @@
 # Test de charge
 
-4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). Passages sur staging : 15 novembre (§12, §13) et 25 décembre 2026 (§14 à 10 bots, §15 jusqu'à 50 bots, **§16 avec de gros villages, le plus représentatif ; §17, la même campagne avant et après la présentation par calques**). Aucun script n'a visé l'alpha ; la machine dédiée (§10) n'a pas servi.
+4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). Passages sur staging : 15 novembre (§12, §13) et 25 décembre 2026 (§14 à 10 bots, §15 jusqu'à 50 bots, **§16 avec de gros villages, le plus représentatif ; §17, la même campagne avant et après la présentation par calques**). **Vue d'ensemble de toutes les campagnes : §18.** Aucun script n'a visé l'alpha ; la machine dédiée (§10) n'a pas servi.
 
 ## 1. À quoi sert l'outil
 
@@ -599,6 +599,7 @@ Lancé sur demande de Tristan, de 13 h 41 à 14 h 03 UTC, avec les mêmes bots e
 - **Un bot n'est pas un joueur** : il agit toutes les 8 s sans pause. Un vrai joueur lit, réfléchit, laisse l'onglet ouvert. Le nombre de joueurs connectés que tient le serveur est sans doute plus élevé que le nombre de bots, dans un rapport non mesuré.
 - **Le §16 change trois choses à la fois** : la taille des villages, les gestes joués et le rythme de relecture. L'écart avec le §15 mesure l'ensemble, pas la taille seule.
 - **Les paliers s'enchaînent sans pause** : le retard accumulé à 30 bots pèse sur 40, puis sur 50.
+- **Au §16, le PC des bots a gêné la mesure à 20, 30 et 50 bots** (vu après coup, en écrivant le §18) : leur boucle a pris jusqu'à 2,5 s de retard à 20 bots. Côté serveur, le p95 des gestes y est de 1,00 s, contre 2,23 s vus par les bots.
 - Les villages ont grandi d'un coup : carrés de jardins, peu de routes, stocks remplis. Un village de joueur est moins régulier.
 - **Aucune expédition** : une erreur de `grow.ts` a empêché la pose des universités, donc pas de cartographe. Leur coût n'est pas mesuré. L'outil est corrigé depuis et vérifié en local (université de niveau 2, 3 cartographes) ; les 50 villages de staging n'en ont pas.
 - Un seul passage par palier ; 4 à 17 devis de trajet selon le palier, des chiffres à prendre comme un ordre de grandeur.
@@ -648,12 +649,206 @@ Même campagne qu'au §16 (mêmes bots, mêmes mondes, mêmes paliers), jouée t
 **Lecture.**
 - **Jusqu'à 30 bots, le gain est net.** La présentation est 4 à 6,5 fois plus rapide côté serveur et n'est plus la première dépense. Les autres gestes en profitent : à 30 bots, leur médiane est divisée par deux.
 - **30 bots deviennent jouables** : 217 ms en médiane, une commande sur vingt au-delà de 1,4 s. C'est à peu près ce que donnait le palier de 20 bots avant les calques.
-- **À 40 bots, c'est moins bien qu'avant.** Les bots attendent plus longtemps et six commandes échouent, au lieu de deux. Le ramasse-miettes occupe 41 % d'un cœur, puis 55 % à 50 bots : l'API manque de mémoire. Le cache y contribue sans doute, avec 1,4 Mo gardés par village, dont 1 Mo évitable ; la part exacte n'est pas mesurée. Suite : #58.
+- **À 40 bots, c'est moins bien qu'avant.** Les bots attendent plus longtemps et six commandes échouent, au lieu de deux. Le ramasse-miettes occupe 41 % d'un cœur, puis 55 % à 50 bots : l'API manque sans doute de mémoire. Le cache y contribue peut-être, avec 1,4 Mo gardés par village, dont 1 Mo évitable ; la part exacte n'est pas mesurée. Suite : #58.
 - **La charge de PostgreSQL ne baisse pas**, alors que les présentations passent 3 à 5 fois moins de temps à attendre leurs requêtes. L'explication n'a pas été cherchée. Le gain visible est dans l'API.
 - Alpha : tous les contrôles de santé réussis pendant les trois passages, 0,33 s au plus.
 
 **Limites.**
-- Pendant la référence, un contrôle de types tournait sur le PC des bots aux paliers de 20 et 30 : leur boucle a pris jusqu'à 1,6 s de retard, contre 0,1 s au dernier passage. Les temps vus par les bots à ces paliers sont donc un peu trop favorables à la nouvelle version. **Les durées du serveur, premier tableau, ne dépendent pas du PC.** Le §16, mesuré sans cette gêne, donnait des durées de présentation proches de la référence (329 ms à 20 bots, 1,05 s à 30).
+- Pendant la référence, un contrôle de types tournait sur le PC des bots aux paliers de 20 et 30 : leur boucle a pris jusqu'à 1,6 s de retard, contre 0,1 s au dernier passage. Les temps vus par les bots à ces paliers sont donc un peu trop favorables à la nouvelle version. Au dernier passage, cette boucle a eu un seul retard, de 1,5 s, à 40 bots. **Les durées du serveur, premier tableau, ne dépendent pas du PC.** Le §16, lui aussi gêné par le PC, donnait côté serveur des durées de présentation proches de la référence (329 ms à 20 bots, 1,05 s à 30).
 - Un seul passage par version. Les villages ont un peu grandi d'une campagne à l'autre.
 - Le palier de 50 bots a été interrompu dans les deux cas, trop tôt pour être comparé.
 - Staging porte six mondes dans une seule API, l'alpha un seul : la mémoire y est plus sollicitée.
+
+## 18. Récapitulatif des campagnes, du 4 novembre au 25 décembre 2026
+
+Huit campagnes sur staging, numérotées C1 à C8, et des passages locaux. Les campagnes de décembre sont recalculées ici avec une seule méthode à partir des relevés bruts. Pour C1 et C2, il reste les relevés du serveur et le résumé des bots ; leurs requêtes détaillées sont perdues.
+
+**En bref**
+- À 10 bots, petits villages : la présentation est passée de 0,85 à 0,16 s en médiane entre le 15 novembre et le 25 décembre.
+- À 30 bots, gros villages : le p95 des gestes côté serveur est passé de 2,21 à 1,29 s dans la journée du 25 décembre, et le processeur de 92 à 70 %.
+- La prochaine limite se trouve entre 30 et 40 gros villages actifs.
+
+### 18.1 Les campagnes sur staging
+
+Heures UTC, début du premier palier (ajouter une heure pour Paris). Toutes visent le même VPS de 2 cœurs, partagé avec l'alpha. **Les bots tournaient toujours sur le PC de Tristan**, un geste toutes les 8 s en moyenne par bot.
+
+| | Date et heure | Tag (commit) | Livré depuis la précédente | Villages | Profil | Paliers | Détail |
+|---|---|---|---|---|---|---|---|
+| **C1** | 15 nov., 8 h 58 | `staging-2026.11.05.3` (`367c12e`) | première campagne sur staging ; contient déjà les verrous réduits et le scheduler à trois passes | petits, créés juste avant | `new` | 2, 5, 10 | §12 |
+| **C2** | 15 nov., 12 h 05 | `staging-2026.11.15.1` (`9667c4b`) | trajets T1 (durée selon le coût du chemin) et T2 (tournées de jardin sans réseau complet) ; allègements du rendu, sans effet sur le serveur | les mêmes, trois heures plus tard | `new` | 2, 5, 10 | §13 |
+| **C3** | 25 déc., 12 h 42 | `staging-2026.12.24.2` (`12e4383`) | **trajets de village dessinés par le navigateur** (A et B), et 5 semaines de travail : chemins désirés, trajets en 8 directions, passes du scheduler indépendantes, réconciliation simplifiée, chantiers animés, nouvelle scierie | petits, neufs | `new` | 2, 5, 10 | §14 |
+| **C4** | 25 déc., 13 h 05 | le même | rien ; 30 bots de plus | petits, neufs | `new` | 20, 30, 40, 50 | §15 |
+| **C5** | 25 déc., 13 h 41 | le même | rien ; villages agrandis et bots plus actifs | **gros** : 48 maisons, environ 200 parcelles, 615 habitants | `established` | 2 à 50 | §16 |
+| **C6** | 25 déc., 18 h 10 | `staging-2026.12.25.1` (`f5adaa6`) | trajets entre villages, tranche 1 (PR #51) | les mêmes gros villages | `established` | 2 à 50 | §17 |
+| **C7** | 25 déc., 19 h 51 | `staging-2026.12.25.2` (`7c02033`) | présentation par calques (PR #52) | les mêmes | `established` | 2 à 30, **plantage** | §17 |
+| **C8** | 25 déc., 20 h 29 | `staging-2026.12.25.3` (`ba42555`) | fuite de mémoire corrigée (PR #56) | les mêmes | `established` | 2 à 50 | §17 |
+
+- **Profil `new`** : gestes simples, une ou deux parcelles par récolte, pas de marché, faute d'hôtel de ville au niveau 2. **Profil `established`** : récoltes au pinceau, plus de chantiers, ateliers, marché, et présentation relue au rythme du vrai jeu (§2).
+- Les gros villages ont continué à grandir : environ 55 maisons en moyenne après C8.
+- C6, C7 et C8 commencent cinq minutes après un redémarrage de l'API. C5 commence sur une API déjà chaude.
+
+### 18.2 Ce qui se compare, et ce qui ne se compare pas
+
+| Comparaison | Verdict |
+|---|---|
+| C5, C6, C8 | **Oui** : mêmes villages, mêmes bots, mêmes paliers. À 50 bots, seule C5 est allée au bout. |
+| C1, C2, C3 | **Oui, avec réserve** : même profil et petits villages. Mais ceux de C2 ont trois heures de plus, et C3 tourne sur une autre base (copie de l'alpha du 10 décembre, autres mondes, autres bots). |
+| C4 | **Avec aucune autre** : seule campagne de petits villages au-delà de 10 bots. |
+| Petits villages (C1 à C4) et gros villages (C5 à C8) | **Non.** La taille des villages, les gestes et le rythme de relecture changent tous les trois. |
+| C7 | **Non** : faussée par la fuite, voir 18.5. |
+| Passages locaux | **Non**, ni avec staging ni entre eux, sauf les avant/après d'une même séance (18.6). |
+
+### 18.3 Petits villages, profil `new`
+
+Dans toutes les tables : « bots », temps vu par les bots, réseau compris ; « serveur », temps de traitement mesuré par l'API ; « — », non mesuré.
+
+**10 bots**
+
+| | C1, 15 nov. | C2, 15 nov. | C3, 25 déc. |
+|---|---|---|---|
+| Présentation, bots, médiane / p95 | 846 ms / 5,46 s | 993 ms / 6,78 s | **161 / 460 ms** |
+| Présentation, serveur, médiane / p95 | — / 5,37 s | — / 6,22 s | 111 / 396 ms |
+| Commandes, bots, p95 | 735 ms | 570 ms | **313 ms** |
+| Commandes, serveur, p95 | — | — | 236 ms |
+| Devis de trajet | aucun | aucun | aucun |
+| Retard du scheduler, max | 6,5 s | 2,8 s | **0,6 s** |
+| Processeur du VPS, moyen / p95 | — | — | 29 / 43 % |
+| Charge de l'hôte, p95 (2 cœurs) | 4,37 | 2,5 | **1,3** |
+| Mémoire de l'API, max | 662 Mo | 667 Mo | **419 Mo** |
+| Commandes / en erreur | 178 / 0 | 172 / 0 | 192 / 0 |
+| Autres requêtes en erreur | 0 | 1 (présentation) | 0 |
+
+Le processeur du VPS n'était pas relevé en novembre ; la charge de l'hôte en tient lieu.
+
+**20, 30 et 50 bots** : une seule campagne, donc rien à quoi la comparer.
+
+| C4, 25 déc. | 20 bots | 30 bots | 50 bots |
+|---|---|---|---|
+| Présentation, bots, médiane / p95 | 266 / 708 ms | 372 / 984 ms | 1,01 / 2,53 s |
+| Présentation, serveur, médiane / p95 | 214 / 611 ms | 312 / 880 ms | 937 ms / 2,39 s |
+| Commandes, bots, p95 | 518 ms | 697 ms | 2,22 s |
+| Commandes, serveur, p95 | 472 ms | 596 ms | 2,10 s |
+| Devis de trajet | aucun | aucun | aucun |
+| Retard du scheduler, max | 1,5 s | 1,9 s | 22,3 s |
+| Processeur du VPS, moyen / p95 | 49 / 65 % | 63 / 85 % | 90 / 95 % |
+| Mémoire de l'API, max | 424 Mo | 438 Mo | 471 Mo |
+| Commandes / en erreur | 380 / 0 | 543 / 0 | 847 / 0 |
+
+### 18.4 Gros villages, profil `established`
+
+**10 bots**
+
+| | C5 | C6, trajets entre villages | C8, calques |
+|---|---|---|---|
+| Présentation, bots, médiane / p95 | 333 / 622 ms | 359 / 718 ms | **138 / 295 ms** |
+| Présentation, serveur, médiane / p95 | 267 / 552 ms | 302 / 646 ms | **78 / 232 ms** |
+| Commandes, bots, p95 | 477 ms | 373 ms | 430 ms |
+| Commandes, serveur, p95 | 294 ms | 316 ms | 381 ms |
+| Devis de trajet, médiane (nombre) | 2,04 s (4) | 1,72 s (6) | 904 ms (6) |
+| Retard du scheduler, max | 1,1 s | 0,9 s | 0,9 s |
+| Processeur du VPS, moyen / p95 | 36 / 49 % | 37 / 66 % | 34 / 51 % |
+| Mémoire de l'API, max | 659 Mo | 645 Mo | 673 Mo |
+| Commandes / en erreur | 187 / 0 | 187 / 0 | 187 / 0 |
+
+**20 bots**
+
+| | C5 | C6, trajets entre villages | C8, calques |
+|---|---|---|---|
+| Présentation, bots, médiane / p95 | 462 ms / 4,01 s ⚠ | 516 ms / 1,28 s | **142 / 363 ms** |
+| Présentation, serveur, médiane / p95 | 329 ms / 1,22 s | 390 ms / 1,08 s | **83 / 268 ms** |
+| Commandes, bots, p95 | 2,23 s ⚠ | 1,11 s | 690 ms |
+| Commandes, serveur, p95 | 1,00 s | 840 ms | **644 ms** |
+| Devis de trajet, médiane (nombre) | 5,76 s (5) | 2,71 s (6) | 2,86 s (7) |
+| Retard du scheduler, max | 3,0 s | 1,9 s | 2,0 s |
+| Processeur du VPS, moyen / p95 | 57 / 86 % | 56 / 82 % | 50 / 83 % |
+| Mémoire de l'API, max | 654 Mo | 661 Mo | 669 Mo |
+| Commandes / en erreur | 357 / 0 | 358 / 0 | 359 / 0 |
+
+**30 bots**
+
+| | C5 | C6, trajets entre villages | C8, calques |
+|---|---|---|---|
+| Présentation, bots, médiane / p95 | 1,36 / 4,31 s ⚠ | 1,15 / 4,25 s ⚠ | **192 / 730 ms** |
+| Présentation, serveur, médiane / p95 | 1,05 / 2,15 s | 793 ms / 1,79 s | **121 / 566 ms** |
+| Commandes, bots, p95 | 3,48 s ⚠ | 3,18 s ⚠ | **1,37 s** |
+| Commandes, serveur, p95 | 2,21 s | 1,87 s | **1,29 s** |
+| Devis de trajet, médiane (nombre) | 21,5 s (17) | **3,38 s (20)** | 2,72 s (16) |
+| Retard du scheduler, max | 30,6 s | 9,1 s | **6,8 s** |
+| Processeur du VPS, moyen / p95 | 92 / 98 % | 76 / 91 % | **70 / 92 %** |
+| Mémoire de l'API, max | 666 Mo | 658 Mo | 668 Mo |
+| Commandes / en erreur | 445 / 0 | 480 / 1 | 536 / 0 |
+| Autres requêtes en erreur | 4 devis | 0 | 0 |
+
+**50 bots.** C6 et C8 ont été arrêtées par leurs seuils après 27 et 45 s. **Aucune comparaison n'est possible à ce palier** ; les chiffres sont là pour mémoire.
+
+| | C5, complet (162 s) | C6, interrompu (27 s) | C8, interrompu (45 s) |
+|---|---|---|---|
+| Présentation, bots, médiane / p95 | 5,39 / 8,65 s ⚠ | 3,84 / 9,85 s ⚠ | 3,69 / 10,64 s |
+| Présentation, serveur, médiane / p95 | 5,11 / 7,39 s | 2,64 / 4,16 s | 3,57 / 10,52 s |
+| Commandes, bots, p95 | 8,43 s ⚠ | 8,29 s ⚠ | 10,00 s |
+| Commandes, serveur, p95 | 7,94 s | 5,76 s | 9,89 s |
+| Devis de trajet, médiane (nombre) | 15,8 s (12) | 9,04 s (2) | 8,49 s (6) |
+| Retard du scheduler, max | 193,8 s | 28,5 s | 89,0 s |
+| Processeur du VPS, moyen / p95 | 94 / 99 % | 90 / 91 % | 89 / 95 % |
+| Mémoire de l'API, max | 663 Mo | 646 Mo | 663 Mo |
+| Commandes / en erreur | 563 / 2 | 83 / 1 | 132 / 2 |
+| Autres requêtes en erreur | 3 devis | 0 | 0 |
+
+- **⚠ : chiffre gonflé par le PC des bots**, dont la boucle a pris plus d'une demi-seconde de retard au moins deux fois pendant le palier. Lire alors la ligne « serveur ».
+- **La mémoire ne départage rien** : elle plafonne vers 670 Mo dès 10 bots, à peu près la limite douce du service (`MemoryHigh=640M`).
+- La médiane des devis compte toutes les demandes, refus et échecs compris.
+- L'erreur de C6 à 30 bots est un interblocage dans la base entre une offre acceptée et le journal des parcours (#61). Les autres commandes en erreur de ces tables sont des « réessayez » (503).
+- Les paliers de 2, 5 et 40 bots sont aux §16 et §17.
+
+### 18.5 Chiffres écartés
+
+| Chiffres | Pourquoi |
+|---|---|
+| **C7, à partir de 20 bots** | Une fuite de mémoire de la présentation par calques gardait environ 1 Mo à chaque retouche de terrain ou arbre coupé. À 20 bots, le ramasse-miettes prenait déjà 46 % d'un cœur et le p95 des commandes montait à 2,30 s. **À 30 bots, l'API s'est arrêtée faute de mémoire** (20 h 03 UTC) ; le service l'a relancée en 5 s. Sur 26 commandes, 16 ont échoué. |
+| C7, à 2, 5 et 10 bots | Présentation proche de C8 (143 ms en médiane à 10 bots, contre 138). Écartée quand même, puisque la fuite était déjà active. |
+| Temps vus par les bots marqués ⚠ | Retards de plus d'une demi-seconde de la boucle des bots, relevée toutes les 2 s : C5, 10 fois à 20 bots (2,5 s au pire), 7 à 30 (1,7 s), 6 à 50 (1,1 s) ; C6, 21 fois à 30 bots (1,6 s), 2 à 50 (0,9 s). Pour C6, un contrôle de types tournait sur le PC. Pour C5, la cause n'est pas connue. |
+| C6 et C8 à 50 bots | Interrompues trop tôt. |
+| Devis à 10 et 20 bots | 4 à 7 demandes par palier : la médiane bouge avec une seule d'entre elles. À 20 bots, C5 passe de 5,76 à 1,48 s si on ne compte que les devis aboutis. |
+| Passages locaux | Les bots, l'API et la base se partageaient le même PC. |
+| Relevé de l'alpha du 11 novembre (§11) | Lecture de l'activité réelle, sans bots : ce n'est pas une campagne. |
+
+### 18.6 Passages locaux de novembre
+
+Tout sur le PC de Tristan : bots, API et base. Petits villages, la moitié avec des stocks relevés, profil `new`, paliers de 10 et 30 bots, constructions de 3 s. Seuls les avant/après d'une même séance se comparent.
+
+| Date | Code | Ce qui était mesuré | Résultat à 30 bots |
+|---|---|---|---|
+| 4 nov. (heure non gardée) | `63d678f` | validation de l'outil, 5 essais (§8) | verrou mondial, connexions et trajets saturés |
+| 4 nov., 17 h 41 et 19 h 55 UTC | `63d678f`, puis le correctif | verrou mondial réduit ([verrous](VERROUS-2026-11-04.md), §7) | p95 des commandes de 66 à 17 s, erreurs de 34 à 6,5 % |
+| 5 nov., 12 h 04 et 12 h 11 UTC | `827425f`, puis `688c420` | scheduler à trois passes ([verrous](VERROUS-2026-11-04.md), §11.3) | retard du scheduler de 86 à 67 s |
+| 10 nov., 20 h 16 à 23 h 18 UTC | `e3e6894`, puis T1 | référence, puis T1 en cours ([spec](SPEC-REFONTE-TRAJETS-2026-11-10.md), §12 et §13) | **écarté** : la base et le PC avaient changé d'état entre les passages |
+| 11 nov., 18 h 09 à 18 h 57 UTC | `5ca53c9` et `0ead322`, en alternance | T2, deux passages de chaque ([spec](SPEC-REFONTE-TRAJETS-2026-11-10.md), §16) | deux fois plus de commandes, p95 divisé par 3 |
+
+### 18.7 Ce que chaque livraison a apporté
+
+- **T1 et T2 (C1 → C2, 10 bots).** Commandes de 735 à 570 ms au p95, retard du scheduler de 6,5 à 2,8 s, charge de l'hôte de 4,4 à 2,5. **Rien sur la présentation.** L'alternance locale du 11 novembre confirme le gain de T2 sur les commandes et le scheduler.
+- **Trajets de village dans le navigateur (C2 → C3, 10 bots).** Présentation de 993 à 161 ms en médiane et de 6,78 s à 460 ms au p95. Mémoire de l'API de 667 à 419 Mo. Le serveur ne calcule plus aucun chemin de village. L'écart comprend aussi cinq semaines d'autres travaux et un changement de base.
+- **Trajets entre villages, tranche 1 (C5 → C6).** Démontré à 30 bots seulement : devis de 21,5 à 3,4 s en médiane et de 55 à 8 s au pire, plus aucun devis refusé faute de place. Les workers de trajets passent de 37 à 7 % d'un cœur, la machine de 92 à 76 %, le retard du scheduler de 31 à 9 s.
+- **Présentation par calques (C6 → C8).** Présentation 4 à 6,5 fois plus rapide côté serveur de 10 à 30 bots. À 30 bots, les autres gestes en profitent : p95 de 1,87 à 1,29 s. **À 40 bots, c'est moins bien** : 5,92 s contre 3,71.
+- **Correction de la fuite (C7 → C8).** Ne rend rien plus rapide : elle empêche l'API de tomber. La campagne complète est passée sans redémarrage.
+
+### 18.8 Ce qui n'est pas démontré
+
+- **La marge d'erreur.** Aucune version n'a été mesurée deux fois sur staging. Les écarts de quelques dizaines de pour cent peuvent être du hasard, par exemple le p95 des commandes à 10 bots (477, 373, 430 ms).
+- **Le devis rapide.** L'objectif de la tranche 1 était un p95 sous 0,5 s à 10 bots et sous 1 s à 20. C8 donne 2,2 et 6,6 s, sur 6 et 7 devis : **il n'est pas atteint**. À 10 bots, la base prend environ un tiers du temps ; le reste n'a pas été cherché.
+- **La cause du recul à 40 bots.** La mémoire est le suspect principal, parce que le ramasse-miettes passe de 31 à 41 % d'un cœur. Le contenu de la mémoire n'a pas été relevé.
+- **Le nombre de vrais joueurs.** Un bot agit toutes les 8 s sans jamais s'arrêter ; un joueur, non. Le rapport entre les deux n'est pas mesuré.
+- **Les expéditions**, jamais jouées pendant une campagne.
+- **L'alpha.** Staging porte six mondes dans une seule API, l'alpha un seul. Les réponses de l'alpha sont restées bonnes pendant les tests, mais sa propre capacité n'est pas mesurée.
+- **Une machine plus grande.** Rien ici ne permet d'extrapoler.
+
+### 18.9 La prochaine limite
+
+**Entre 30 et 40 gros villages actifs, le VPS n'a plus de réserve.** À 30 bots, le processeur est à 70 % en moyenne et une commande sur vingt dépasse 1,3 s côté serveur. À 40, tout se dégrade ensemble : processeur à 90 %, ramasse-miettes à 41 % d'un cœur, attente d'une connexion à la base de 8,3 s au p95, scheduler en retard de 43 s.
+
+Ordre proposé :
+1. **La mémoire de l'API** (#58) : relever ce qui la remplit, puis retirer ce qui ne sert pas. C'est le seul poste qui a empiré avec la dernière livraison.
+2. **Les devis de trajet**, encore à 2,7 s en médiane à 30 bots : chercher où passe le temps.
+3. **Le scheduler hors de l'API**, si son retard persiste une fois la mémoire réglée.
+
+Avant la campagne suivante : jouer deux fois la même version pour connaître la marge d'erreur, et lancer les bots depuis une machine au repos.
