@@ -2,7 +2,7 @@
 
 24 décembre 2026. Statut : **ordre des quatre étapes validé par Tristan ; les règles de jeu marquées « proposé » restent à trancher dans la spec de leur tranche.** Rien n'est codé, sauf mention contraire.
 
-Ce document donne le cap et les connexions entre les étapes. L'état courant reste dans la [reprise](../SESSION-HANDOFF.md). Il remplace l'ordre de la [feuille de route du 4 novembre](ROADMAP.md), dont les dépendances et les questions ouvertes restent utiles.
+Ce document donne le cap et les connexions entre les étapes. L'avancement se suit dans les [jalons GitHub](https://github.com/NazzTazz/Arbestra/milestones), l'état des environnements dans la [reprise](../SESSION-HANDOFF.md). Il remplace l'ordre de la [feuille de route du 4 novembre](ROADMAP.md), dont les dépendances et les questions ouvertes restent utiles.
 
 ## 1. Cap
 
@@ -50,8 +50,8 @@ Précisions :
 
 **Pour le joueur** : les missions partent sans attendre, les carottes ont une vraie utilité et les prix vivent.
 
-1. [Trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) : tranches A et B codées sur `wip/trajets-b`, à valider ; tranche C ensuite. Préalable à la prochaine alpha.
-2. Jardins ÷10 : tranche A de l'[équilibrage économique](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md).
+1. [Trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) : tranches A et B validées le 24 décembre, dans `main` ; reste la tranche C, la suppression de l'ancien code. Préalable à la prochaine alpha.
+2. Jardins ÷10 et guichet de l'Oracle : tranche A de l'[équilibrage économique](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md).
 3. **C1, registre des ressources.**
 4. Repas automatiques et Oracle à réserves : tranche B de la même spec.
 
