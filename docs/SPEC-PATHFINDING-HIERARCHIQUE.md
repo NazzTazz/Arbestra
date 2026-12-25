@@ -1,5 +1,7 @@
 # Pathfinding hiérarchique et cache durable HDV–HDV
 
+> **Remplacé le 25 décembre 2026** par la [grille du sol](SPEC-TRAJETS-ENTRE-VILLAGES-2026-12-25.md) : le serveur n'appelle plus cette recherche. Son code et ses tables seront supprimés par la tranche 2.
+
 Date : 18 octobre 2026. Base relue : `main`, `5de7b09` (application `a641cd6`).
 
 Statut : **implémentation validée localement et déployée en staging et alpha**, autorisée explicitement par Tristan le 18 octobre après rédaction de cette spec. Aucun changement de règle de transport. Commit `20f8f2a`, tags `staging-2026.10.18.3` et `alpha-2026.10.18.3` ; migration 046 appliquée dans les deux environnements et contrôles publics verts. Preuves dans le [suivi de déploiement](DEPLOIEMENT-VPS.md). Les mesures et limites de validation sont consignées dans le handoff ; les objectifs de performance ci-dessous ne sont pas des garanties de production.
