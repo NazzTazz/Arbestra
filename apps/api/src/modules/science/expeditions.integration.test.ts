@@ -21,6 +21,7 @@ import { scienceCommand, completeScienceAt } from './service.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
 import { NavigationCompute } from '../navigation/compute.js';
 import { loadNavigationContext, navigationRevision } from '../navigation/context.js';
+import { navigationVersions, routeDependencies } from '../navigation/route-cache.js';
 import { buildApp } from '../../app.js';
 import { hashSessionToken } from '../../security/sessions.js';
 import type { FastifyInstance } from 'fastify';
@@ -1310,6 +1311,206 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     ).toEqual(original);
   });
 
+  /** Plots of one garden all around the hall, two cells away: its door stays free. */
+  async function gardenRing(status: 'completed' | 'under-construction') {
+    const garden = randomUUID(),
+      working = status === 'under-construction';
+    await db
+      .insertInto('buildings')
+      .values({
+        id: garden,
+        worldId: world,
+        villageId: village,
+        buildingType: 'garden',
+        level: 1,
+        targetLevel: null,
+        status,
+        constructionStartedAt: working ? new Date() : null,
+        constructionCompletesAt: working ? new Date(Date.now() + 3_600_000) : null,
+        completedAt: working ? null : new Date(),
+      })
+      .execute();
+    const side = [-2, -1, 0, 1, 2],
+      cells = side
+        .flatMap((y) => side.map((x) => ({ x, y })))
+        .filter(({ x, y }) => Math.max(Math.abs(x), Math.abs(y)) === 2)
+        .map(({ x, y }) => ({ x: 8 + x, y: 8 + y }));
+    await db
+      .insertInto('worldCellOccupancies')
+      .values(
+        cells.map((c, i) => ({
+          worldId: world,
+          buildingId: garden,
+          featureId: null,
+          role: i ? ('extension' as const) : ('anchor' as const),
+          cellX: c.x,
+          cellY: c.y,
+        })),
+      )
+      .execute();
+    return {
+      garden,
+      remove: async () => {
+        await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', garden).execute();
+        await db.deleteFrom('buildings').where('id', '=', garden).execute();
+      },
+    };
+  }
+  /** One expedition through the real coordinator; its receipt. */
+  async function depart(r: ExpeditionIntent) {
+    await send(r);
+    const coordinator = new ExpeditionCoordinator(db, {
+      get available() {
+        return compute.available;
+      },
+      run: (load, options) => compute.run(load, options),
+      close: async () => {},
+    });
+    try {
+      await coordinator.process((await acquireExpedition(db))!);
+    } finally {
+      await coordinator.close();
+    }
+    return (await readExpeditionReceipts(db, account, slug, village, [r.commandId]))[0]!;
+  }
+  it('leaves in diagonal (decision 31), turns back at its true distance and keeps its deposit reachable', async () => {
+    const target = { cellX: 20, cellY: 18 },
+      receipt = await depart({ ...request(), target });
+    expect(receipt.status).toBe('admitted');
+    const activity = await db
+      .selectFrom('scienceActivities')
+      .selectAll()
+      .where('worldId', '=', world)
+      .where('status', '=', 'in-progress')
+      .executeTakeFirstOrThrow();
+    const outward = activity.pathCells.slice(0, (activity.pathCells.length + 1) / 2),
+      lengths = outward.slice(1).map((p, i) => Math.hypot(p.cellX - outward[i]!.cellX, p.cellY - outward[i]!.cellY)),
+      length = lengths.reduce((n, l) => n + l, 0);
+    expect(outward.at(-1)).toEqual(target);
+    expect(lengths.filter((l) => Math.abs(l - Math.SQRT2) < 1e-9).length).toBeGreaterThan(8);
+    expect(activity.transportMs).toBe(Math.round(length * 1000));
+    // Recalled after 9 s: it stands 9 cells along its way, wherever the diagonals are.
+    const recallAt = new Date(activity.startedAt.getTime() + 9000);
+    await db.transaction().execute(async (tx) => {
+      const economy = await beginVillageEconomy(tx, world, village);
+      await scienceCommand(tx, { ...economy, through: recallAt }, { action: 'recall', activityId: activity.id });
+    });
+    const recalled = await db
+        .selectFrom('scienceActivities')
+        .select(['pathCells', 'transportMs'])
+        .where('id', '=', activity.id)
+        .executeTakeFirstOrThrow(),
+      walked = recalled.pathCells.slice(0, (recalled.pathCells.length + 1) / 2);
+    expect(
+      walked.slice(1).reduce((n, p, i) => n + Math.hypot(p.cellX - walked[i]!.cellX, p.cellY - walked[i]!.cellY), 0),
+    ).toBeCloseTo(9);
+    expect(recalled.transportMs).toBe(9000);
+  });
+  it('recognizes the diagonal way of a returned expedition as an access to its deposit', async () => {
+    const target = { cellX: 14, cellY: 15 };
+    expect((await depart({ ...request(), target })).status).toBe('admitted');
+    const activity = await db
+      .selectFrom('scienceActivities')
+      .selectAll()
+      .where('worldId', '=', world)
+      .where('status', '=', 'in-progress')
+      .executeTakeFirstOrThrow();
+    await db
+      .transaction()
+      .execute(async (tx) =>
+        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), activity.id, activity.completesAt),
+      );
+    const route = await db.transaction().execute((tx) => recognizedDepositRoute(tx, world, village, target));
+    expect(route?.at(-1)).toEqual(target);
+  });
+  it('leaves through its own gardens, but not through one being laid out, and sees the end of the work', async () => {
+    const ring = await gardenRing('under-construction');
+    try {
+      const refused = await depart(request());
+      expect(refused).toMatchObject({
+        status: 'rejected',
+        code: 'DESTINATION_UNREACHABLE',
+        message: 'Aucun chemin praticable ne mène à ce lieu.',
+      });
+      // The end of the work marks no navigation change: the context itself must differ.
+      const revision = await navigationRevision(db, world);
+      await db
+        .updateTable('buildings')
+        .set({
+          status: 'completed',
+          constructionStartedAt: null,
+          constructionCompletesAt: null,
+          completedAt: new Date(),
+        })
+        .where('id', '=', ring.garden)
+        .execute();
+      expect(await navigationRevision(db, world)).toBe(revision);
+      expect((await depart(request())).status).toBe('admitted');
+    } finally {
+      await ring.remove();
+    }
+  });
+  it('keeps a found route when the world changes elsewhere, and discards it when its own ground does', async () => {
+    const house = randomUUID();
+    await db
+      .insertInto('buildings')
+      .values({
+        id: house,
+        worldId: world,
+        villageId: village,
+        buildingType: 'dwelling',
+        level: 1,
+        targetLevel: null,
+        status: 'completed',
+        constructionStartedAt: null,
+        constructionCompletesAt: null,
+        completedAt: new Date(),
+      })
+      .execute();
+    const certified = async (claim: NonNullable<Awaited<ReturnType<typeof acquireExpedition>>>) => {
+      const manifest = await navigationVersions(db, world),
+        prepared = await prepare(claim);
+      if (prepared.result.kind !== 'found') throw Error('Expected a route');
+      return {
+        ...prepared,
+        certificate: {
+          namespace: manifest.namespace,
+          dependencies: routeDependencies(manifest, prepared.result.path),
+        },
+      };
+    };
+    const occupy = (cellX: number, cellY: number) =>
+      db
+        .insertInto('worldCellOccupancies')
+        .values({ worldId: world, buildingId: house, featureId: null, role: 'anchor', cellX, cellY })
+        .execute();
+    try {
+      for (const [cellX, cellY, status] of [
+        [90, 40, 'admitted'],
+        [20, 12, 'pending'],
+      ] as const) {
+        const r = request(24);
+        await send(r);
+        const claim = (await acquireExpedition(db))!,
+          prepared = await certified(claim),
+          revision = await navigationRevision(db, world);
+        await occupy(cellX, cellY);
+        expect(await navigationRevision(db, world)).not.toBe(revision);
+        await finaliseExpedition(db, claim, prepared);
+        expect((await readExpeditionReceipts(db, account, slug, village, [r.commandId]))[0]!.status).toBe(status);
+        await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', house).execute();
+        await db
+          .updateTable('populationCohorts')
+          .set({ activity: 'idle', scienceActivityId: null })
+          .where('worldId', '=', world)
+          .execute();
+        await db.deleteFrom('scienceActivities').where('worldId', '=', world).execute();
+      }
+    } finally {
+      await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', house).execute();
+      await db.deleteFrom('buildings').where('id', '=', house).execute();
+    }
+  });
   it('runs the warm real coordinator and returns the committed receipt', async () => {
     const r = request();
     await send(r);

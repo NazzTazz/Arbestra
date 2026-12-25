@@ -66,7 +66,7 @@ export type RouteResult =
         meshChecks?: number;
       };
     }
-  | { kind: 'unreachable'; reason: 'endpoints'; visited: number }
+  | { kind: 'unreachable'; reason: 'endpoints' | 'no-path'; visited: number }
   | { kind: 'budget-exceeded'; visited: number }
   | { kind: 'context-unavailable'; visited: number };
 const wrap = (x: number, n: number) => ((x % n) + n) % n;

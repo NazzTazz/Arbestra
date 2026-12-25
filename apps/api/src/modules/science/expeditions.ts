@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction, type Selectable } from 'kysely';
 import {
   ROUTE_POLICY_VERSION,
-  spawnDelta,
   type ExpeditionIntent,
   type ExpeditionReceipt,
   type RouteResult,
@@ -17,6 +16,13 @@ import { beginVillageEconomy } from '../villages/reconcile-economy.js';
 import { scienceCommand } from './service.js';
 import { NavigationCompute, type NavigationExecutor } from '../navigation/compute.js';
 import { loadNavigationContext, navigationRevision, type NavigationData } from '../navigation/context.js';
+import {
+  certificateValid,
+  navigationVersions,
+  routeDependencies,
+  type NavigationVersions,
+  type RouteCertificate,
+} from '../navigation/route-cache.js';
 type Submission = Selectable<Database['expeditionSubmissions']>;
 const isPending = (row: Submission) => row.receipt.status === 'pending';
 const base = (r: Submission) => ({
@@ -226,10 +232,17 @@ export async function expireExpeditions(db: Kysely<Database>) {
       );
   });
 }
+export interface PreparedExpedition {
+  query: RouteQuery;
+  revision: string;
+  result: RouteResult;
+  /** Chunks a found route depends on; without it, any change of the world discards the route. */
+  certificate?: RouteCertificate;
+}
 export async function finaliseExpedition(
   db: Kysely<Database>,
   claim: Submission,
-  prepared: { query: RouteQuery; revision: string; result: RouteResult },
+  prepared: PreparedExpedition,
   afterAdmission?: (tx: Transaction<Database>, activityId: string) => Promise<void>,
 ) {
   return spatialTransaction(db, async (tx) => {
@@ -264,8 +277,12 @@ export async function finaliseExpedition(
       return;
     }
     if (!row.leaseUntil || row.leaseUntil <= (await now()).at) return;
-    const revision = await navigationRevision(tx, row.worldId);
-    if (revision !== prepared.revision) {
+    // A found route holds as long as its own chunks do; a refusal has none, any change reopens it.
+    const current =
+      prepared.certificate && prepared.result.kind === 'found'
+        ? certificateValid(await navigationVersions(tx, row.worldId), prepared.certificate)
+        : (await navigationRevision(tx, row.worldId)) === prepared.revision;
+    if (!current) {
       await tx
         .updateTable('expeditionSubmissions')
         .set({ leaseUntil: null, attemptToken: null })
@@ -301,7 +318,9 @@ export async function finaliseExpedition(
           prepared.result.kind === 'unreachable' ? 'rejected' : 'failed',
           prepared.result.kind === 'unreachable' ? 'DESTINATION_UNREACHABLE' : 'ROUTE_BUDGET_EXCEEDED',
           prepared.result.kind === 'unreachable'
-            ? 'Aucun accès praticable à ces extrémités.'
+            ? prepared.result.reason === 'no-path'
+              ? 'Aucun chemin praticable ne mène à ce lieu.'
+              : 'Aucun accès praticable à ces extrémités.'
             : 'La recherche n’a pas pu établir de trajet dans son budget.',
         ),
       );
@@ -309,16 +328,13 @@ export async function finaliseExpedition(
     }
     const result = prepared.result;
     const validPath = result.path.every(
-      (p, i, path) =>
+      (p) =>
         Number.isFinite(p.cellX) &&
         Number.isFinite(p.cellY) &&
         p.cellX >= 0 &&
         p.cellX < village.widthCells &&
         p.cellY >= 0 &&
-        p.cellY < village.heightCells &&
-        (!i ||
-          Math.abs(spawnDelta(p.cellX, path[i - 1]!.cellX, village.widthCells)) < 1e-9 ||
-          Math.abs(spawnDelta(p.cellY, path[i - 1]!.cellY, village.heightCells)) < 1e-9),
+        p.cellY < village.heightCells,
     );
     if (!validPath) throw Error('Chemin de navigation incohérent');
     if (
@@ -433,7 +449,8 @@ export class ExpeditionCoordinator {
     }
   }
   async process(claim: Submission) {
-    let prepared: { query: RouteQuery; revision: string; result: RouteResult } | undefined,
+    let prepared: PreparedExpedition | undefined,
+      manifest: NavigationVersions | undefined,
       renewing: Promise<unknown> | undefined;
     const heartbeat = setInterval(() => {
       if (!renewing)
@@ -463,6 +480,7 @@ export class ExpeditionCoordinator {
           .where('villageId', '=', claim.villageId)
           .where('buildingType', '=', 'town-hall')
           .executeTakeFirst();
+        manifest = context.manifest;
         const starts = (this.manifests.get(context.contextId) ?? [])
           .filter((a) => a.buildingId === hall?.id)
           .map((a) => ({ kind: 'access' as const, accessId: a.id }));
@@ -479,7 +497,14 @@ export class ExpeditionCoordinator {
         prepared = { query, revision: context.revision, result: { kind: 'context-unavailable', visited: 0 } };
         return { query, ...(context.data ? { data: context.data } : {}) };
       });
-      if (prepared) await finaliseExpedition(this.db, claim, { ...prepared, result });
+      if (prepared && manifest)
+        await finaliseExpedition(this.db, claim, {
+          ...prepared,
+          result,
+          ...(result.kind === 'found'
+            ? { certificate: { namespace: manifest.namespace, dependencies: routeDependencies(manifest, result.path) } }
+            : {}),
+        });
     } catch (error) {
       await this.db.transaction().execute(async (tx) => {
         const current = await tx

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import {
-  HIERARCHICAL_ROUTE_VERSION,
+  GRID_ROUTE_VERSION,
   ROUTE_POLICY_VERSION,
   spawnDelta,
   type ChunkCrossing,
@@ -10,6 +10,7 @@ import {
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { lockSpatial, spatialGrid, zoneColumns } from '../worlds/spatial-locks.js';
+import { RC1_GROUND_GRID_DIGEST } from './rc1-ground-grid.js';
 
 export interface NavigationVersions {
   worldId: string;
@@ -101,7 +102,8 @@ export async function navigationVersions(db: Kysely<Database>, worldId: string):
       world,
       source?.checksum,
       versions['-1:-1'] ?? '0',
-      HIERARCHICAL_ROUTE_VERSION,
+      GRID_ROUTE_VERSION,
+      RC1_GROUND_GRID_DIGEST,
       ROUTE_POLICY_VERSION,
     ]),
     width: world.widthCells,
@@ -210,7 +212,7 @@ export async function publishHallRoute(
   manifest: NavigationVersions,
   key: string,
   route: CachedHallRoute,
-  crossings: readonly ChunkCrossing[],
+  crossings: readonly ChunkCrossing[] = [],
   meshes: readonly ChunkNavigationMesh[] = [],
 ): Promise<boolean> {
   const limits = cacheLimits();

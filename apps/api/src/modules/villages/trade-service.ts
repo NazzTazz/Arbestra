@@ -20,8 +20,6 @@ import {
   hallRouteKey,
   navigationVersions,
   publishHallRoute,
-  readChunkMeshes,
-  readCrossings,
   readHallRoute,
   routeDependencies,
   touchHallRoute,
@@ -97,47 +95,23 @@ export async function prepareTrade(
     .where('villageId', 'in', [villageId, offer.villageId])
     .where('buildingType', '=', 'town-hall')
     .execute();
-  const persistent = process.env.NAVIGATION_HIERARCHICAL !== '0';
   const key = hallRouteKey(
     halls.find((h) => h.villageId === villageId)?.id ?? villageId,
     halls.find((h) => h.villageId === offer.villageId)?.id ?? offer.villageId,
   );
-  let previousPath: TravelCell[] | undefined;
-  if (persistent) {
-    const { cached, valid } = await db
-      .transaction()
-      .setIsolationLevel('repeatable read')
-      .execute(async (tx) => {
-        const manifest = await navigationVersions(tx, village.worldId),
-          cached = await readHallRoute(tx, manifest, key, db, true);
-        return { cached, valid: cached ? certificateValid(manifest, cached.certificate) : false };
-      });
-    if (cached) {
-      await touchHallRoute(db, village.worldId, key);
-      const travelMs = Math.max(1, await pathTravelDuration(db, village, cached.path));
-      if (valid && travelMs <= offer.maxTravelSeconds * 1000)
-        return {
-          worldId: village.worldId,
-          villageId,
-          destinationVillageId: offer.villageId,
-          revision: '',
-          path: cached.path,
-          travelMs,
-          certificate: cached.certificate,
-        };
-      if (travelMs <= offer.maxTravelSeconds * 1000) previousPath = cached.path;
-    }
-  }
-  const began = performance.now();
-  const calculate = (shortest = false, maxDurationMs = 30000) =>
+  const cached = await db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .execute(async (tx) => readHallRoute(tx, await navigationVersions(tx, village.worldId), key, db));
+  const calculate = () =>
     sharedCalculation(db, compute)
-      .run(village.worldId + ':' + key + ':' + persistent + ':' + shortest, async () => {
+      .run(village.worldId + ':' + key, async () => {
         let revision = '';
         let manifest: NavigationVersions | undefined;
         const result = await compute.run(
           async (known) => {
             // Require an access manifest even when the CPU lane has a warm context.
-            const context = await loadNavigationContext(db, village.worldId, known.sources, new Set(), persistent);
+            const context = await loadNavigationContext(db, village.worldId, known.sources, new Set());
             revision = context.revision;
             manifest = context.manifest;
             const endpoints = (id: string) =>
@@ -151,21 +125,9 @@ export async function prepareTrade(
                 policyVersion: ROUTE_POLICY_VERSION,
                 movementProfileId: 'pedestrian-v1',
                 traversalConstraintsId: 'none',
-                coarseFirst: true,
                 starts: endpoints(villageId),
                 goals: endpoints(offer.villageId),
-                ...(manifest && !shortest
-                  ? {
-                      hierarchy: {
-                        chunkSize: manifest.chunkSize,
-                        crossings: await readCrossings(db, manifest),
-                        meshes: await readChunkMeshes(db, manifest),
-                        ...(previousPath ? { previousPath } : {}),
-                      },
-                    }
-                  : {}),
-                preferShortest: shortest,
-                limits: { maxNodes: 262144, maxDurationMs },
+                limits: { maxNodes: 262144, maxDurationMs: 30000 },
               },
               data: context.data!,
             };
@@ -180,14 +142,7 @@ export async function prepareTrade(
           manifest &&
           certificate &&
           result.kind === 'found' &&
-          !(await publishHallRoute(
-            db,
-            manifest,
-            key,
-            { path: result.path, cost: result.cost, certificate },
-            result.hierarchy?.crossings ?? [],
-            result.hierarchy?.meshes ?? [],
-          ))
+          !(await publishHallRoute(db, manifest, key, { path: result.path, cost: result.cost, certificate }))
         )
           throw new HttpError(409, 'TRADE_ROUTE_CHANGED', 'Le terrain a changé. Vérifiez à nouveau le trajet.');
         return { result, revision, certificate };
@@ -197,23 +152,10 @@ export async function prepareTrade(
           throw error;
         throw new HttpError(503, 'TRADE_PREPARATION_BUSY', 'La préparation du trajet est occupée. Réessayez.');
       });
-  let { result, revision, certificate } = await calculate();
-  if (result.kind === 'found' && (await pathTravelDuration(db, village, result.path)) > offer.maxTravelSeconds * 1000) {
-    const remaining = 30000 - (performance.now() - began);
-    if (remaining <= 0)
-      throw new HttpError(
-        503,
-        'TRADE_PREPARATION_BUSY',
-        'Le calcul du trajet est temporairement indisponible. Réessayez.',
-      );
-    const improved = await calculate(true, remaining);
-    if (
-      improved.result.kind !== 'found' ||
-      (await pathTravelDuration(db, village, improved.result.path)) <
-        (await pathTravelDuration(db, village, result.path))
-    )
-      ({ result, revision, certificate } = improved);
-  }
+  if (cached) await touchHallRoute(db, village.worldId, key);
+  const { result, revision, certificate } = cached
+    ? { result: { kind: 'found' as const, path: cached.path }, revision: '', certificate: cached.certificate }
+    : await calculate();
   if (result.kind === 'budget-exceeded' || result.kind === 'context-unavailable')
     throw new HttpError(
       503,

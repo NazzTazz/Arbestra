@@ -1,6 +1,6 @@
 # Trajets entre villages : contrôler le sol une fois, chercher sur une grille
 
-25 décembre 2026, base relue : `e71f3ea`. Ticket [nᵒ 26](https://github.com/NazzTazz/Arbestra/issues/26). Statut : **décisions du §2 validées par Tristan le 25 décembre, rien n'est codé**. Conception (§5) corrigée le même jour après une contre-revue (§8) ; la tranche 1 est prête à commencer.
+25 décembre 2026, base relue : `e71f3ea`. Ticket [nᵒ 26](https://github.com/NazzTazz/Arbestra/issues/26). Statut : **décisions du §2 validées par Tristan le 25 décembre ; tranche 1 codée le même jour, recette à faire** (§9). Conception (§5) corrigée après une contre-revue (§8).
 
 Suite de R3d ([trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md), §8 et §9) et de C4 ([feuille de route 2027](ROADMAP-2027.md), §3). Les trajets à l'intérieur d'un village n'en font pas partie : ils ont [leur spec](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md).
 
@@ -95,9 +95,9 @@ Le fichier pèse 131 Ko, 19 Ko compressé. Ce temps ne se paie qu'une fois par d
 
 - **Contenu** : pour chaque case, ses passages vers l'est, le sud-est, le sud et le sud-ouest, de centre à centre ; un octet par case. Même contrôle qu'aujourd'hui (`canWalkSpawnSegment`), sur le sol seul : eau, pente, rochers, troncs. Ni bâtiment, ni parcelle, ni route.
 - **Base livrée dans le dépôt**, produite par un script. Un test de la CI vérifie son empreinte, celle de la géographie et celle des règles du sol : si la physique change sans que le fichier soit refait, la CI échoue.
-- **Écarts d'un monde** : à chaque calcul, le worker reçoit déjà les sommets, les terrasses et les arbres modifiés, lus dans un seul instantané de la base. Il les compare à ceux du calcul précédent et ne recontrôle que les cases autour de ce qui diffère.
+- **Écarts d'un monde** : à chaque calcul, le worker reçoit déjà les sommets, les terrasses et les arbres modifiés, lus dans un seul instantané de la base. Il les compare à ceux du calcul précédent et oublie les cases autour de ce qui diffère. Une case oubliée est recontrôlée quand une recherche la rencontre, une seule fois.
 - **Ni migration, ni table, ni déclencheur** : ce qui périme la grille est la donnée elle-même, donc aucun écrivain du sol ne peut être oublié.
-- **Anciens mondes de test** (`legacy`, sans relief) : grille calculée à la volée depuis leurs codes de terrain. Coût à vérifier.
+- **Autres mondes** (anciens mondes de test, relief en terrasses) : aucune case connue au départ, chacune est contrôlée à la première rencontre. Aucun monde en ligne n'est dans ce cas (relevé de l'alpha et de staging, 25 décembre).
 
 ### 5.2 Le masque
 
@@ -108,7 +108,7 @@ Coût mesuré avec 1 062 cases occupées : au plus 0,5 s, pour un chargement qui
 ### 5.3 La recherche
 
 - **Une fonction neuve et courte** pour le marché et les expéditions, dans `packages/contracts` : elle va de centre de case en centre de case, dans 8 directions, sans passer entre deux coins. `village-search.ts` ne convient pas : une seule case d'arrivée, une cible occupée toujours admise, et des points décalés que l'octet ne contient pas.
-- **Départ et arrivée** : par les portes des hôtels de ville, plusieurs possibles de chaque côté. Près des extrémités, un raccord fin et borné, comme aujourd'hui, pour une porte étroite ou une cible coincée entre des arbres.
+- **Départ et arrivée** : par les portes des hôtels de ville, plusieurs possibles de chaque côté. Près des extrémités, un raccord fin (huitième de case, 3 cases de rayon) pour une porte étroite ou une cible coincée entre des arbres, seulement si une case proche reste inaccessible autrement.
 - **Cible d'une expédition** : refusée si sa case est occupée ou si son centre est pris, comme aujourd'hui.
 - **Déterminisme** : mêmes entrées, même chemin ; les égalités se tranchent par coordonnées.
 - **Trois réponses** : un chemin, aucun chemin, ou une erreur technique. « Occupé » ne sert plus que pour une vraie attente.
@@ -120,6 +120,8 @@ Coût mesuré avec 1 062 cases occupées : au plus 0,5 s, pour un chargement qui
 
 - `finaliseExpedition` refuse aujourd'hui tout pas en diagonale : sans correction, la décision 31 ferait échouer toutes les expéditions concernées.
 - Le rappel d'une expédition mesure le chemin parcouru en pas droits ; il doit compter une diagonale pour √2, sinon le demi-tour est mal placé.
+- L'accès à un gisement relevé suit les cases visitées en pas droits, et refuse tout jardin : il doit suivre les diagonales et admettre un jardin en service, sinon le gisement resterait inaccessible après une expédition réussie.
+- La fin des travaux d'un jardin ne change pas la version du monde : le contexte gardé en mémoire doit en tenir compte.
 
 ### 5.5 Ce qui disparaît
 
@@ -185,3 +187,23 @@ Relecture par un agent neuf, sur [brief](modeles/CONTRE-REVUE-TRAJETS-ENTRE-VILL
 | « Aucun chemin » était présenté comme une preuve absolue | Formulation corrigée, passages étroits ajoutés aux tests |
 | Rien ne périmait la grille si les règles du sol changent | Empreintes vérifiées par la CI (§5.1) |
 | Un voyage sans retour échappait à la protection des passages | Fin du voyage toujours remplie (§5.6) |
+
+## 9. Tranche 1 : ce qui est livré
+
+Code : `grid-route.ts` (recherche), `ground-state.ts` (écarts d'un monde), `navigation-field.ts` (masque), `rc1-ground-grid.ts` (grille livrée, produite par `scripts/build-ground-grid.ts`). Aucune migration.
+
+**Devis complet** en local, par le vrai worker : lecture en base, recherche, et publication sur le monde de charge.
+
+| Monde | Avant (recherche seule) | Après (devis complet) |
+|---|---|---|
+| Monde de charge, 4 gros villages | 0,2 à 29 s | médiane 0,19 s, maximum 0,29 s |
+| Dev, 6 villages | non mesuré | médiane 0,31 s, maximum 0,80 s |
+| Premier devis après un démarrage | non mesuré | 0,6 et 1,4 s |
+
+**Comparaison** avec l'ancienne recherche : 203 paires avec le code final, sur deux mondes : 200 ont un chemin pour les deux recherches, 3 pour aucune. Aucun trajet perdu, aucun plus long ; la durée médiane baisse de 16 à 20 %. S'y ajoutent 835 cibles isolées par la grille, près d'un arbre ou d'un rocher : les 69 que l'ancienne recherche atteignait le sont encore, à la même longueur ou moins.
+
+**Mémoire** : 154 et 157 Mo au plus après trente recherches par état du sol, pour une limite de 256 Mo.
+
+**Grille** : un changement des règles de marche ou de la taille des troncs fait échouer la CI. Vérifié en modifiant les deux.
+
+**Reste à faire** : recette de Tristan en local, puis §16 du test de charge sur staging.

@@ -835,6 +835,70 @@ it('prepares a real hall-to-hall path and replays an accepted command without a 
   }
 });
 
+it('trades out of a village enclosed by its gardens, and says so when their work closes every way', async () => {
+  const compute = new NavigationCompute(),
+    garden = randomUUID();
+  try {
+    await compute.start();
+    await db
+      .insertInto('buildings')
+      .values({
+        id: garden,
+        worldId: ids.world,
+        villageId: visitor,
+        buildingType: 'garden',
+        level: 1,
+        status: 'completed',
+        completedAt: new Date(),
+        constructionStartedAt: null,
+        constructionCompletesAt: null,
+      })
+      .execute();
+    await db
+      .insertInto('worldCellOccupancies')
+      .values(
+        [-1, 0, 1]
+          .flatMap((y) => [-1, 0, 1].flatMap((x) => (x || y ? [{ cellX: 40 + x, cellY: 32 + y }] : [])))
+          .map((cell, i) => ({
+            ...cell,
+            worldId: ids.world,
+            buildingId: garden,
+            featureId: null,
+            role: i ? ('extension' as const) : ('anchor' as const),
+          })),
+      )
+      .execute();
+    await commandPlayerMarket(db, ids.account, slug, ids.village, publication());
+    const o = await offer(),
+      plan = await prepareTrade(db, account, slug, visitor, o.id, compute);
+    // One ring of gardens crossed, at its true length: 9 cells apart, doors included.
+    expect(plan.travelMs).toBeLessThan(13_000);
+    await db
+      .updateTable('buildings')
+      .set({
+        status: 'under-construction',
+        completedAt: null,
+        constructionStartedAt: new Date(),
+        constructionCompletesAt: new Date(Date.now() + 3_600_000),
+      })
+      .where('id', '=', garden)
+      .execute();
+    // Without the route kept by the first estimate, neither in the base nor in memory.
+    await sql`delete from navigation_hall_routes where world_id=${ids.world}`.execute(db);
+    const reopened = createDatabase(testDatabaseUrl());
+    try {
+      await expect(prepareTrade(reopened, account, slug, visitor, o.id, compute)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'TRADE_ROUTE',
+      });
+    } finally {
+      await reopened.destroy();
+    }
+  } finally {
+    await compute.close();
+  }
+});
+
 it('rejects a changed local certificate before debiting a prepared real route', async () => {
   const compute = new NavigationCompute();
   try {
