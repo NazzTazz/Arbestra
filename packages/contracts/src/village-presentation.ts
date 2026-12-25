@@ -63,8 +63,8 @@ export const villagePresentationIsValid = (value: unknown): value is VillagePres
 const layer = <T extends TSchema>(data: T) =>
   Type.Object({ version: digest, data: Type.Union([data, Type.Null()]) }, { additionalProperties: false });
 /** The presentation by what makes it change, so that a cut tree does not send the cells and the
- * ground again: `ground` when the land is shaped, `resources` (trees and deposits) at every cut or
- * regrowth, `cells` when a footprint, the ground or an obstacle changes. */
+ * ground again: `ground` when the land is shaped, `resources` (trees and deposits) at every cut,
+ * `cells` when a footprint, the ground or an obstacle changes. */
 export const PRESENTATION_LAYERS = ['ground', 'resources', 'cells'] as const;
 export type PresentationLayerName = (typeof PRESENTATION_LAYERS)[number];
 /** The layers a client holds, by version. */

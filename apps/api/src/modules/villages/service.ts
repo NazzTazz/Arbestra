@@ -1455,10 +1455,9 @@ export async function assertBuildableCells(
     .execute();
   const sources = footprints.filter((c) => c.pendingExpansionId === null);
   for (const { cellX, cellY } of cells) {
-    const surface = { x: cellX, y: cellY, halfWidth: 0.5, halfHeight: 0.5 };
     if (
       ground.terrainAt(cellX, cellY) !== TERRAIN.grassland ||
-      (ground.rc1 && (ground.rc1.field.surfaceReason(surface, null, 0.125) || ground.rc1.field.intersectsTree(surface)))
+      (ground.rc1 && !rc1CellIsFree(ground.rc1.field, cellX, cellY))
     )
       throw new HttpError(409, 'TERRAIN_NOT_BUILDABLE', 'Cette emprise rencontre un obstacle naturel.');
     if (occupiedKeys.has(worldCellKey(cellX, cellY)))
@@ -1515,10 +1514,9 @@ export async function buildableCellRefusals(
   for (const { cellX, cellY } of cells) {
     const key = worldCellKey(cellX, cellY);
     if (refusals.has(key)) continue;
-    const surface = { x: cellX, y: cellY, halfWidth: 0.5, halfHeight: 0.5 };
     if (
       ground.terrainAt(cellX, cellY) !== TERRAIN.grassland ||
-      (ground.rc1 && (ground.rc1.field.surfaceReason(surface, null, 0.125) || ground.rc1.field.intersectsTree(surface)))
+      (ground.rc1 && !rc1CellIsFree(ground.rc1.field, cellX, cellY))
     )
       refusals.set(key, new HttpError(409, 'TERRAIN_NOT_BUILDABLE', 'Cette emprise rencontre un obstacle naturel.'));
     else if (occupiedKeys.has(key))

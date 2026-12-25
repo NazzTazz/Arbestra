@@ -838,12 +838,14 @@ export class SyncV2Transport {
   }
   /** The presentation once more: the server sends only the layers that changed since the copy held.
    * `held` is asked again after the answer, since the client may have changed its copy meanwhile (a
-   * footprint shown before its read): a layer omitted for a copy it no longer has is read whole. */
+   * footprint shown before its read): the layer omitted for a copy it no longer has is then asked for. */
   async presentation(held: () => HeldPresentation | null = () => null): Promise<HeldPresentation> {
-    const changed = await this.presentationLayers(held()?.versions);
-    const next = heldPresentation(held(), changed) ?? heldPresentation(null, await this.presentationLayers());
-    if (!next) throw Error('Présentation incomplète.');
-    return next;
+    for (const versions of [() => held()?.versions, () => held()?.versions, () => undefined]) {
+      const read = await this.presentationLayers(versions());
+      const next = heldPresentation(held(), read);
+      if (next) return next;
+    }
+    throw Error('Présentation incomplète.');
   }
   private async presentationLayers(versions: PresentationVersions = {}): Promise<VillagePresentationLayers> {
     const query = new URLSearchParams(versions).toString();

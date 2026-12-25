@@ -194,7 +194,7 @@ afterAll(async () => {
   await db.destroy();
 }, 60000);
 
-/** The same presentation taken from the whole village state, which commands still build. */
+/** The same presentation taken from the whole village state: what the reader built before the layers. */
 const reference = async () =>
   villagePresentation(
     await withVillageProjection(db, accountId, slug, villageId, (tx, economy, village) =>
@@ -287,6 +287,29 @@ it('gives what the whole village state gives, whatever moved near or far since i
   expect(larger.cells.length).toBeGreaterThan(cleared.cells.length);
   // Each of these but the edits at the other end of the world shows in the presentation.
   expect(versions.size).toBe(10);
+  // Windows across the other edge, and as large as the world.
+  const world = await readRc1Ground(db, worldId),
+    source = await readRc1Source(db, worldId);
+  for (const window of [
+    { originCellX: 490, originCellY: 230, width: 60, height: 50 },
+    { originCellX: 0, originCellY: 0, width: 512, height: 256 },
+  ]) {
+    const ground = await readRc1WindowGround(db, worldId, source, window);
+    const differing: string[] = [];
+    for (let y = 0; y < window.height; y++)
+      for (let x = 0; x < window.width; x++) {
+        const cell = [(window.originCellX + x) % 512, (window.originCellY + y) % 256] as const,
+          { code, elevation } = world.cell(...cell),
+          at = y * window.width + x;
+        if (
+          ground.terrainCodes[at] !== code ||
+          ground.elevations[at] !== elevation ||
+          ground.buildable(...cell) !== (code === 1 && rc1CellIsFree(world.field, ...cell))
+        )
+          differing.push(cell.join(':'));
+      }
+    expect(differing).toEqual([]);
+  }
   // A world on terraces keeps the historical ground reader.
   await db.updateTable('worlds').set({ terrainModel: 'terraces' }).where('id', '=', worldId).execute();
   try {
@@ -354,7 +377,7 @@ it('reads again only the layers that may have changed, and never the whole villa
   expect(cut).toMatchObject({ ground: 1, resources: 1 });
   expect(cut.presentation.regionVersion).not.toBe(gesture.presentation.regionVersion);
   expect(cut.presentation.region.vertexHeights).toBe(gesture.presentation.region.vertexHeights);
-  // Stocks grow back without a write: the bound counts from the read of the resources.
+  // A wood lot falls due without a write: the bound counts from the read of the resources.
   await spend();
   clock += 59_000;
   expect(await read()).toMatchObject({ ground: 0, resources: 0 });

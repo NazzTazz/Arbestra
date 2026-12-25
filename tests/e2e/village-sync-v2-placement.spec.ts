@@ -33,7 +33,7 @@ test('une pose V2 apparaît dès la confirmation, avant la relecture de présent
     // longer than the slow headless rendering of this machine needs.
     let placed = 0;
     const placements: Array<{ protocol: string | undefined; status: number; at: number }> = [];
-    await page.route('**/presentation*', async (route) => {
+    await page.route('**/presentation/layers*', async (route) => {
       if (placed) await new Promise((resolve) => setTimeout(resolve, 20_000));
       await route.continue();
     });

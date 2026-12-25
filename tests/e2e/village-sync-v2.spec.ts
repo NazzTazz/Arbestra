@@ -203,7 +203,7 @@ test('le village suit les flux V2 : atelier, fin de lot et construction extérie
     // A construction committed elsewhere reaches the scene through the private
     // stream, which invalidates the presentation (new footprint).
     const presentationReads = () =>
-      [...requests.values()].filter((request) => request.path.endsWith('/presentation')).length;
+      [...requests.values()].filter((request) => request.path.endsWith('/presentation/layers')).length;
     const readsBefore = presentationReads();
     const busy = new Set(cells);
     const site = state.cells

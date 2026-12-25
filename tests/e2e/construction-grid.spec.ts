@@ -22,25 +22,27 @@ test('la grille Construire reste au-dessus du terrain texturÃ© et se retire aprÃ
   });
   // Render-only elevated terrain fixture; eligibility remains the real server's.
   // V2 reads cells and terrain from the village presentation.
-  await page.route('**/api/worlds/aube/villages/*/presentation*', async (route) => {
+  await page.route('**/api/worlds/aube/villages/*/presentation/layers*', async (route) => {
     const response = await route.fetch();
     if (response.status() !== 200) return route.fulfill({ response });
-    const snapshot = await response.json();
+    const layers = await response.json();
     // Count the edges of server-authorized cells, excluding occupied footprints
-    // and terrain outside the derived construction radius.
-    const edges = new Set<string>();
-    for (const cell of snapshot.cells.filter((cell: { canBuild: boolean }) => cell.canBuild)) {
-      const { cellX: x, cellY: y } = cell;
-      edges.add(`h:${x}:${y}`);
-      edges.add(`h:${x}:${y + 1}`);
-      edges.add(`v:${x}:${y}`);
-      edges.add(`v:${x + 1}:${y}`);
+    // and terrain outside the derived construction radius. A later read omits
+    // the layers the client already holds.
+    if (layers.cells.data) {
+      const buildable = layers.cells.data.filter((cell: { canBuild: boolean }) => cell.canBuild),
+        edges = new Set<string>();
+      for (const { cellX: x, cellY: y } of buildable) {
+        edges.add(`h:${x}:${y}`);
+        edges.add(`h:${x}:${y + 1}`);
+        edges.add(`v:${x}:${y}`);
+        edges.add(`v:${x + 1}:${y}`);
+      }
+      expectedVertices = edges.size * 2;
+      expectedAreaVertices = buildable.length * 4;
     }
-    expectedVertices = edges.size * 2;
-    expectedAreaVertices = snapshot.cells.filter((cell: { canBuild: boolean }) => cell.canBuild).length * 4;
-    // A later read omits the unchanged region the client already holds.
-    if (snapshot.region) snapshot.region.elevations = snapshot.region.elevations.map(() => 40);
-    await route.fulfill({ response, json: snapshot });
+    if (layers.ground.data) layers.ground.data.elevations = layers.ground.data.elevations.map(() => 40);
+    await route.fulfill({ response, json: layers });
   });
   const canvas = await openVillage(page);
   await expect

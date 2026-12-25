@@ -36,7 +36,7 @@ export interface PresentationLayer<T> {
   data: T;
 }
 /** The presentation by what makes it change: the ground when it is shaped, the resources at every
- * cut or regrowth, the cells when a footprint, the ground or an obstacle changes. */
+ * cut, the cells when a footprint, the ground or an obstacle changes. */
 export interface PresentationLayers {
   ground: PresentationLayer<Omit<Region, 'features'>>;
   resources: PresentationLayer<Region['features']>;
@@ -81,7 +81,8 @@ function assemble(
     market,
   };
 }
-/** The same presentation taken from a whole village state: the reference the layers are checked against. */
+/** The same presentation taken from a whole village state: the reference of the tests, which no
+ * request builds any more. */
 export function villagePresentation(state: VillageState): ResolvedVillagePresentation {
   const market = state.village.market;
   if (!market) throw Error('Village projection has no market configuration');
@@ -125,8 +126,8 @@ interface Entry {
   spatial: SpatialCapture;
 }
 export interface PresentationReaderOptions {
-  /** Upper bound on the age of time-projected quantities (woodland regrowth)
-   * served from a capture whose structural journal has not moved. */
+  /** Upper bound on the age of time-projected quantities (wood lots due, shown as cut before their
+   * village debits them) served from a capture whose structural journal has not moved. */
   freshMs: number;
   capacity: number;
   now: () => number;
@@ -210,7 +211,8 @@ async function readGround(
 /** Presentation reads of one process. Ownership is verified on every call;
  * the capture (one read-only MVCC snapshot, no path search) is reused while
  * the covering journal streams have not moved and the capture is younger than
- * the freshness bound. Concurrent reads of one village share a single capture.
+ * the freshness bound. Concurrent reads of one village share a single capture,
+ * as long as it shows what was committed when each of them asked.
  * A new capture reads again only what may have changed: the village's private
  * stream moves at every gesture, the chunks of its window much less often.
  * It never builds the whole village state (ticket 48): stocks, inhabitants,
@@ -273,13 +275,19 @@ export class VillagePresentationReader {
       )
         return latest;
     }
-    let pending = this.inflight.get(key);
-    if (!pending) {
-      pending = this.capture(accountId, worldSlug, village).finally(() => {
-        if (this.inflight.get(key) === pending) this.inflight.delete(key);
-      });
-      this.inflight.set(key, pending);
-    }
+    const joined = this.inflight.get(key);
+    if (!joined) return this.start(key, accountId, worldSlug, village);
+    const shared = await joined;
+    // The capture joined may have begun before a change this reader must see: the client does not ask
+    // twice for the same revision. Any capture under way now began after this read.
+    if (shared.revisions === (await readScopeRevisions(this.db, village.worldId, shared.scopes))) return shared;
+    return this.inflight.get(key) ?? this.start(key, accountId, worldSlug, village);
+  }
+  private start(key: string, accountId: string, worldSlug: string, village: OwnedVillage): Promise<Entry> {
+    const pending = this.capture(accountId, worldSlug, village).finally(() => {
+      if (this.inflight.get(key) === pending) this.inflight.delete(key);
+    });
+    this.inflight.set(key, pending);
     return pending;
   }
   private async capture(accountId: string, worldSlug: string, village: OwnedVillage): Promise<Entry> {
@@ -343,7 +351,7 @@ export class VillagePresentationReader {
     return entry;
   }
   /** Ground and resources of the window: the previous ones while their chunks have not moved. The
-   * freshness bound applies to them as to a whole capture, since stocks grow back without a write. */
+   * freshness bound applies to them as to a whole capture: a wood lot falls due without a write. */
   private async spatial(
     tx: Transaction<Database>,
     village: OwnedVillage,

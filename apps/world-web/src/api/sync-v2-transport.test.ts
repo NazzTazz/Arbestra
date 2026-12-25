@@ -291,7 +291,7 @@ it('reads the clock of the server as a message arrives, not when a slow read of 
     observed.mockRestore();
   }
 });
-it('names the layers it holds, takes the others, and reads whole what it no longer holds', async () => {
+it('names the layers it holds, takes the others, and asks for the one it no longer holds', async () => {
   const version = (letter: string) => letter.repeat(64);
   const full: VillagePresentationLayers = {
     protocol: 2,
@@ -356,10 +356,21 @@ it('names the layers it holds, takes the others, and reads whole what it no long
           cells: omit(full.cells),
         };
       },
-      () => full,
+      () => ({ ...full, ground: omit(full.ground), resources: { version: version('d'), data: null } }),
     );
-    expect(urls).toEqual([named.replace(version('b'), version('d')), '']);
-    expect(placed.versions).toEqual({ ground: version('a'), resources: version('b'), cells: version('c') });
+    expect(urls).toEqual([
+      named.replace(version('b'), version('d')),
+      `?ground=${version('a')}&resources=${version('d')}`,
+    ]);
+    expect(placed.versions).toEqual({ ground: version('a'), resources: version('d'), cells: version('c') });
+    expect(placed.presentation.region).toBe(cut.presentation.region);
+    // A server that keeps omitting what was never named is not asked for ever.
+    const kept = held;
+    held = null;
+    const omitted = () => ({ ...full, cells: omit(full.cells) });
+    await expect(read(omitted, omitted, omitted)).rejects.toThrow('Présentation incomplète.');
+    expect(urls).toEqual(['', '', '']);
+    held = kept;
     // The next read after a footprint of our own asks for the cells alone.
     held = { ...placed, versions: { ground: version('a'), resources: version('b') } };
     await read(() => ({ ...full, ground: omit(full.ground), resources: omit(full.resources) }));

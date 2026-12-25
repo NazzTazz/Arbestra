@@ -387,3 +387,72 @@ it('reuses one capture while its journal streams stand still and shares a new on
   expect(captures()).toBe(1);
   expect(routingCalls()).toEqual([0, 0, 0, 0]);
 }, 120000);
+
+it('does not answer from a capture begun before the change its reader has just seen committed', async () => {
+  const reader = new VillagePresentationReader(db);
+  const read = () => reader.read(ids.account, 'aube', ids.village);
+  const { readVillageOccupancies: footprints } = await vi.importActual<typeof import('./service.js')>('./service.js');
+  const free = (await new VillagePresentationReader(db).read(ids.account, 'aube', ids.village)).cells.find(
+    (cell) => cell.canBuild,
+  )!;
+  let release!: () => void, arrived!: () => void;
+  const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+    entered = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+  vi.mocked(readVillageOccupancies).mockClear();
+  // Its snapshot is taken: this read ends the capture without the change committed after it.
+  vi.mocked(readVillageOccupancies).mockImplementationOnce(async (...args) => {
+    const rows = await footprints(...args);
+    arrived();
+    await gate;
+    return rows;
+  });
+  const early = read();
+  let late: Promise<Awaited<typeof early>>;
+  try {
+    await Promise.race([
+      entered,
+      new Promise((_, reject) => setTimeout(() => reject(Error('Capture never started')), 30_000)),
+    ]);
+    const hall = await db
+      .selectFrom('buildings')
+      .select('id')
+      .where('villageId', '=', ids.village)
+      .where('buildingType', '=', 'town-hall')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('worldCellOccupancies')
+      .values({
+        worldId: ids.world,
+        buildingId: hall.id,
+        cellX: free.cellX,
+        cellY: free.cellY,
+        featureId: null,
+        role: 'extension',
+      })
+      .execute();
+    late = read();
+    // Both readers wait on the same capture before it is released.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  } finally {
+    release();
+  }
+  const cell = (presentation: Awaited<typeof early>) =>
+    presentation.cells.find((item) => item.cellX === free.cellX && item.cellY === free.cellY);
+  try {
+    expect(cell(await early)).toMatchObject({ canBuild: true });
+    expect(cell(await late)).toMatchObject({ canBuild: false, footprint: { role: 'extension' } });
+    // The capture joined, then a new one.
+    expect(vi.mocked(readVillageOccupancies).mock.calls).toHaveLength(2);
+  } finally {
+    await db
+      .deleteFrom('worldCellOccupancies')
+      .where('worldId', '=', ids.world)
+      .where('cellX', '=', free.cellX)
+      .where('cellY', '=', free.cellY)
+      .execute();
+  }
+}, 120000);
