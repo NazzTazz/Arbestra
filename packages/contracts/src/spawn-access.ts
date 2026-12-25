@@ -5,6 +5,8 @@ import { wrapClimate } from './world-climate.js';
 export const SPAWN_ACCESS_REVISION = 1;
 export const SPAWN_PEDESTRIAN_HALF_WIDTH = 1 / 16;
 export const SPAWN_MAX_PEDESTRIAN_SLOPE = 0.25;
+/** Rules a shipped ground grid was certified with: another value asks for another grid. */
+export const SPAWN_ACCESS_RULES = `revision ${SPAWN_ACCESS_REVISION}, half width ${SPAWN_PEDESTRIAN_HALF_WIDTH}, slope ${SPAWN_MAX_PEDESTRIAN_SLOPE}`;
 export interface SpawnAccessSample {
   elevation: number;
   dry: boolean;

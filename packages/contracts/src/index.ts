@@ -54,6 +54,7 @@ export * from './woodland-trees.js';
 
 export * from './route-planner.js';
 export * from './hierarchical-route.js';
+export * from './grid-route.js';
 export * from './chunk-navigation-mesh.js';
 export * from './expeditions.js';
 export * from './operations.js';
