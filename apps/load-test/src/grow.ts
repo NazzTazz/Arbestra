@@ -183,14 +183,20 @@ async function grow(
     cellY: (((v.anchorCellY + offset.y) % size.heightCells) + size.heightCells) % size.heightCells,
   });
   type Placed = Parameters<typeof placeBuildingV2>[4];
-  const place = (buildingType: Placed['buildingType'], cells: Placed['cells'], houseVariant: 'stone' | 'logs') =>
+  /** A composed building is anchored inside its footprint, not on its first cell. */
+  const place = (
+    buildingType: Placed['buildingType'],
+    cells: Placed['cells'],
+    houseVariant: 'stone' | 'logs',
+    anchor: Placed['anchor'] = cells[0]!,
+  ) =>
     accepted(() =>
       placeBuildingV2(
         db,
         v.accountId,
         slug,
         v.villageId,
-        { commandId: randomUUID(), buildingType, anchor: cells[0]!, cells, houseVariant },
+        { commandId: randomUUID(), buildingType, anchor, cells, houseVariant },
         0,
         0,
       ),
@@ -242,7 +248,7 @@ async function grow(
     const anchor = cell(offset);
     for (const type of ['stonemason', 'university'] as const) {
       if (type === 'stonemason' ? workshop : university) continue;
-      if (!(await place(type, fixedBuildingFootprint(type, anchor, 0, size), 'stone'))) continue;
+      if (!(await place(type, fixedBuildingFootprint(type, anchor, 0, size), 'stone', anchor))) continue;
       if (type === 'stonemason') workshop = true;
       else university = true;
       await settle(db, v);
