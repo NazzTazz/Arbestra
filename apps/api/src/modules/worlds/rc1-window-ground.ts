@@ -62,7 +62,7 @@ export async function readRc1WindowGround(
   previous?: Rc1WindowGround,
 ): Promise<Rc1WindowGround> {
   return devTime('window_ground', async () => {
-    const { data, field: base, world } = source;
+    const { data, world } = source;
     const { widthCells, heightCells } = world,
       { originCellX, originCellY, width, height } = window;
     // One more vertex than cells on each axis: the last cell's far corners.
@@ -122,51 +122,68 @@ export async function readRc1WindowGround(
     const inputs = JSON.stringify([originCellX, originCellY, width, height, vertices, [...standing]]);
     if (previous && previous.data === data && previous.inputs === inputs) return previous;
 
-    const trees = [...standing].map((index) => data.forest!.trees[index]!);
-    const field = editedRc1Field(
-      data.forest ? { ...data, forest: { ...data.forest, trees } } : data,
-      base,
-      [],
-      [],
-      vertices,
-    );
-    const terrainCodes: number[] = [],
-      elevations: number[] = [];
-    for (let y = 0; y < height; y++)
-      for (let x = 0; x < width; x++) {
-        const cell = rc1FieldCell(
-          field,
-          normalizeCell(originCellX + x, widthCells),
-          normalizeCell(originCellY + y, heightCells),
-        );
-        terrainCodes.push(cell.code);
-        elevations.push(cell.elevation);
-      }
-    const vertexHeights = Array.from({ length: (width + 1) * (height + 1) }, (_, i) =>
-      field.geometry!.height(originCellX + (i % (width + 1)), originCellY + Math.floor(i / (width + 1))),
-    );
-    const checked = new Map<number, boolean>();
-    return {
-      terrainCodes,
-      elevations,
-      vertexHeights,
-      inputs,
-      data,
-      buildable(cellX, cellY) {
-        const x = normalizeCell(cellX, widthCells),
-          y = normalizeCell(cellY, heightCells),
-          dx = normalizeCell(x - originCellX, widthCells),
-          dy = normalizeCell(y - originCellY, heightCells);
-        // Nothing was read there: an unknown ground is never declared free.
-        if (dx >= width || dy >= height) return false;
-        const index = dy * width + dx;
-        let free = checked.get(index);
-        if (free === undefined) {
-          free = terrainCodes[index] === TERRAIN.grassland && rc1CellIsFree(field, x, y);
-          checked.set(index, free);
-        }
-        return free;
-      },
-    };
+    return buildWindowGround(source, window, vertices, standing, inputs);
   });
+}
+
+/**
+ * Builds the ground from its inputs. Apart from the read above on purpose: `buildable` keeps alive
+ * everything its scope can see, so built there it would hold the ground it replaces, which holds the
+ * one before, and so on: about 1 MB lost at every edit of the land or cut tree.
+ */
+function buildWindowGround(
+  source: Awaited<ReturnType<typeof readRc1Source>>,
+  { originCellX, originCellY, width, height }: CellWindow,
+  vertices: readonly TerrainVertex[],
+  standing: ReadonlySet<number>,
+  inputs: string,
+): Rc1WindowGround {
+  const { data, field: base } = source,
+    { widthCells, heightCells } = source.world;
+  const trees = [...standing].map((index) => data.forest!.trees[index]!);
+  const field = editedRc1Field(
+    data.forest ? { ...data, forest: { ...data.forest, trees } } : data,
+    base,
+    [],
+    [],
+    vertices,
+  );
+  const terrainCodes: number[] = [],
+    elevations: number[] = [];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const cell = rc1FieldCell(
+        field,
+        normalizeCell(originCellX + x, widthCells),
+        normalizeCell(originCellY + y, heightCells),
+      );
+      terrainCodes.push(cell.code);
+      elevations.push(cell.elevation);
+    }
+  const vertexHeights = Array.from({ length: (width + 1) * (height + 1) }, (_, i) =>
+    field.geometry!.height(originCellX + (i % (width + 1)), originCellY + Math.floor(i / (width + 1))),
+  );
+  const checked = new Map<number, boolean>();
+  return {
+    terrainCodes,
+    elevations,
+    vertexHeights,
+    inputs,
+    data,
+    buildable(cellX, cellY) {
+      const x = normalizeCell(cellX, widthCells),
+        y = normalizeCell(cellY, heightCells),
+        dx = normalizeCell(x - originCellX, widthCells),
+        dy = normalizeCell(y - originCellY, heightCells);
+      // Nothing was read there: an unknown ground is never declared free.
+      if (dx >= width || dy >= height) return false;
+      const index = dy * width + dx;
+      let free = checked.get(index);
+      if (free === undefined) {
+        free = terrainCodes[index] === TERRAIN.grassland && rc1CellIsFree(field, x, y);
+        checked.set(index, free);
+      }
+      return free;
+    },
+  };
 }
