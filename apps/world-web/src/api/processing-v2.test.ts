@@ -22,7 +22,7 @@ import {
   processingOrdersV2,
   receiptsV2,
 } from './processing-v2';
-import type { ResolvedVillagePresentation } from '@arbestra/contracts';
+import type { HeldPresentation, PresentedVillage } from '@arbestra/contracts';
 
 const worldId = '11111111-1111-4111-8111-111111111111',
   villageId = '22222222-2222-4222-8222-222222222222';
@@ -112,12 +112,12 @@ it('shows a confirmed placement with the server roles and leaves gardens and unk
     footprint: null,
     displaysBuilding: false,
   });
-  const presentation = {
-    cells: [cell(1, 1), cell(2, 1), cell(3, 1)],
-    version: 'v',
-  } as unknown as ResolvedVillagePresentation;
+  const held = {
+    presentation: { cells: [cell(1, 1), cell(2, 1), cell(3, 1)], region: { width: 3 } },
+    versions: { ground: 'g', resources: 'r', cells: 'c' },
+  } as unknown as HeldPresentation;
   const buildingId = '00000000-0000-4000-8000-000000000001';
-  const placed = presentationWithPlacement(presentation, {
+  const { presentation: placed, versions } = presentationWithPlacement(held, {
     buildingId,
     buildingType: 'stonemason',
     anchor: { cellX: 1, cellY: 1 },
@@ -143,10 +143,13 @@ it('shows a confirmed placement with the server roles and leaves gardens and unk
     },
     cell(3, 1),
   ]);
-  expect(placed.version).toBe('v');
-  expect(presentation.cells[0]).toEqual(cell(1, 1));
+  // The next read names the ground and the resources, and asks for the cells again.
+  expect(versions).toEqual({ ground: 'g', resources: 'r' });
+  expect(placed.region).toBe(held.presentation.region);
+  expect(held.presentation.cells[0]).toEqual(cell(1, 1));
+  expect(held.versions.cells).toBe('c');
   expect(
-    presentationWithPlacement(presentation, {
+    presentationWithPlacement(held, {
       buildingId,
       buildingType: 'garden',
       anchor: { cellX: 1, cellY: 1 },
@@ -154,7 +157,7 @@ it('shows a confirmed placement with the server roles and leaves gardens and unk
     }),
   ).toBeNull();
   expect(
-    presentationWithPlacement(presentation, {
+    presentationWithPlacement(held, {
       buildingId,
       buildingType: 'dwelling',
       anchor: { cellX: 9, cellY: 9 },
@@ -251,7 +254,7 @@ it('shows a state at once only when every building already has its footprint', (
         footprint: { buildingId: known, buildingType: 'dwelling', role: 'anchor', state: 'active' },
       },
     ],
-  } as unknown as ResolvedVillagePresentation;
+  } as unknown as PresentedVillage;
   // An upgrade of a placed building: shown before the reread.
   expect(footprintsKnown(state([known]), village, presentation)).toBe(true);
   // A new building without its footprint yet: wait for the presentation.

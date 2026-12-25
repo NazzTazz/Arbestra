@@ -7,7 +7,8 @@ import {
   SYNC_V2_SNAPSHOT_MAX_PAGES,
   type SyncV2SnapshotPage,
   commandReceiptReadResponseIsValid,
-  villagePresentationIsValid,
+  heldPresentation,
+  villagePresentationLayersIsValid,
   constructionConfirmationV2IsValid,
   villageCommandConfirmationV2IsValid,
   hudWorkforceConfirmationV2IsValid,
@@ -19,7 +20,9 @@ import {
   type ScienceCommand,
   type TradeCommand,
   type VillageCommandConfirmationV2,
-  type VillagePresentation,
+  type HeldPresentation,
+  type PresentationVersions,
+  type VillagePresentationLayers,
   type ProcessingCommand,
   type ProcessingConfirmationV2,
   type RoadCellsPreview,
@@ -833,22 +836,24 @@ export class SyncV2Transport {
       this.reconnect();
     }
   }
-  /** Versioned presentation read; null when the given version is current.
-   * With `knownRegion`, an unchanged terrain window comes back as null. */
-  async presentation(version?: string, knownRegion?: string): Promise<VillagePresentation | null> {
-    const response = await this.request(
-      this.root + '/presentation' + (knownRegion ? `?knownRegion=${knownRegion}` : ''),
-      {
-        credentials: 'same-origin',
-        signal: this.controller.signal,
-        headers: {
-          'x-arbestra-protocol': '2',
-          ...timingHeader(),
-          ...(version ? { 'if-none-match': `"${version}"` } : {}),
-        },
-      },
-    );
-    if (response.status === 304) return null;
+  /** The presentation once more: the server sends only the layers that changed since the copy held.
+   * `held` is asked again after the answer, since the client may have changed its copy meanwhile (a
+   * footprint shown before its read): the layer omitted for a copy it no longer has is then asked for. */
+  async presentation(held: () => HeldPresentation | null = () => null): Promise<HeldPresentation> {
+    for (const versions of [() => held()?.versions, () => held()?.versions, () => undefined]) {
+      const read = await this.presentationLayers(versions());
+      const next = heldPresentation(held(), read);
+      if (next) return next;
+    }
+    throw Error('Présentation incomplète.');
+  }
+  private async presentationLayers(versions: PresentationVersions = {}): Promise<VillagePresentationLayers> {
+    const query = new URLSearchParams(versions).toString();
+    const response = await this.request(this.root + '/presentation/layers' + (query ? '?' + query : ''), {
+      credentials: 'same-origin',
+      signal: this.controller.signal,
+      headers: { 'x-arbestra-protocol': '2', ...timingHeader() },
+    });
     if (response.status === 401) throw new SyncV2SessionExpired();
     const data: unknown = await response.json();
     if (!response.ok)
@@ -857,7 +862,7 @@ export class SyncV2Transport {
         (data as { code?: string }).code ?? 'HTTP_ERROR',
         'Présentation indisponible.',
       );
-    if (!villagePresentationIsValid(data) || data.worldId !== this.worldId || data.villageId !== this.villageId)
+    if (!villagePresentationLayersIsValid(data) || data.worldId !== this.worldId || data.villageId !== this.villageId)
       throw Error('Présentation invalide.');
     return data;
   }

@@ -146,7 +146,7 @@ test('le village V2 se charge et suit une construction extérieure sur mobile', 
     await expect(page.locator('[data-resource="stone"]').first()).toHaveAttribute('aria-label', /^2\s000\s/);
     // Placed elsewhere (another tab, a worker): the private stream and the
     // presentation bring the new footprint to the touch client.
-    const presentationReads = () => requests.filter((request) => request.path.endsWith('/presentation')).length,
+    const presentationReads = () => requests.filter((request) => request.path.endsWith('/presentation/layers')).length,
       readsBefore = presentationReads();
     await constructBuilding(db, DEVELOPMENT_IDS.account, slug, villageId, 66, 64, 'sawmill', null);
     // Its cost reaches the HUD through the private stream only...
@@ -167,7 +167,9 @@ test('le village V2 se charge et suit une construction extérieure sur mobile', 
     ]);
     expect(requests.filter((request) => request.method === 'GET' && request.path.endsWith('/village'))).toEqual([]);
     expect(requests.filter((request) => request.path.endsWith('/events'))).toEqual([]);
-    expect(requests.filter((request) => request.path.endsWith('/presentation')).length).toBeGreaterThanOrEqual(2);
+    expect(requests.filter((request) => request.path.endsWith('/presentation/layers')).length).toBeGreaterThanOrEqual(
+      2,
+    );
     expect(errors).toEqual([]);
   } finally {
     await db.deleteFrom('worlds').where('id', '=', worldId).execute();

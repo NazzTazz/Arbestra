@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   villageStateFromSyncV2,
   type HarvestReceipt,
-  type ResolvedVillagePresentation,
+  type HeldPresentation,
   type SyncV2Batch,
   type SyncV2State,
   type TradePage,
@@ -74,7 +74,7 @@ export class Bot {
   readonly http: BotHttp;
   private transport: SyncV2Transport | null = null;
   private latest: { state: SyncV2State; observedAt: string } | null = null;
-  private presentation: ResolvedVillagePresentation | null = null;
+  private held: HeldPresentation | null = null;
   private presentationAt = 0;
   private dirty = true;
   private covered: bigint | null = null;
@@ -110,7 +110,7 @@ export class Bot {
   async load(): Promise<void> {
     this.transport?.close();
     this.transport = null;
-    this.presentation = null;
+    this.held = null;
     this.covered = null;
     this.latest = null;
     const transport = await SyncV2Transport.bootstrapWorld(this.options.world, {
@@ -148,7 +148,7 @@ export class Bot {
 
   /** The open village's own reads, on what the stream brings, played or not. */
   private follow(batch: SyncV2Batch) {
-    const presentation = this.presentation;
+    const presentation = this.held?.presentation;
     if (!presentation || changesOnly(batch, 'offers') || changesOnly(batch, 'desire')) return;
     const read = presentationReadNeeded(batch, this.covered);
     if (!read.needed) return;
@@ -179,11 +179,7 @@ export class Bot {
         this.deferred = null;
         this.presentationAt = Date.now();
         try {
-          const read = await this.transport.presentation(this.presentation?.version, this.presentation?.regionVersion);
-          if (!read) continue;
-          const region = read.region ?? this.presentation?.region;
-          if (!region) throw Error('Présentation sans région.');
-          this.presentation = { ...read, region };
+          this.held = await this.transport.presentation(() => this.held);
         } catch (error) {
           this.dirty = true;
           throw error;
@@ -197,10 +193,10 @@ export class Bot {
   /** Village state as the game assembles it: stream projection + presentation. */
   private async state(): Promise<VillageState> {
     if (!this.transport) throw Error('Village non chargé.');
-    if (!this.presentation || Date.now() - this.presentationAt > PRESENTATION_MAX_AGE_MS) this.dirty = true;
+    if (!this.held || Date.now() - this.presentationAt > PRESENTATION_MAX_AGE_MS) this.dirty = true;
     if (this.dirty || this.reading) await this.read();
-    if (!this.latest || !this.presentation) throw Error('Projection V2 incomplète.');
-    const state = villageStateFromSyncV2(this.latest.state, this.presentation, this.latest.observedAt);
+    if (!this.latest || !this.held) throw Error('Projection V2 incomplète.');
+    const state = villageStateFromSyncV2(this.latest.state, this.held.presentation, this.latest.observedAt);
     if (!state) throw Error('Projection V2 incomplète.');
     return state;
   }

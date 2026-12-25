@@ -14,7 +14,26 @@ import type { Database } from '../../database/schema.js';
 import { readRc1Source } from './rc1-source.js';
 import { editedRc1Field } from '../onboarding/rc1-field.js';
 import { rc1GroundVersion } from './rc1-ground-version.js';
+import { TERRAIN } from './generation.js';
 import { rc1AbsentTrees, removedStumpsSql } from '../deposits/woodland.js';
+type Rc1Field = ReturnType<typeof editedRc1Field>;
+/** Terrain code and elevation of a cell, read at its centre. */
+export function rc1FieldCell(field: Pick<Rc1Field, 'physicalSample'>, x: number, y: number) {
+  const s = field.physicalSample(x, y);
+  return {
+    code: s.elevation <= Math.max(0, s.surface) + 1e-6 ? TERRAIN.water : TERRAIN.grassland,
+    elevation: Math.round(s.elevation * 100),
+  };
+}
+/** Whether water, rock and trees leave a whole cell free. */
+export function rc1CellIsFree(
+  field: Pick<Rc1Field, 'surfaceReason' | 'intersectsTree'>,
+  cellX: number,
+  cellY: number,
+): boolean {
+  const surface = { x: cellX, y: cellY, halfWidth: 0.5, halfHeight: 0.5 };
+  return !field.surfaceReason(surface, null, 0.125) && !field.intersectsTree(surface);
+}
 type GroundGeometry = {
   data: GeneratedLandscape;
   field: ReturnType<typeof editedRc1Field>;
@@ -164,11 +183,7 @@ export async function readRc1Ground(db: Kysely<Database>, worldId: string) {
       const k = x + ':' + y,
         prior = cells.get(k);
       if (prior) return { ...prior };
-      const s = field.physicalSample(x, y),
-        result = {
-          code: s.elevation <= Math.max(0, s.surface) + 1e-6 ? 2 : 1,
-          elevation: Math.round(s.elevation * 100),
-        };
+      const result = rc1FieldCell(field, x, y);
       if (cells.size >= 32768) cells.delete(cells.keys().next().value!);
       cells.set(k, result);
       return { ...result };
