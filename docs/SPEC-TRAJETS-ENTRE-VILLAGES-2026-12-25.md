@@ -1,6 +1,6 @@
 # Trajets entre villages : contrôler le sol une fois, chercher sur une grille
 
-25 décembre 2026, base relue : `e71f3ea`. Ticket [nᵒ 26](https://github.com/NazzTazz/Arbestra/issues/26). Statut : **étude et proposition, rien n'est codé**. Les deux décisions du §2 attendent Tristan.
+25 décembre 2026, base relue : `e71f3ea`. Ticket [nᵒ 26](https://github.com/NazzTazz/Arbestra/issues/26). Statut : **décisions du §2 validées par Tristan le 25 décembre, rien n'est codé**. La conception (§5) est en contre-revue ; la tranche 1 commence après.
 
 Suite de R3d ([trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md), §8 et §9) et de C4 ([feuille de route 2027](ROADMAP-2027.md), §3). Les trajets à l'intérieur d'un village n'en font pas partie : ils ont [leur spec](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md).
 
@@ -14,10 +14,11 @@ Suite de R3d ([trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md)
 
 **Déjà validé, inchangé** (décision 25, 30 novembre) : entre deux villages, le serveur calcule un trajet exact et déterministe, une seule fois, à la préparation. Les convois sont visibles de tous.
 
-**À trancher par Tristan** :
+**Validé le 25 décembre** :
 
-- **A. Un convoi peut-il traverser un jardin ?** Aujourd'hui, une parcelle l'arrête comme un mur, alors que les habitants du village la traversent. **Recommandé : oui, en dernier recours**, avec le même prix que pour les habitants (×30 dans la recherche) : le convoi contourne les jardins dès qu'un autre passage existe. Ce prix ne sert qu'à choisir le chemin ; la durée reste celle de la distance.
-- **B. Les convois et les expéditions coupent-ils en diagonale ?** Aujourd'hui, non. **Recommandé : oui**, comme les habitants. Sur les trois paires mesurées, le trajet est 9 à 16 % plus court, donc les convois arrivent plus tôt. Une expédition découvre les cases de son chemin : elle en découvrirait un peu moins, et pas exactement les mêmes.
+- **Décision 30. Un convoi ou une expédition peut traverser un jardin, en dernier recours.** Aujourd'hui, une parcelle l'arrête comme un mur, alors que les habitants du village la traversent. Même prix que pour les habitants (×30 dans la recherche) : le convoi contourne les jardins dès qu'un autre passage existe. Ce prix ne sert qu'à choisir le chemin ; la durée reste celle de la distance.
+- **Décision 31. Les convois et les expéditions coupent en diagonale**, comme les habitants. Sur les trois paires mesurées, le trajet est 9 à 16 % plus court, donc les convois arrivent plus tôt. Une expédition découvre les cases de son chemin : elle en découvrira un peu moins, et pas exactement les mêmes.
+- **Décision 32. Le calcul (tranche 1) passe à l'étape 1** de la feuille de route. La table des voyages (tranche 3) reste à l'étape 3.
 
 **Sans changement** : une route posée raccourcit le trajet (0,7), le temps maximum choisi par l'annonce reste la règle, un voyage déjà parti garde son chemin et ses heures.
 
@@ -88,7 +89,7 @@ Un prototype de 150 lignes, un seul monde, trois paires avec un chemin. Les verd
 
 ### 5.2 Le masque
 
-Lu à chaque calcul : emprises et chantiers de nivellement (fermés), parcelles (prix ×30 si la décision A est validée), accessoires de route (fermés), cases de route (0,7). Les bâtiments de départ et d'arrivée ouvrent leur porte, comme aujourd'hui.
+Lu à chaque calcul : emprises et chantiers de nivellement (fermés), parcelles (prix ×30, décision 30), accessoires de route (fermés), cases de route (0,7). Les bâtiments de départ et d'arrivée ouvrent leur porte, comme aujourd'hui.
 
 Coût mesuré aujourd'hui avec 1 062 cases occupées : au plus 0,5 s, pour un chargement qui lit bien davantage. À remesurer avec 25 000 cases, soit une centaine de gros villages.
 
@@ -126,7 +127,7 @@ Aujourd'hui, `trade_journeys` exige une annonce, et une expédition vit dans `sc
 
 | Tranche | Contenu | Quand |
 |---|---|---|
-| **1. Calcul** | Grille, masque, recherche unique, « aucun chemin » dit clairement ; décisions A et B | **Proposé : dès l'étape 1**, avant la prochaine mesure sous charge |
+| **1. Calcul** | Grille, masque, recherche unique, « aucun chemin » dit clairement ; décisions 30 et 31 | **Étape 1** (décision 32), avant la prochaine mesure sous charge |
 | **2. Suppression** | §5.4, après une semaine sans retour en arrière | À la suite |
 | **3. Voyage (C4)** | Table `journeys`, marché déplacé | Étape 3, comme prévu |
 

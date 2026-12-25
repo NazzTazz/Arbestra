@@ -54,6 +54,7 @@ Précisions :
 2. Jardins ÷10 et guichet de l'Oracle : tranche A de l'[équilibrage économique](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md).
 3. **C1, registre des ressources.**
 4. Repas automatiques et Oracle à réserves : tranche B de la même spec.
+5. **Calcul des trajets entre villages** : tranche 1 de [sa spec](SPEC-TRAJETS-ENTRE-VILLAGES-2026-12-25.md), avancée de l'étape 3 par Tristan le 25 décembre. Indépendant des autres points ; à faire avant la prochaine mesure sous charge.
 
 **Étape finie quand** : l'écart entre journal et stocks est nul sur l'alpha pendant deux semaines, et aucune activité ne se rembourse d'elle-même à l'infini.
 
