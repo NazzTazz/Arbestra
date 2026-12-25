@@ -149,7 +149,6 @@ export async function acceptHarvestIntent(
           featureIds: request[family],
           ...(family === 'wood' && request.woodTrees ? { woodTrees: request.woodTrees } : {}),
         },
-        undefined,
         family === 'wood',
       );
       queued[family] = selection.included;

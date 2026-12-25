@@ -97,12 +97,10 @@ describe('administrator and proxy configuration', () => {
       expect(() => loadConfig({ ...base, JOURNEY_ENABLED: value })).toThrow(/JOURNEY_ENABLED/);
   });
 
-  it('draws the all-goals network unless TRAVEL_ROUTES_LEGACY=0, and rejects anything but 0 or 1', () => {
-    expect(loadConfig(base).travelRoutesLegacy).toBe(true);
-    expect(loadConfig({ ...base, TRAVEL_ROUTES_LEGACY: '' }).travelRoutesLegacy).toBe(true);
-    expect(loadConfig({ ...base, TRAVEL_ROUTES_LEGACY: '1' }).travelRoutesLegacy).toBe(true);
-    expect(loadConfig({ ...base, TRAVEL_ROUTES_LEGACY: '0' }).travelRoutesLegacy).toBe(false);
-    for (const value of ['true', 'false', 'no', '2', '00', ' 0', 'off'])
-      expect(() => loadConfig({ ...base, TRAVEL_ROUTES_LEGACY: value })).toThrow(/TRAVEL_ROUTES_LEGACY/);
+  it('starts whatever a TRAVEL_ROUTES_LEGACY left in an old environment says', () => {
+    for (const value of ['', '0', '1', 'off']) {
+      const config = loadConfig({ ...base, TRAVEL_ROUTES_LEGACY: value });
+      expect('travelRoutesLegacy' in config).toBe(false);
+    }
   });
 });

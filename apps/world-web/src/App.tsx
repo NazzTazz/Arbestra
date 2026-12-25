@@ -5,7 +5,7 @@ import { devToolsEnabled } from './dev/dev-tools';
 import { registerMeasureHost } from './dev/measure-runner';
 import { useExpeditions } from './ui/use-expeditions';
 import { useHarvestTool } from './ui/use-harvest-tool';
-import { reconcileVillageSnapshot } from '@arbestra/contracts';
+import { automaticRouteDrawer, reconcileVillageSnapshot } from '@arbestra/contracts';
 import { HarvestFeedbackLayer } from './ui/HarvestFeedback';
 import { ExploitationShowroom, type ExploitationCategory } from './ui/ExploitationShowroom';
 import { nearestExploitationTarget, type ExploitationChoice } from './ui/exploitation-navigation';
@@ -229,6 +229,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
 
   const starterRef = useRef(starter);
   starterRef.current = starter;
+  // The server sends no route: they are drawn here, from the state, when something they follow changes.
+  const [drawRoutes] = useState(() => automaticRouteDrawer());
   const applySnapshot = useCallback(
     (update: TimedVillageState) => {
       return clientTime('apply', () => {
@@ -239,7 +241,11 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         )
           return;
         // The V2 session orders its own states: no revision or clock comparison here.
-        const snapshot: TimedVillageState = { ...update, state: reconcileVillageSnapshot(previous, update.state) };
+        const travelRoutes = clientTime('routes', () => drawRoutes(update.state));
+        const snapshot: TimedVillageState = {
+          ...update,
+          state: reconcileVillageSnapshot(previous, { ...update.state, travelRoutes }),
+        };
         if (previous) {
           if (previous.science && snapshot.state.science) {
             const before = previous.science,
@@ -306,7 +312,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         offsetRef.current = snapshot.serverOffsetMs;
       });
     },
-    [pushNotification, showResourceChanges],
+    [drawRoutes, pushNotification, showResourceChanges],
   );
 
   // The starter kit too: before the town hall, the V2 hook is not enabled at all.
@@ -1839,8 +1845,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     });
   }, []);
 
-  if (loading)
-    return <WorldLoading worldName={worldLabel} message="Lecture du village et de ses trajets" lobbyUrl={LOBBY_URL} />;
+  if (loading) return <WorldLoading worldName={worldLabel} message="Lecture du village" lobbyUrl={LOBBY_URL} />;
   if (needsLogin)
     return (
       <WorldLoading

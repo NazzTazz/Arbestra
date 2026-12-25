@@ -1,4 +1,4 @@
-import { travelDuration } from '@arbestra/contracts';
+import { travelDuration, villageTripMs, type VillageWalk, type VillageWalks } from '@arbestra/contracts';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Mesh as BabylonMesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -17,6 +17,7 @@ import {
   costProfile,
   distanceAtCost,
   flatWalk,
+  gapAround,
   profileCost,
   type WalkFactor,
   workerAppearance,
@@ -93,6 +94,14 @@ export interface WorkerHooks {
   detailed: (point: WorkerPoint) => boolean;
   width?: (point: WorkerPoint) => number;
   localPath?: (path: TravelCell[]) => Vector3[];
+  /**
+   * The ways of the inhabitants of the followed village, drawn here (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md
+   * §4.3): read once when a team leaves, never per frame. The same object until a way may change.
+   * Absent: the paths of the missions themselves (deterministic tests).
+   */
+  walks?: () => VillageWalks;
+  /** Journey from a house, starting behind its door. */
+  homePath?: (buildingId: string, path: TravelCell[]) => PathPoint[];
   leisurePath?: (buildingId: string, path: TravelCell[], lane?: DoorLane) => PathPoint[];
   /** Changes when projected positions or ground heights used by leisurePath change. */
   leisureVersion?: () => string;
@@ -148,7 +157,31 @@ interface Mission {
   stops?: GardenHarvestStop[];
   returnPath?: TravelCell[];
   leisure?: IdleLeg[];
+  /** A trip of the village (garden, wood, stone): the browser draws its way, the server only times it. */
+  village?: boolean;
+  /** Nothing delivered yet: the team comes from its houses (decision 29), not from the hall. */
+  fromHomes?: boolean;
 }
+/** The ways of one mission, read when its team leaves. */
+interface MissionWalks {
+  /** To each place of work: the first from the hall, the next ones from the previous plot. */
+  legs: VillageWalk[];
+  /** From the hall to the last place of work: walked home backwards. */
+  back: VillageWalk;
+  /** What the way home was read from; it is read again if the village changed before the return. */
+  source: VillageWalks;
+}
+/** Cells per second an inhabitant never exceeds (1 is the pace of a straight trip). A longer way is
+ * walked at this pace, then the walker vanishes and shows again where the server's clock puts it. */
+const MAX_PACE = 1.75;
+/** A walker this late finishes its way on foot; later still, it vanishes and shows again on site. */
+const LATE_MS = 4_000;
+/** Slowest walk, in scene units per second: a walker who left from nearby waits on site instead. */
+const MIN_SPEED = 0.8;
+/** Houses whose way is read for a pair before it leaves from the hall. */
+const HOME_READS = 4;
+/** A gap that belongs to the way itself (water), told from those of the obstacles raised since. */
+const WATER_GAP = -1;
 type Phase = 'outbound' | 'install' | 'rotate' | 'work' | 'load' | 'inbound' | 'inside' | 'done';
 export interface VillageWorkerFigure {
   root: TransformNode;
@@ -204,6 +237,8 @@ interface Person extends VillageWorkerFigure {
   /** An A* connector search failed since the last way found: retry the cheap bends only. */
   searched: boolean;
   retireAt: number | null;
+  /** The way is too long for `MAX_PACE`: shown on site at the server's arrival time. */
+  far: boolean;
   harvestProgress: number | null;
   cohortId: string | null;
   valid: boolean;
@@ -211,7 +246,14 @@ interface Person extends VillageWorkerFigure {
 interface Group {
   mission: Mission;
   people: Person[];
+  /** From the hall (or the previous plot) to the current place of work. */
   route: WorkerPoint[];
+  /** The way home was brought up to date when the first of the team left. */
+  returning: boolean;
+  /** The way home in the scene, projected once: a teammate waiting for its turn asks for it every frame. */
+  back: WorkerPoint[] | null;
+  /** The house each pair leaves, with its way to the first place of work; none for a pair of the hall. */
+  homes: Array<{ buildingId: string; walk: VillageWalk; route: WorkerPoint[] } | null>;
   layout: WorksiteLayout;
   root: TransformNode;
   /** Gesture seeds, from the mission key: the team's task sharing and each saw pair. */
@@ -300,6 +342,10 @@ export class VillageWorkers {
   readonly #costs: number[] = [];
   readonly #finished = new Set<string>();
   readonly #pending = new Set<string>();
+  readonly #walks = new Map<string, MissionWalks>();
+  /** Cells under a building at the last published state, to notice those raised across a way. */
+  #footprints: Set<string> | null = null;
+  #gaps = 0;
   #identity: string | null = null;
   #populationMode = false;
   #populationFocus: string | null = null;
@@ -365,6 +411,8 @@ export class VillageWorkers {
       this.#latest.clear();
       this.#finished.clear();
       this.#pending.clear();
+      this.#walks.clear();
+      this.#footprints = null;
       this.#traffic.reset();
       this.#lastNow = null;
       this.#accumulator = 0;
@@ -374,11 +422,11 @@ export class VillageWorkers {
     }
     this.#identity = identity;
     const sites = new Map(
-      state.village.worksites.flatMap((s) => (s.activeExtraction ? [[s.activeExtraction.id, s.id] as const] : [])),
+      state.village.worksites.flatMap((s) => (s.activeExtraction ? [[s.activeExtraction.id, s] as const] : [])),
     );
     const missions: Mission[] = state.village.extractions.map((e) => ({
       id: e.id,
-      key: `${state.world.id}:${state.village.id}:${sites.get(e.id) ?? e.id}`,
+      key: `${state.world.id}:${state.village.id}:${sites.get(e.id)?.id ?? e.id}`,
       resource: e.resourceCode === 'wood' ? 'wood' : 'stone',
       count: e.workerCount,
       reserved: e.reservedAmount,
@@ -388,6 +436,9 @@ export class VillageWorkers {
       startedAt: Date.parse(e.startedAt),
       completesAt: Date.parse(e.completesAt),
       transportMs: e.transportMs,
+      village: true,
+      // The next lots of a worksite: the team has just brought its load to the hall.
+      fromHomes: !sites.get(e.id)?.deliveredAmount,
     }));
     for (const cell of state.cells)
       for (const plot of cell.building?.garden?.plots ?? [])
@@ -404,6 +455,8 @@ export class VillageWorkers {
             startedAt: Date.parse(h.startedAt),
             completesAt: Date.parse(h.completesAt),
             transportMs: h.transportMs,
+            village: true,
+            fromHomes: true,
             ...(h.stops?.length ? { stops: h.stops, returnPath: h.returnPath ?? [] } : {}),
           });
         }
@@ -479,7 +532,113 @@ export class VillageWorkers {
         // Adopt changed itineraries at the reached door, never mid-walk.
       }
     }
+    this.#obstruct(state);
     this.#admit(now);
+  }
+  /** A building raised across a way already taken: the walkers finish their trip, unseen where it stands. */
+  #obstruct(state: VillageState) {
+    const before = this.#footprints,
+      after = new Set<string>(),
+      raised: TravelCell[] = [];
+    for (const c of state.cells) {
+      if (!c.footprint || c.footprint.buildingType === 'garden') continue;
+      const key = `${c.cellX}:${c.cellY}`;
+      after.add(key);
+      if (before && !before.has(key)) raised.push(c);
+    }
+    this.#footprints = after;
+    for (const cell of raised) {
+      const centre = this.hooks.project(cell),
+        half = this.#cellSize(cell) / 2,
+        gap = ++this.#gaps,
+        // A pair shares its path, and keeps sharing it.
+        paths = new Map<WorkerPoint[], WorkerPoint[]>();
+      for (const g of this.#groups.values())
+        for (const p of g.people) {
+          if (p.phase !== 'outbound' && p.phase !== 'inbound') continue;
+          const path = p.actor.path;
+          if (!paths.has(path)) paths.set(path, gapAround(path, centre, half, gap));
+          p.actor.path = paths.get(path)!;
+        }
+    }
+  }
+  /** Scene units per cell. */
+  #cellSize(at: TravelCell) {
+    const a = this.hooks.project(at),
+      b = this.hooks.project({ cellX: at.cellX + 1, cellY: at.cellY });
+    return Math.abs(b.x - a.x) || 1;
+  }
+  /** The ways of a village mission, read the first time they are asked for: when its team leaves. */
+  #missionWalks(m: Mission): MissionWalks | null {
+    if (!m.village || !this.hooks.walks) return null;
+    let known = this.#walks.get(m.id);
+    if (!known) {
+      const source = this.hooks.walks(),
+        places: TravelCell[] = m.stops ?? [m.target],
+        first = source.fromHall(places[0]!);
+      known = {
+        legs: places.map((place, i) => (i ? source.between(places[i - 1]!, place) : first)),
+        back: places.length > 1 ? source.fromHall(places[places.length - 1]!) : first,
+        source,
+      };
+      this.#walks.set(m.id, known);
+    }
+    return known;
+  }
+  /**
+   * The house of each pair of a team (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md §4.3, decision 29): drawn
+   * from the mission's id, so that every viewer, and a reload, finds the same one; one pair per house.
+   * A pair leaves from the hall when no house is free, or near enough to arrive on time.
+   */
+  #departures(m: Mission): Group['homes'] {
+    const state = this.#snapshot;
+    if (!m.village || !m.fromHomes || !this.hooks.walks || !this.hooks.homePath || !state) return [];
+    const target: TravelCell = m.stops?.[0] ?? m.target,
+      reach = (MAX_PACE * (this.#arrival(m, 0) - m.startedAt)) / 1000,
+      homes = state.cells.flatMap((c) =>
+        c.building?.type === 'dwelling' &&
+        c.building.status === 'completed' &&
+        villageTripMs(c, target, state.world) / 1000 <= reach
+          ? [c.building.id]
+          : [],
+      ),
+      used = new Set<string>();
+    return Array.from({ length: Math.ceil(m.count / 2) }, (_, pair) => {
+      // Highest draw first: a house built meanwhile rarely changes the choice.
+      const draws = homes
+        .filter((id) => !used.has(id))
+        .map((id) => ({ id, draw: gestureSeed(`${m.id}:${id}`, pair) }))
+        .sort((a, b) => b.draw - a.draw || (a.id < b.id ? -1 : 1));
+      for (const { id } of draws.slice(0, HOME_READS)) {
+        const walk = this.hooks.walks!().fromHome(id, target);
+        if (!walk || walk.length > reach) continue;
+        used.add(id);
+        return { buildingId: id, walk, route: this.#homeRoute(m, id, walk) };
+      }
+      return null;
+    });
+  }
+  #homeRoute(m: Mission, buildingId: string, walk: VillageWalk): WorkerPoint[] {
+    return this.#approach(m, this.hooks.homePath!(buildingId, walk.cells), 0, walk.gap);
+  }
+  /** When the server's clock puts the team at a place of work. */
+  #arrival(m: Mission, stop: number) {
+    return m.startedAt + (m.stops?.[stop]?.arrivesAfterMs ?? m.transportMs);
+  }
+  /** The way a person walks to the current place of work: its house's for the first one, or the team's. */
+  #outward(p: Person, g: Group): WorkerPoint[] {
+    return (g.stop === 0 ? g.homes[Math.floor(p.index / 2)]?.route : undefined) ?? g.route;
+  }
+  /** Sets the pace that arrives on time, within what an inhabitant walks. */
+  #setPace(p: Person, g: Group, route: WorkerPoint[], ms: number) {
+    const cost = this.#walkCost(route),
+      speed = cost / Math.max(0.5, ms / 1000),
+      fastest = this.#fastest(g.mission);
+    p.far = cost / fastest > (ms + LATE_MS) / 1000;
+    p.actor.speed = Math.min(fastest, g.mission.village ? Math.max(MIN_SPEED, speed) : speed);
+  }
+  #fastest(m: Mission) {
+    return m.village && this.hooks.walks ? MAX_PACE * this.#cellSize(m.target) : Infinity;
   }
   #cohort(m: Mission, index: number) {
     const cohorts = this.#snapshot?.village.population?.cohorts ?? [];
@@ -635,11 +794,16 @@ export class VillageWorkers {
   /** Outward route of a stop; `lane` is the hall door lane it carries (the entry lane for a return). */
   #route(m: Mission, stop = 0, lane: DoorLane = 'out') {
     if (m.leisure) return m.leisure[stop]!.path.map((p) => this.#point(p, p.width));
-    const path = m.stops?.[stop]?.path ?? m.path;
+    const walk = this.#missionWalks(m)?.legs[stop],
+      path = walk?.cells ?? m.stops?.[stop]?.path ?? m.path;
     const vectors: PathPoint[] =
       stop > 0 || m.resource === 'trade'
         ? (this.hooks.localPath ?? this.hooks.path)(path)
         : this.hooks.path(path, lane);
+    return this.#approach(m, vectors, stop, walk?.gap ?? false);
+  }
+  /** The scene route of a way to a place of work, stopping short of the tree or the stone. */
+  #approach(m: Mission, vectors: PathPoint[], stop: number, gap: boolean) {
     const passage = m.resource === 'wood' || m.resource === 'stone' ? workerPassagePath(vectors) : vectors;
     const p = passage.map((v, i) =>
       this.#point(v, v.width ?? (stop === 0 && i < 2 ? 0.5 : (this.hooks.width?.(v) ?? 0.8))),
@@ -655,6 +819,7 @@ export class VillageWorkers {
         b.key = this.hooks.key(b);
       }
     }
+    if (gap && p.length > 1) p[p.length - 2]!.gap = p[p.length - 1]!.gap = WATER_GAP;
     return p;
   }
   #layout(m: Mission, route: WorkerPoint[], stop = 0): WorksiteLayout {
@@ -698,6 +863,9 @@ export class VillageWorkers {
     const group: Group = {
       mission,
       route,
+      homes: stop === 0 && now < this.#arrival(mission, 0) ? this.#departures(mission) : [],
+      returning: false,
+      back: null,
       layout,
       root,
       seed: gestureSeed(mission.key, -1),
@@ -797,6 +965,9 @@ export class VillageWorkers {
       basket = garden ? attach('basket', 'panier-main', limbs[0]!) : null;
     root.setEnabled(false);
     const startAt = m.startedAt + Math.floor(index / 2) * 0.23 * 1000,
+      path = (group.stop === 0 ? group.homes[Math.floor(index / 2)]?.route : undefined) ?? group.route,
+      cost = this.#walkCost(path),
+      fastest = this.#fastest(m),
       actor: TrafficActor = {
         id: root.name,
         mission: m.id,
@@ -804,10 +975,10 @@ export class VillageWorkers {
         member: index % 2,
         formation: 0,
         direction: 1,
-        path: group.route,
+        path,
         distance: 0,
-        speed: Math.max(0.8, this.#walkCost(group.route) / Math.max(0.5, m.transportMs / 1000)),
-        position: { ...group.route[0]! },
+        speed: Math.min(fastest, Math.max(MIN_SPEED, cost / Math.max(0.5, m.transportMs / 1000))),
+        position: { ...path[0]! },
         visible: false,
         waitingSince: null,
         startAt,
@@ -848,6 +1019,7 @@ export class VillageWorkers {
       connectorFails: 0,
       searched: false,
       retireAt: null,
+      far: cost / fastest > (m.transportMs + LATE_MS) / 1000,
       harvestProgress: null,
       cohortId: this.#cohort(m, index)?.id ?? null,
       valid: true,
@@ -923,8 +1095,7 @@ export class VillageWorkers {
         p.phase = 'inbound';
         p.actor.direction = -1;
         p.actor.path = this.#backRoute(g);
-        const duration = Math.max(1, m.completesAt - m.startedAt - last.workEndsAfterMs);
-        p.actor.speed = this.#walkCost(p.actor.path) / (duration / 1000);
+        this.#setPace(p, g, p.actor.path, Math.max(1, m.completesAt - m.startedAt - last.workEndsAfterMs));
         p.actor.distance = distanceAtCost(
           costProfile(p.actor.path, this.#walk()),
           (p.actor.speed * (now - m.startedAt - last.workEndsAfterMs)) / 1000,
@@ -944,10 +1115,10 @@ export class VillageWorkers {
         p.actor.startAt = now;
         if (now < m.startedAt + stop.arrivesAfterMs) {
           p.phase = 'outbound';
-          p.actor.path = g.route;
-          p.actor.speed = this.#walkCost(g.route) / (legMs / 1000);
+          p.actor.path = this.#outward(p, g);
+          this.#setPace(p, g, p.actor.path, legMs);
           p.actor.distance = distanceAtCost(
-            costProfile(g.route, this.#walk()),
+            costProfile(p.actor.path, this.#walk()),
             (p.actor.speed * (now - m.startedAt - legStart)) / 1000,
           );
         } else {
@@ -967,6 +1138,7 @@ export class VillageWorkers {
       p.phase = 'inbound';
       p.actor.direction = -1;
       p.actor.path = this.#backRoute(g);
+      p.actor.speed = this.#returnSpeed(g, p.actor.path);
       p.actor.distance = Math.max(
         0,
         distanceAtCost(costProfile(p.actor.path, this.#walk()), (p.actor.speed * (now - backStart)) / 1000) -
@@ -983,11 +1155,11 @@ export class VillageWorkers {
       p.actor.done = true;
     } else {
       p.phase = 'outbound';
-      p.actor.path = g.route;
+      p.actor.path = this.#outward(p, g);
       p.actor.direction = 1;
       p.actor.distance = Math.max(
         0,
-        distanceAtCost(costProfile(g.route, this.#walk()), (p.actor.speed * (now - m.startedAt)) / 1000) -
+        distanceAtCost(costProfile(p.actor.path, this.#walk()), (p.actor.speed * (now - m.startedAt)) / 1000) -
           Math.floor(p.index / 2) * 0.52,
       );
       p.actor.startAt = Math.max(now, m.startedAt + Math.floor(p.index / 2) * 230);
@@ -1006,12 +1178,27 @@ export class VillageWorkers {
   }
   /** Homeward route: the same road, entering the hall by its entry lane. */
   #backRoute(g: Group): WorkerPoint[] {
+    const back = this.#missionWalks(g.mission)?.back;
+    if (back) return (g.back ??= this.#approach(g.mission, this.hooks.path(back.cells, 'in'), 0, back.gap).reverse());
     if (g.mission.returnPath?.length)
       return this.hooks
         .path([...g.mission.returnPath].reverse(), 'in')
         .reverse()
         .map((v) => this.#point(v, v.width));
     return [...this.#route(g.mission, g.stop, 'in')].reverse();
+  }
+  /** Once per team, as its first member leaves the site: a road or a building that changed the ways
+   * since the outward trip changes the way home too. */
+  #renewReturn(g: Group) {
+    if (g.returning) return;
+    g.returning = true;
+    const known = this.#walks.get(g.mission.id),
+      source = this.hooks.walks?.();
+    if (!known || !source || known.source === source) return;
+    known.source = source;
+    known.back = source.fromHall(g.mission.stops?.at(-1) ?? g.mission.target);
+    g.back = null;
+    this.#graphDirty = true;
   }
   /**
    * A retrace that reaches the door switches to the entry lane: the exit lane
@@ -1370,6 +1557,8 @@ export class VillageWorkers {
       }
       const routeChanged = JSON.stringify(g.route) !== JSON.stringify(route);
       g.route = route;
+      g.back = null;
+      for (const home of g.homes) if (home) home.route = this.#homeRoute(g.mission, home.buildingId, home.walk);
       // A felling plan moves the template's posts: compare templates, or every
       // ground update rebuilt the whole team and its connectors.
       const oldLayout = g.layout,
@@ -1381,7 +1570,7 @@ export class VillageWorkers {
       g.layout = same ? oldLayout : fresh;
       if (routeChanged)
         for (const p of g.people) {
-          if (p.phase === 'outbound') this.#reroute(p, route);
+          if (p.phase === 'outbound') this.#reroute(p, this.#outward(p, g));
           else if (p.phase === 'inbound') this.#reroute(p, this.#backRoute(g));
         }
       // Props retain their local template; translate only on coordinate rebasing.
@@ -1427,6 +1616,8 @@ export class VillageWorkers {
       const template = this.#templates.get(g.layout);
       const points = new Set<WorkerPoint>([
         ...g.route,
+        ...g.homes.flatMap((home) => home?.route ?? []),
+        ...(g.back ?? []),
         ...g.layout.stations,
         g.layout.approach,
         ...(template ? [...template.stations, template.approach] : []),
@@ -1551,9 +1742,12 @@ export class VillageWorkers {
       returnAt = m.stops?.length
         ? m.startedAt + m.stops[m.stops.length - 1]!.workEndsAfterMs
         : m.completesAt - m.transportMs;
-    return Math.max(
-      0.8,
-      pathLength(back) / Math.max(0.5, (m.stops?.length ? m.completesAt - returnAt : m.transportMs) / 1000),
+    return Math.min(
+      this.#fastest(m),
+      Math.max(
+        MIN_SPEED,
+        pathLength(back) / Math.max(0.5, (m.stops?.length ? m.completesAt - returnAt : m.transportMs) / 1000),
+      ),
     );
   }
   /** The closest point of the return route and the route beyond it. */
@@ -1637,6 +1831,7 @@ export class VillageWorkers {
   /** Retrace the road already walked, back to the door. */
   #turnBack(p: Person, g: Group, now: number) {
     const a = p.actor;
+    this.#renewReturn(g);
     if (!a.visible) {
       p.phase = 'done';
       a.done = true;
@@ -1714,6 +1909,25 @@ export class VillageWorkers {
     }
     return distance;
   }
+  /** On site at the server's time, for a walker whose way was too long. */
+  #appear(p: Person, g: Group, arrival: number, now: number) {
+    const a = p.actor;
+    p.phase = 'work';
+    p.phaseAt = now;
+    p.arrivedAt = arrival;
+    p.worked = true;
+    p.far = false;
+    p.fade = 0;
+    a.position = { ...this.#post(p, g, now, true) };
+    a.visible = true;
+    a.done = true;
+    a.member = 0;
+    a.formation = 0;
+    a.lateral = 0;
+    a.waitingSince = null;
+    p.last = { ...a.position };
+    p.previous = { ...a.position };
+  }
   #transition(p: Person, g: Group, now: number) {
     const station = g.layout.stations[p.index]!,
       m = g.mission;
@@ -1783,6 +1997,12 @@ export class VillageWorkers {
     // A latecomer still on the road when the team leaves joins the return from
     // where it stands, empty-handed, instead of walking in only to walk out loaded.
     if (extraction && !m.stops?.length && now >= returnAt && p.phase === 'outbound') this.#turnBack(p, g, now);
+    if (p.phase === 'outbound' && m.village) {
+      const arrival = this.#arrival(m, g.stop);
+      if (p.far && now >= arrival) this.#appear(p, g, arrival, now);
+      // Come from nearby, a gardener waits on the plot: the harvest keeps the server's hours.
+      else if (m.resource === 'garden' && p.actor.done && now < arrival) return;
+    }
     const roadArrival =
       p.actor.done || (extraction && p.actor.visible && this.#remaining(p) <= this.#installationDistance(g));
     if (p.phase === 'outbound' && roadArrival) {
@@ -1954,7 +2174,7 @@ export class VillageWorkers {
       p.actor.done = false;
       p.actor.startAt = now;
       p.actor.member = 0;
-      p.actor.speed = this.#walkCost(g.route) / Math.max(0.5, legMs / 1000);
+      this.#setPace(p, g, g.route, legMs);
       p.actor.direction = 1;
       p.actor.rank = 0;
       return;
@@ -1962,6 +2182,7 @@ export class VillageWorkers {
     // A rotation in flight ends at its post first: a body stopped beside the
     // road end would block every teammate's exit connector.
     if (p.phase === 'work' && now >= Math.max(returnAt, p.arrivedAt + 600)) {
+      this.#renewReturn(g);
       p.phase = 'load';
       p.phaseAt = now;
     }
@@ -2053,8 +2274,9 @@ export class VillageWorkers {
     this.#accumulator = resumed ? 0 : this.#accumulator + Math.min(elapsed, 0.133);
     if (this.#graphDirty) {
       this.#traffic.rebuild(
-        [...this.#groups.values()].flatMap((g) =>
-          g.mission.stops?.length
+        [...this.#groups.values()].flatMap((g) => [
+          ...g.homes.flatMap((home) => (home ? [home.route] : [])),
+          ...(g.mission.stops?.length
             ? [...g.mission.stops.map((_, i) => this.#route(g.mission, i)), this.#backRoute(g)]
             : // A leisure walker walks one leg at a time and the graph is rebuilt at each door: its
               // whole tour (every home of the village) made each rebuild grow with the village.
@@ -2062,8 +2284,8 @@ export class VillageWorkers {
               ? [g.route]
               : g.mission.resource === 'trade'
                 ? [g.route]
-                : [g.route, this.#backRoute(g)],
-        ),
+                : [g.route, this.#backRoute(g)]),
+        ]),
       );
       this.#graphDirty = false;
     }
@@ -2300,7 +2522,10 @@ export class VillageWorkers {
         z: p.previous.z + (p.actor.position.z - p.previous.z) * alpha,
       },
       height = this.hooks.ground(point);
-    p.visible = p.actor.visible && height !== null;
+    // Behind an obstacle raised on its way, or crossing water: unseen until it is through.
+    const hidden = p.actor.position.gap !== undefined && !p.actor.done;
+    if (hidden) p.fade = 0;
+    p.visible = p.actor.visible && height !== null && !hidden;
     p.root.setEnabled(p.visible);
     if (!p.visible) return;
     const dx = point.x - p.last.x,
@@ -2534,6 +2759,7 @@ export class VillageWorkers {
     }
   }
   #disposeGroup(g: Group) {
+    this.#walks.delete(g.mission.id);
     if (g.wood?.tree) this.hooks.releaseTree?.(g.mission.id);
     g.wood?.heading?.dispose(false, false);
     for (const p of g.people) p.dispose();

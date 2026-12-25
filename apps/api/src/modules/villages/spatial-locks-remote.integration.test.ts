@@ -1,19 +1,18 @@
 /**
  * Counter-review of 4 November (docs/VERROUS-2026-11-04.md §10): a trip to a
- * deposit recognized by science leaves the village region. Its zones must be
- * held before the deposits and before the path is computed; a path computed
- * without them is never recorded. Every interleaving is forced with bounded
+ * deposit recognized by science leaves the village region. Since decision 27
+ * (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) it has no path to protect: only
+ * the zone of the deposit is held. Every interleaving is forced with bounded
  * barriers, waits are observed in PostgreSQL, and every transaction is
  * released and awaited, even on failure.
  */
 import { randomUUID } from 'node:crypto';
-import { sql, type Transaction } from 'kysely';
+import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import type { TravelCell } from '@arbestra/contracts';
 import { createDatabase } from '../../database/connection.js';
 import { migrateToLatest } from '../../database/migrate.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
-import type { Database } from '../../database/schema.js';
 import { stoneExtractionTestHooks } from '../deposits/stone-extractions.js';
 import { placeBuilding } from './construction.js';
 import { beginVillageEconomy } from './reconcile-economy.js';
@@ -26,12 +25,13 @@ if (target.hostname !== '127.0.0.1' || !/^\/arbestra(_\w+)?_test$/.test(target.p
 const db = createDatabase(url),
   worldId = randomUUID(),
   slug = 'spatial-remote-' + worldId;
-/** Astra's scenario: A at (10,10), its recognized deposit at (120,10), B builds at (100,10). */
+/** Astra's scenario: A at (10,10), its recognized deposit at (120,10), B builds at (80,10): on the
+ * straight line, in a zone of 32 cells that holds neither A's region nor the deposit. */
 const A = { account: randomUUID(), village: randomUUID(), hall: { cellX: 10, cellY: 10 } },
-  B = { account: randomUUID(), village: randomUUID(), hall: { cellX: 100, cellY: 16 } },
+  B = { account: randomUUID(), village: randomUUID(), hall: { cellX: 80, cellY: 16 } },
   deposit = randomUUID(),
   depositCell = { cellX: 120, cellY: 10 },
-  onPath = { cellX: 100, cellY: 10 };
+  onPath = { cellX: 80, cellY: 10 };
 
 beforeAll(async () => {
   await migrateToLatest(url);
@@ -283,15 +283,6 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T | 'blocked'
     clearTimeout(timer);
   }
 }
-/** Whether this transaction holds the zone of a cell (any mode). */
-async function holdsZoneOf(tx: Transaction<Database>, cell: TravelCell) {
-  const key = `infrastructure:${worldId}:${Math.floor(cell.cellX / 32)}:${Math.floor(cell.cellY / 32)}`;
-  const row = await sql<{ held: boolean }>`select exists(select 1 from pg_locks l where l.pid=pg_backend_pid()
-      and l.locktype='advisory' and l.granted and l.objsubid=1
-      and l.objid::bigint=(hashtextextended(${key},0) & 4294967295)
-      and l.classid::bigint=((hashtextextended(${key},0) >> 32) & 4294967295)) as held`.execute(tx);
-  return row.rows[0]!.held;
-}
 const exploit = () =>
   startVillageExploitation(db, A.account, slug, A.village, {
     commandId: randomUUID(),
@@ -315,7 +306,7 @@ const buildOnPath = () =>
 const extractions = () =>
   db
     .selectFrom('depositExtractions')
-    .select(['pathCells', 'reservedAmount', 'status'])
+    .select(['pathCells', 'transportMs', 'reservedAmount', 'status'])
     .where('worldId', '=', worldId)
     .where('villageId', '=', A.village)
     .execute();
@@ -330,8 +321,6 @@ const reserved = async () =>
         .executeTakeFirstOrThrow()
     ).reservedAmount,
   );
-const crosses = (path: TravelCell[], cell: TravelCell) =>
-  path.some((p) => Math.floor(p.cellX) === cell.cellX && Math.floor(p.cellY) === cell.cellY);
 /** Back to the initial state: no building of B on the path, no work of A. */
 async function reset() {
   const ids = (
@@ -363,21 +352,19 @@ async function reset() {
     .execute();
 }
 
-it('a remote trip computed before a neighbour builds on it is never recorded through the building', async () => {
-  // Control: the recognized route really runs along y=10, through (100,10).
+it('a neighbour builds across a remote trip while it is being recorded: neither waits, neither is refused', async () => {
   const gate = barrier();
-  let seen: TravelCell[] | undefined;
-  stoneExtractionTestHooks.beforeCoverage = async (_tx, path) => {
-    if (seen) return;
-    seen = path;
+  let once = false;
+  stoneExtractionTestHooks.beforeCoverage = async () => {
+    if (once) return;
+    once = true;
     await gate.wait();
   };
   const a = exploit();
   let b: Promise<unknown> | undefined;
   try {
     await gate.arrived;
-    expect(crosses(seen!, onPath), 'the computed trip crosses the cell B is about to build').toBe(true);
-    // A does not hold the zone of (100,10) yet: B builds and commits at once.
+    // Between A's hall and its deposit, on the straight line.
     b = buildOnPath();
     expect(await within(b, 10000), 'construction of B').toMatchObject({ kind: 'construction' });
   } finally {
@@ -385,56 +372,15 @@ it('a remote trip computed before a neighbour builds on it is never recorded thr
     await a;
     await b;
   }
-  const works = await extractions();
-  for (const work of works)
-    expect(crosses(work.pathCells ?? [], onPath), 'a recorded trip never crosses the new building').toBe(false);
-  // The route through the building was the only recognized one: the replay,
-  // computed under its zones, finds no access and refuses the command.
-  expect(await a).toMatchObject({ statusCode: 409, code: 'EXPLOITATION_SELECTION_CHANGED' });
-  expect(works).toEqual([]);
-  expect(await reserved()).toBe(0);
-}, 90000);
-
-it('the trip is computed while its zones are held: a neighbour building on it waits, then is refused', async () => {
-  // Hold A only once it computes its trip while holding the zone of (100,10).
-  const gate = barrier();
-  let held = false;
-  stoneExtractionTestHooks.beforeCoverage = async (tx) => {
-    if (held || !(await holdsZoneOf(tx, onPath))) return;
-    held = true;
-    await gate.wait();
-  };
-  const a = exploit();
-  let b: Promise<unknown> | undefined;
-  try {
-    await gate.arrived;
-    b = buildOnPath();
-    await waiting(['advisory']);
-    expect(await within(b, 300)).toBe('blocked');
-  } finally {
-    gate.release();
-    await a;
-    await b;
-  }
   expect(await a).toMatchObject({ worldId, villageId: A.village });
-  expect(await b).toBe('ENGAGED_PASSAGE');
-  const works = await extractions();
-  expect(works).toHaveLength(1);
-  expect(crosses(works[0]!.pathCells ?? [], onPath)).toBe(true);
+  // 110 cells as the crow flies, whatever stands there (decision 27).
+  expect(await extractions()).toMatchObject([{ pathCells: [], transportMs: 110_000, status: 'in-progress' }]);
   expect(await reserved()).toBe(100);
-  // The trip is now known: the next transaction of A that may relaunch this
-  // deposit declares its zones with the region, before the deposit, no replay.
-  expect(
-    await db.transaction().execute(async (tx) => {
-      await beginVillageEconomy(tx, worldId, A.village, deposit);
-      return holdsZoneOf(tx, onPath);
-    }),
-  ).toBe(true);
 }, 90000);
 
 it('no deadlock between a remote trip and a writer that prelocks the same deposit', async () => {
-  // A holds its deposit (by UUID, after its village) and has computed its trip;
-  // B holds the zone of (100,10) exclusive and then waits for that deposit.
+  // A holds its deposit (by UUID, after its village) and is about to record its trip;
+  // B holds the zone of (80,10) exclusive and then waits for that deposit.
   const gate = barrier();
   let once = false;
   stoneExtractionTestHooks.beforeCoverage = async () => {

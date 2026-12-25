@@ -11,8 +11,8 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import {
   fixedBuildingFootprint,
   pendingHarvestReceipt,
-  planGardenTour,
-  travelDuration,
+  planVillageGardenTour,
+  villageTripMs,
   type BuildingType,
   type ExpeditionReceipt,
   type ExploitationRequest,
@@ -49,11 +49,11 @@ import {
   admitVillageWork,
   discoverBuildingSuppliesInTransaction as discoverBuildingSuppliesCommit,
   expandGarden as expandGardenCommit,
+  hallCell,
   ownedVillage,
   prepareWorksiteSelection,
   startVillageExploitation as startVillageExploitationCommit,
   state,
-  stoneTravelPath,
   upgradeBuilding as upgradeBuildingCommit,
   withVillageProjection,
   type AfterConstructionWrites,
@@ -128,12 +128,7 @@ export async function harvestGardenSelection(
       );
     if (targets.some((t) => !gardenPlots.some((p) => p.plot.cellX === t.cellX && p.plot.cellY === t.cellY)))
       throw new HttpError(404, 'GARDEN_PLOT_NOT_READY', 'Une parcelle sélectionnée n’appartient pas à ce village.');
-    const plan = planGardenTour(
-      snapshot.travelRoutes,
-      { cellX: village.anchorCellX, cellY: village.anchorCellY },
-      targets,
-      village,
-    );
+    const plan = planVillageGardenTour(hallCell(village), targets, village);
     if (!plan) throw new HttpError(409, 'DESTINATION_UNREACHABLE', 'Aucun chemin praticable pour cette tournée.');
     await startGardenTour(tx, village.worldId, villageId, commandId, economy.through, plan);
     return state(tx, accountId, worldSlug, economy);
@@ -226,11 +221,6 @@ export async function harvestGarden(
         'GARDEN_HARVEST_IN_PROGRESS',
         'Une récolte existante est encore en cours sur ce Jardin.',
       );
-    const routes = (await state(tx, accountId, worldSlug, economy)).travelRoutes;
-    const path = routes.find(
-      (route) => route.kind === 'garden' && route.destination.cellX === x && route.destination.cellY === y,
-    )?.cells;
-    if (!path) throw new HttpError(409, 'DESTINATION_UNREACHABLE', 'Aucun chemin praticable vers cette parcelle.');
     await startGardenHarvest(
       tx,
       village.worldId,
@@ -240,8 +230,7 @@ export async function harvestGarden(
       y,
       legacyCommandId,
       at,
-      path,
-      travelDuration(path, village),
+      villageTripMs(hallCell(village), { cellX: x, cellY: y }, village),
     );
     return state(tx, accountId, worldSlug, economy);
   });
@@ -273,8 +262,7 @@ export async function startVillageStoneExtraction(
       if (reason && reason !== 'WORKERS_UNAVAILABLE')
         throw new HttpError(409, reason, 'Ce gisement ne peut pas être exploité actuellement.');
     }
-    const path = previous ? [] : await stoneTravelPath(tx, village, featureId);
-    if (!path) throw new HttpError(409, 'DESTINATION_UNREACHABLE', 'Aucun chemin praticable vers ce gisement.');
+    const deposit = await readStoneDeposit(tx, village.worldId, featureId);
     const id = await startStoneExtraction(
       tx,
       village,
@@ -282,8 +270,7 @@ export async function startVillageStoneExtraction(
       featureId,
       commandId,
       workerCount,
-      path,
-      travelDuration(path, village),
+      villageTripMs(hallCell(village), deposit, village),
     );
     return {
       villageState: await state(tx, accountId, worldSlug, economy),

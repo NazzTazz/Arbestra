@@ -152,6 +152,7 @@ export async function timedJson<T>(response: Response): Promise<T> {
 export const CLIENT_COSTS = {
   apply: 'Application état / dispatch React',
   sse: 'Réception SSE / validation / application',
+  routes: 'Tracé des routes automatiques',
   scene: 'Mise à jour de la scène',
   terrain: 'Intégration des chunks',
   hover: 'Survol · recherche de case',

@@ -297,11 +297,11 @@ it('refuses incompatible terraces without changing the model or terrain', async 
     [],
   );
 }, 120000);
-it('refuses conversion when an engaged extraction cannot be audited', async () => {
+it('converts a world whose engaged extraction keeps no path: a village trip holds no ground (decision 27)', async () => {
   const f = await fixture();
   await db.updateTable('depositExtractions').set({ pathCells: null }).where('worldId', '=', f.worldId).execute();
   const before = await business(f.worldId);
-  await expect(activateTerrainVertices(db, f.worldId)).rejects.toMatchObject({ code: 'TERRAIN_CONVERSION_BLOCKED' });
+  await activateTerrainVertices(db, f.worldId);
   expect(await business(f.worldId)).toEqual(before);
 }, 120000);
 it('rolls back proven terrain and model writes when the operator verification fails', async () => {

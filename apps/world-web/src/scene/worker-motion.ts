@@ -7,6 +7,8 @@ export interface WorkerPoint {
   key?: string;
   /** A one-way door lane: walked in one direction only, so it is never a traffic passage. */
   lane?: DoorLane;
+  /** Two points in a row of the same gap: the stretch between them is behind an obstacle, crossed unseen. */
+  gap?: number;
 }
 export type WorkerRole = 'axe' | 'saw' | 'wood-chop' | 'pick' | 'break' | 'carry' | 'garden' | 'walk';
 export const WORKER_RADIUS = 0.18;
@@ -123,6 +125,50 @@ export function distanceAtCost(profile: CostProfile, cost: number): number {
   return distances[lo]! + (span > 0 ? ((cost - costs[lo]!) / span) * (distances[hi]! - distances[lo]!) : 0);
 }
 
+/** A committed path across a square that no longer lets anyone through (a building raised on the
+ * way): the same path, with the stretch inside the square marked as a gap. The walker vanishes at
+ * its edge and shows again beyond. Same array when the path keeps clear of it. */
+export function gapAround(path: WorkerPoint[], centre: WorkerPoint, half: number, gap: number): WorkerPoint[] {
+  const result: WorkerPoint[] = [];
+  let crossed = false;
+  for (let i = 0; i < path.length; i++) {
+    const a = path[i - 1],
+      b = path[i]!;
+    if (a) {
+      const dx = b.x - a.x,
+        dz = b.z - a.z;
+      // The part of the segment inside the square, as shares of its length.
+      let from = 0,
+        to = 1;
+      for (const [start, step] of [
+        [a.x - centre.x, dx],
+        [a.z - centre.z, dz],
+      ] as const) {
+        if (Math.abs(step) < 1e-9) {
+          if (Math.abs(start) >= half) to = -1;
+          continue;
+        }
+        const enter = (-half - start) / step,
+          leave = (half - start) / step;
+        from = Math.max(from, Math.min(enter, leave));
+        to = Math.min(to, Math.max(enter, leave));
+      }
+      if (to - from > 1e-6 && (a.gap === undefined || a.gap !== b.gap)) {
+        crossed = true;
+        const at = (t: number): WorkerPoint => ({
+          x: a.x + dx * t,
+          z: a.z + dz * t,
+          width: Math.min(a.width ?? 0.8, b.width ?? 0.8),
+          gap,
+        });
+        result.push(at(from), at(to));
+      }
+    }
+    result.push(b);
+  }
+  return crossed ? result : path;
+}
+
 /** Access searches can revisit a waypoint before continuing to the worksite.
  * Remove those closed detours for presentation: a following pair cannot pass
  * its leader on a narrow out-and-back spur. Every retained leg already exists
@@ -235,6 +281,8 @@ export function sampleWorkerPath(path: readonly WorkerPoint[], distance: number,
         dz,
         width,
         corner: edge,
+        // Behind an obstacle: the walker goes on unseen (see `gap`).
+        ...(a.gap !== undefined && a.gap === b.gap ? { gap: a.gap } : {}),
       };
     }
     remaining -= length;

@@ -57,7 +57,7 @@ const config: AppConfig = {
 };
 Object.assign(config, { worldOrigin: 'http://game.localhost' });
 const readsDb = createDatabase(url, () => {}, { observation: true });
-const presentations = new VillagePresentationReader(db, navigation);
+const presentations = new VillagePresentationReader(db);
 const reads = new ObservationReads(readsDb, hub, observationSource(readsDb, presentations));
 let lease: ObservationLease;
 let base: string;

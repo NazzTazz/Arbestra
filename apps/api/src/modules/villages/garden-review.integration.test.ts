@@ -1,5 +1,5 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
-import { pathPassageIntersectsBox, travelDuration, type TravelCell } from '@arbestra/contracts';
+import { pathPassageIntersectsBox, travelDuration, villageTripMs, type TravelCell } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { randomUUID } from 'node:crypto';
 import { up as migrateGardenPlots } from '../../database/migrations/015_garden_plots.js';
@@ -85,7 +85,8 @@ it('harvests only the enclosed centre of nine garden plots and preserves its uns
   );
   const plots = result.cells.flatMap((c) => c.building?.garden?.plots ?? []);
   const selected = plots.find((p) => p.cellX === centre.cellX && p.cellY === centre.cellY)!;
-  expect(selected.harvest?.path.length).toBeGreaterThan(1);
+  // Enclosed by the other plots: harvested all the same, and no route is recorded.
+  expect(selected.harvest?.path).toEqual([]);
   expect(plots.filter((p) => p.harvest)).toHaveLength(1);
   const harvest = await db
     .selectFrom('gardenHarvests')
@@ -443,7 +444,7 @@ it('credits only the reserved plot at its return deadline and never credits it t
   );
 });
 
-it('adds the recorded outward and return travel to a plot harvest without shortening work', async () => {
+it('adds the outward and return travel, as the crow flies, to a plot harvest without shortening work', async () => {
   const state = await completedGarden(DEVELOPMENT_CELLS.garden, [
     DEVELOPMENT_CELLS.garden,
     DEVELOPMENT_CELLS.gardenNorth,
@@ -470,13 +471,14 @@ it('adds the recorded outward and return travel to a plot harvest without shorte
       (plot) =>
         plot.cellX === DEVELOPMENT_CELLS.gardenNorth.cellX && plot.cellY === DEVELOPMENT_CELLS.gardenNorth.cellY,
     )!.harvest!;
-  expect(harvest.path.length).toBeGreaterThan(1);
-  expect(harvest.transportMs).toBe(travelDuration(harvest.path, state.world));
+  expect(harvest.path).toEqual([]);
+  // Timed from the anchor of the village, one cell east of the town hall in this fixture only.
+  expect(harvest.transportMs).toBe(villageTripMs(DEVELOPMENT_CELLS.garden, DEVELOPMENT_CELLS.gardenNorth, state.world));
   expect(Date.parse(harvest.completesAt) - Date.parse(harvest.startedAt)).toBe(60_000 + harvest.transportMs * 2);
   expect(
     (await db.selectFrom('gardenHarvests').select('pathCells').where('id', '=', harvest.id).executeTakeFirstOrThrow())
       .pathCells,
-  ).toEqual(harvest.path);
+  ).toEqual([]);
 });
 
 it('preserves both departures and both extensions when Gardens fuse and old receipts retry', async () => {
@@ -494,7 +496,6 @@ it('preserves both departures and both extensions when Gardens fuse and old rece
     .execute();
   const receipts = [randomUUID(), randomUUID()];
   for (const [index, cell] of [left, right].entries()) {
-    // Reserve the extension before departure so the committed path avoids it.
     await expandGarden(
       db,
       DEVELOPMENT_IDS.account,
@@ -514,15 +515,14 @@ it('preserves both departures and both extensions when Gardens fuse and old rece
       cell.cellY,
       receipts[index]!,
     );
-    // A historical departure can use the southern approach rather than today's
-    // shared shortest route through the future fusion cell. Keep it committed.
+    // A departure recorded before December 2026 kept its path: it stays as it is.
     const work = await db
       .selectFrom('gardenHarvests')
       .selectAll()
       .where('worldId', '=', DEVELOPMENT_IDS.world)
       .where('buildingId', '=', ids[index]!)
       .executeTakeFirstOrThrow();
-    const start = work.pathCells![0]!;
+    const start = DEVELOPMENT_CELLS.townHall;
     const path = [
       start,
       { cellX: start.cellX, cellY: left.cellY + 1 },

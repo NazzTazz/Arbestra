@@ -10,7 +10,6 @@ import { createDatabase } from '../../database/connection.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
 import { DEVELOPMENT_IDS as ids } from '../../database/seed.js';
 import { hashSessionToken } from '../../security/sessions.js';
-import type { TravelNetworkExecutor } from '../navigation/network-job.js';
 import { captureSyncV2 } from './sync-v2-capture.js';
 import { registerSyncV2Routes } from './sync-v2-routes.js';
 import { serveSyncV2Stream } from './sync-v2-stream.js';
@@ -252,15 +251,10 @@ it('queues one identifier-only notification per world, delivered at commit and n
 });
 
 it('wakes a stream of the real route on a publication by another connection, long before its backstop', async () => {
-  const unusedNavigation: TravelNetworkExecutor = {
-    network: async () => {
-      throw Error('Presentation is not exercised here');
-    },
-  };
   const app: FastifyInstance = Fastify();
   await app.register(cookie);
   // The route's own backstop (30 s): not shortened here.
-  await registerSyncV2Routes(app, db, { cookieName: 'session' }, unusedNavigation, { wakeups: hub });
+  await registerSyncV2Routes(app, db, { cookieName: 'session' }, { wakeups: hub });
   const address = await app.listen({ host: '127.0.0.1', port: 0 });
   const stream = await client(address, `/api/worlds/aube/villages/${ids.village}/sync/stream`, {
     'x-arbestra-protocol': '2',

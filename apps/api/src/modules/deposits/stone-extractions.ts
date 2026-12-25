@@ -1,7 +1,6 @@
 import { withinDepositRange } from '@arbestra/contracts';
 import { sql, type Transaction, type Selectable } from 'kysely';
 import type { DepositDetails, Extraction, StoneDeposit } from '@arbestra/contracts';
-import type { TravelCell } from '@arbestra/contracts';
 
 import type { Database } from '../../database/schema.js';
 import { assertSpatialCoverage } from '../worlds/spatial-locks.js';
@@ -273,7 +272,6 @@ export async function stoneDepositDetails(
   economy: VillageEconomy,
   featureId: string,
   transportMs = 0,
-  pathReachable = true,
 ): Promise<DepositDetails> {
   const { deposit, eligibility } = await readDepositAccess(tx, village, featureId);
   const reason = refusal(deposit, eligibility);
@@ -294,13 +292,7 @@ export async function stoneDepositDetails(
     const availableWorkers = eligibleWorkers(cohorts, durationMs).reduce((sum, row) => sum + row.memberCount, 0);
     const reasonCode =
       reason ??
-      (activeWood
-        ? 'WOODLAND_MISSION_IN_PROGRESS'
-        : !pathReachable
-          ? 'DESTINATION_UNREACHABLE'
-          : availableWorkers < workerCount
-            ? 'WORKERS_UNAVAILABLE'
-            : null);
+      (activeWood ? 'WOODLAND_MISSION_IN_PROGRESS' : availableWorkers < workerCount ? 'WORKERS_UNAVAILABLE' : null);
     return { workerCount, durationMs, availableWorkers, canStart: reasonCode === null, reasonCode };
   });
   return {
@@ -315,9 +307,9 @@ export async function stoneDepositDetails(
   };
 }
 
-/** Test seam: runs once the trip is computed, just before its zones are checked. */
+/** Test seam: runs just before the zones of the target are checked. */
 export const stoneExtractionTestHooks: {
-  beforeCoverage?: (tx: Transaction<Database>, path: TravelCell[]) => Promise<void>;
+  beforeCoverage?: (tx: Transaction<Database>, target: { cellX: number; cellY: number }) => Promise<void>;
 } = {};
 
 export async function startStoneExtraction(
@@ -327,7 +319,7 @@ export async function startStoneExtraction(
   featureId: string,
   commandId: string,
   workerCount: number,
-  path: TravelCell[] = [],
+  /** One way, from `villageTripMs`: no route is searched or kept (decision 27). */
   transportMs = 0,
   worksite?: { id: string; amount: number; treeIndex?: number; preferredCohortId?: string },
 ): Promise<string> {
@@ -403,8 +395,8 @@ export async function startStoneExtraction(
   );
   if (candidates.reduce((total, cohort) => total + cohort.memberCount, 0) < workerCount)
     throw new HttpError(409, 'WORKERS_UNAVAILABLE', 'Habitants disponibles et reposés insuffisants.');
-  await stoneExtractionTestHooks.beforeCoverage?.(tx, path);
-  await assertSpatialCoverage(tx, village.worldId, path, 'shared', 1, 'extraction trip');
+  await stoneExtractionTestHooks.beforeCoverage?.(tx, deposit);
+  await assertSpatialCoverage(tx, village.worldId, [deposit], 'shared', 1, 'extraction target');
   const extraction = await tx
     .insertInto('depositExtractions')
     .values({
@@ -422,7 +414,7 @@ export async function startStoneExtraction(
       reservedAmount: amount,
       treeIndex: tree?.treeIndex ?? null,
       transportMs,
-      pathCells: sql`${JSON.stringify(path)}::jsonb`,
+      pathCells: sql`'[]'::jsonb`,
     })
     .returning('id')
     .executeTakeFirstOrThrow();

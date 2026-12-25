@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyVillageFrame,
+  automaticRouteDrawer,
   villageSnapshotIsValid,
   type ObservationLease,
   type ObservationSource,
@@ -38,8 +39,10 @@ export default function ObservationEntry() {
     [journal, setJournal] = useState(false),
     [selected, setSelected] = useState<string | null>(null),
     [progress, setProgress] = useState<InitialLoadProgress | null>(null),
-    [stats, setStats] = useState(statisticsEnabled);
+    [stats, setStats] = useState(statisticsEnabled),
+    [drawRoutes] = useState(() => automaticRouteDrawer());
   const terrain = useRef<TerrainHandle | null>(null),
+    // As the server sent it: its frames apply to this one, the routes drawn here are only displayed.
     stateRef = useRef<VillageState | null>(null),
     eventsRef = useRef<EventSource | null>(null),
     leaseRef = useRef<ObservationLease | null>(null),
@@ -94,7 +97,7 @@ export default function ObservationEntry() {
         const next = parse(e);
         if (villageSnapshotIsValid(next) && next.world.id === l.worldId && next.village.id === l.villageId) {
           stateRef.current = next;
-          setState(next);
+          setState({ ...next, travelRoutes: drawRoutes(next) });
           setError(null);
         } else resync();
       });
@@ -107,7 +110,7 @@ export default function ObservationEntry() {
         const result = applyVillageFrame(stateRef.current, parse(e));
         if (result.kind === 'applied') {
           stateRef.current = result.state;
-          setState(result.state);
+          setState({ ...result.state, travelRoutes: drawRoutes(result.state) });
           setError(null);
         } else if (result.kind === 'resync') resync();
       });

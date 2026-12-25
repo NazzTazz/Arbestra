@@ -8,7 +8,7 @@ import { resetE2eState } from '../../database/reset-e2e.js';
 import { DEVELOPMENT_CELLS, DEVELOPMENT_IDS } from '../../database/seed.js';
 import type { Database } from '../../database/schema.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
-import { processNextScheduledTask } from '../../jobs/scheduled-tasks.js';
+import { processNextScheduledTask, type ScheduledTaskHandlers } from '../../jobs/scheduled-tasks.js';
 import { scheduledTaskHandlers } from '../../jobs/task-handlers.js';
 import { startStoneExtraction } from '../deposits/stone-extractions.js';
 import { startGardenTour } from '../population/garden-tour.js';
@@ -30,7 +30,9 @@ takeFixtureZones();
 
 /** Desire lines observed (docs/SPEC-REFONTE-TRAJETS-2026-11-10.md §17, T3a):
  * the world task `world.desire-paths` counts the missions admitted in its world,
- * outside every command and without a village or zone lock. */
+ * outside every command and without a village or zone lock. Abandoned by
+ * decision 26 (24 December): the registry only acknowledges the task, and the
+ * counting tested here, kept until slice C, is registered by this file. */
 const url = testDatabaseUrl(),
   target = new URL(url);
 if (target.hostname !== '127.0.0.1' || !/^\/arbestra(_\d+)?_test$/.test(target.pathname))
@@ -308,13 +310,44 @@ const pending = () =>
     .where('completedAt', 'is', null)
     .execute();
 
+/** The counting itself, which the registry of the process no longer runs. */
+const counting: ScheduledTaskHandlers = {
+  [DESIRE_PATHS_TASK]: async (tx, task) => {
+    await aggregateDesirePaths(tx, task);
+  },
+};
+
 /** The scheduler's own pass over the queue: the world's notification is made due. */
-async function runTask(handlers = scheduledTaskHandlers) {
+async function runTask(handlers = counting) {
   await sql`update scheduled_tasks set due_at = statement_timestamp() - interval '1 second',
     available_at = statement_timestamp() - interval '1 second'
     where world_id = ${worldId}::uuid and task_type = ${DESIRE_PATHS_TASK} and completed_at is null`.execute(db);
   return processNextScheduledTask(db, handlers);
 }
+
+it('only acknowledges a pending notification with the registry of the process: no count, no successor', async () => {
+  const base = await dbNow();
+  // Missions the counting would read: started after its beginning, with a path.
+  await insertDeposit('wood', [cell(1, 1), cell(3, 1)], at(base, -5_000));
+  await insertDeposit('stone', [cell(12, 5), cell(12, 8)], at(base, -4_000));
+  await insertGarden(at(base, -3_000), [cell(8, 5), cell(10, 5)]);
+  await insertScience('survey', [cell(9, 1), cell(10, 1)], at(base, -2_000));
+  const state = () =>
+    db.selectFrom('worldDesireState').selectAll().where('worldId', '=', worldId).executeTakeFirstOrThrow();
+  const before = await state();
+  const [own] = await pending();
+  expect(own).toBeDefined();
+  expect(await runTask(scheduledTaskHandlers)).toEqual({ taskId: own!.id, outcome: 'completed' });
+  const mine = await db.selectFrom('scheduledTasks').selectAll().where('worldId', '=', worldId).execute();
+  expect(mine).toHaveLength(1);
+  expect(mine[0]).toMatchObject({ id: own!.id, attempts: 0, lastError: null });
+  expect(mine[0]!.completedAt).not.toBeNull();
+  expect(await passagesOf()).toEqual(new Map());
+  expect(await ledger()).toEqual([]);
+  expect(await state()).toEqual(before);
+  // Nothing is left to run.
+  expect(await processNextScheduledTask(db, scheduledTaskHandlers)).toBeNull();
+});
 
 it('counts exactly the edges of the persisted missions of every source, one passage per mission, and nothing on a second run', async () => {
   const base = await dbNow(),
@@ -899,7 +932,6 @@ it('writes nothing to the desire tables when a wood lot is started', async () =>
           extractionId: null,
         })
         .execute();
-      const path = [cell(1025, 512), cell(1024, 512), cell(1024, 514)];
       const lot = await startStoneExtraction(
         tx,
         { worldId: world, villageId: village, widthCells: 2048, heightCells: 1024 },
@@ -907,13 +939,12 @@ it('writes nothing to the desire tables when a wood lot is started', async () =>
         grove,
         randomUUID(),
         1,
-        path,
         4_000,
       );
       expect(
         (await tx.selectFrom('depositExtractions').select('pathCells').where('id', '=', lot).executeTakeFirstOrThrow())
           .pathCells,
-      ).toEqual(path);
+      ).toEqual([]);
       expect(await desireRows(tx)).toEqual([0, 0, 0]);
       throw rollback;
     }),

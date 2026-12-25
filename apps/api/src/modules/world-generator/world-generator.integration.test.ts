@@ -247,12 +247,12 @@ describe('closed world generator', () => {
     await expect(candidateAction(db, candidate.id, 'open', identity)).rejects.toMatchObject({
       code: 'CANDIDATE_NOT_RETAINED',
     });
-    // A closed candidate has nothing to count; the open copy starts its desire lines (085).
+    // Desire lines are abandoned (decision 26): neither a candidate nor an open copy counts passages.
     expect(await desireNotifications(candidate.id)).toBe(0);
     const copy = await copyCandidateForRecipe(db, db, candidate.id, url);
     worlds.push(copy.id);
     expect(copy.checksum).toBe(identity.checksum);
-    expect(await desireNotifications(copy.id)).toBe(1);
+    expect(await desireNotifications(copy.id)).toBe(0);
     expect(await worldRecipeChecksum(db, copy.id)).toBe(copy.worldRecipeChecksum);
     const stock = await db
       .selectFrom('woodlandDeposits')
@@ -291,8 +291,8 @@ describe('closed world generator', () => {
     await candidateAction(db, candidate.id, 'retain', identity);
     await candidateAction(db, candidate.id, 'open', identity);
     await candidateAction(db, candidate.id, 'open', identity);
-    // Opened (twice): the world's desire lines start counting, once.
-    expect(await desireNotifications(candidate.id)).toBe(1);
+    // Opened (twice): nothing is scheduled for desire lines.
+    expect(await desireNotifications(candidate.id)).toBe(0);
     expect(artifactChecksum(await candidateArtifact(db, candidate.id))).toBe(identity.checksum);
     expect((await listCandidates(db)).find((c) => c.id === candidate.id)?.opened).toBe(true);
     await expect(retryCandidate(db, candidate.id)).rejects.toMatchObject({ code: 'CANDIDATE_NOT_FAILED' });

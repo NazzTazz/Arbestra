@@ -200,7 +200,7 @@ export async function hasRecognizedDepositAccess(
   villageId: string,
   target: TravelCell,
 ) {
-  // The full path is checked by the command's existing pathReachable contract.
+  // The player's own survey is enough: no route is searched for a village trip (decision 28).
   const row = await sql<{ allowed: boolean }>`select exists(
     select 1 from science_places p join villages v on v.world_id=p.world_id and v.owner_account_id=p.account_id
     join science_programs s on s.world_id=p.world_id and s.account_id=p.account_id and s.discipline='geography' and s.acquired_at is not null

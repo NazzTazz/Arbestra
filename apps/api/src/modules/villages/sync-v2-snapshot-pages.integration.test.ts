@@ -32,7 +32,6 @@ import {
   type SyncSnapshotPosition,
 } from './sync-v2-readers.js';
 import { registerSyncV2Routes } from './sync-v2-routes.js';
-import type { TravelNetworkExecutor } from '../navigation/network-job.js';
 
 const url = testDatabaseUrl(),
   target = new URL(url);
@@ -44,11 +43,6 @@ const db = createDatabase(url),
   // Readers projected at one fixed instant compare exactly across captures.
   through = new Date('2026-10-21T12:00:00Z'),
   include = ['knowledge', 'manifest', 'traffic'] as const;
-const navigation: TravelNetworkExecutor = {
-  network: async () => {
-    throw Error('Presentation is not exercised here');
-  },
-};
 beforeAll(async () => {
   // The global reset alone takes 26–31 s with the sync triggers active.
   await resetE2eState(url);
@@ -65,7 +59,7 @@ beforeAll(async () => {
       ? reply.status(error.statusCode).send({ code: error.code })
       : reply.status(500).send({ code: 'UNEXPECTED', message: String(error) }),
   );
-  await registerSyncV2Routes(app, db, { cookieName: 'session' }, navigation);
+  await registerSyncV2Routes(app, db, { cookieName: 'session' });
   await app.ready();
 }, 180000);
 afterAll(async () => {

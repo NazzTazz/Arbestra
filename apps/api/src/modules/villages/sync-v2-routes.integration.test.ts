@@ -10,13 +10,6 @@ import { hashSessionToken } from '../../security/sessions.js';
 import { HttpError } from '../../errors.js';
 import { registerSyncV2Routes } from './sync-v2-routes.js';
 import { readServerEvents } from '@arbestra/contracts';
-import type { TravelNetworkExecutor } from '../navigation/network-job.js';
-
-const unusedNavigation: TravelNetworkExecutor = {
-  network: async () => {
-    throw Error('Presentation is not exercised here');
-  },
-};
 
 const url = testDatabaseUrl(),
   target = new URL(url);
@@ -36,7 +29,7 @@ beforeAll(async () => {
     if (error instanceof HttpError) return reply.status(error.statusCode).send({ code: error.code });
     return reply.status(400).send({ code: 'VALIDATION_ERROR' });
   });
-  await registerSyncV2Routes(app, db, { cookieName: 'session' }, unusedNavigation);
+  await registerSyncV2Routes(app, db, { cookieName: 'session' });
   await app.ready();
 }, 30000);
 afterAll(async () => {
