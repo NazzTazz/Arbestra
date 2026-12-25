@@ -1,5 +1,7 @@
 # Feuille de route
 
+**Ordre remplacé le 24 décembre 2026 par la [feuille de route 2027](ROADMAP-2027.md).** Les dépendances et les questions ouvertes ci-dessous restent utiles.
+
 4 novembre 2026. Proposée avec Tristan après l'alpha `alpha-2026.11.04.1` (fin de la synchro V2). C'est un ordre **proposé** et réordonnable, pas un engagement : Tristan tranche le gameplay et l'ordre. L'état courant des tranches reste dans le [handoff](../SESSION-HANDOFF.md).
 
 ## Principe
