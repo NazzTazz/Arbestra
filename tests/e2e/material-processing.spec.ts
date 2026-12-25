@@ -150,7 +150,8 @@ test('le tailleur est inspectable en Exploitation et transforme un lot après sa
     // Échéance accélérée uniquement dans la base de test ; le rendement reste réel.
     await db
       .updateTable('processingLots')
-      .set({ completesAt: new Date(Date.now() - 1000) })
+      // The lot may have begun less than a second ago: a lot never ends before its start.
+      .set({ startedAt: new Date(Date.now() - 2000), completesAt: new Date(Date.now() - 1000) })
       .where('worldId', '=', ids.world)
       .where('villageId', '=', ids.village)
       .where('completedAt', 'is', null)

@@ -1,5 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// The clients of the specs only ever talk to the e2e servers below. Without these addresses they fall
+// back to the development ones: a checkout without local env files (CI, worktree) would test those.
+const clientEnv = {
+  VITE_API_PROXY_TARGET: 'http://127.0.0.1:3100',
+  VITE_LOBBY_URL: 'http://localhost:5273',
+  VITE_WORLD_CLIENT_URL: 'http://localhost:5274',
+};
+
 export default defineConfig({
   testDir: './tests/e2e',
   outputDir: './test-results/e2e',
@@ -8,6 +16,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
+  forbidOnly: !!process.env.CI,
+  // On GitHub, a failure is also annotated on the pull request.
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     baseURL: 'http://localhost:5273',
     trace: 'retain-on-failure',
@@ -30,12 +41,14 @@ export default defineConfig({
     },
     {
       command: 'corepack pnpm --filter @arbestra/play-web dev:e2e --host localhost',
+      env: clientEnv,
       url: 'http://localhost:5273',
       reuseExistingServer: false,
       timeout: 60_000,
     },
     {
       command: 'corepack pnpm --filter @arbestra/world-web dev:e2e --host localhost',
+      env: clientEnv,
       url: 'http://localhost:5274',
       reuseExistingServer: false,
       timeout: 60_000,

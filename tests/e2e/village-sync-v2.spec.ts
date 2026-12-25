@@ -158,7 +158,8 @@ test('le village suit les flux V2 : atelier, fin de lot et construction extérie
     const due = new Date(Date.now() - 1000);
     const lots = await db
       .updateTable('processingLots')
-      .set({ completesAt: due })
+      // The lot may have begun less than a second ago: a lot never ends before its start.
+      .set({ startedAt: new Date(due.getTime() - 1000), completesAt: due })
       .where('worldId', '=', ids.world)
       .where('villageId', '=', ids.village)
       .where('completedAt', 'is', null)
