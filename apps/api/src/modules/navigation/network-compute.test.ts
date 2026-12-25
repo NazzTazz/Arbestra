@@ -187,6 +187,7 @@ const routeJob = {
     terraces: [],
     treeEdits: [],
     occupancies: [],
+    gardens: [],
     accesses: [],
     plans: [],
     legacy: {

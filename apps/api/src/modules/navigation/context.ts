@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import {
   buildingAccesses,
@@ -39,6 +40,8 @@ export interface NavigationData {
       }
     | undefined;
   occupancies: Array<{ cellX: number; cellY: number; buildingId: string | null }>;
+  /** Cells of active gardens, crossed as a last resort (decision 30); a plot being laid out is occupied. */
+  gardens: Array<{ cellX: number; cellY: number }>;
   accesses: Array<{ id: string; buildingId: string; path: Array<{ cellX: number; cellY: number }> }>;
   plans: InfrastructurePlan[];
 }
@@ -53,7 +56,6 @@ export async function loadNavigationContext(
   worldId: string,
   knownSources: ReadonlySet<string>,
   knownContexts: ReadonlySet<string>,
-  persistent = false,
 ) {
   return db
     .transaction()
@@ -77,7 +79,7 @@ export async function loadNavigationContext(
         .executeTakeFirstOrThrow();
       if (world.generationStatus !== 'ready') throw new HttpError(409, 'WORLD_NOT_READY', 'Terrain indisponible.');
       const revision = await navigationRevision(tx, worldId);
-      const manifest = persistent ? await navigationVersions(tx, worldId) : undefined;
+      const manifest = await navigationVersions(tx, worldId);
       const identity =
         world.generationVersion === 3
           ? await tx
@@ -97,23 +99,36 @@ export async function loadNavigationContext(
       const sourceId = identity
         ? identity.checksum + ':' + world.seed + ':' + identity.version
         : 'legacy:' + worldId + ':' + revision;
-      const contextId = worldId + ':' + revision + ':' + (identity?.version ?? 'legacy');
+      // A garden opens to walkers when its work ends, which marks no navigation change.
+      const worksites = await tx
+        .selectFrom('buildings')
+        .select('id')
+        .where('worldId', '=', worldId)
+        .where('buildingType', '=', 'garden')
+        .where('status', '=', 'under-construction')
+        .orderBy('id')
+        .execute();
+      const reserved = createHash('sha256')
+        .update(worksites.map((b) => b.id).join())
+        .digest('hex')
+        .slice(0, 16);
+      const contextId = `${worldId}:${revision}:${identity?.version ?? 'legacy'}:${reserved}`;
       if (knownContexts.has(contextId)) return { contextId, revision, sourceId, manifest, data: undefined };
-      const occupancies = await tx
+      const occupied = await tx
         .selectFrom('worldCellOccupancies')
-        .select(['cellX', 'cellY', 'buildingId', 'role'])
+        .select(['cellX', 'cellY', 'buildingId', 'role', 'pendingExpansionId'])
         .where('worldId', '=', worldId)
         .where('buildingId', 'is not', null)
         .execute();
       const buildings = await tx
         .selectFrom('buildings')
-        .select(['id', 'buildingType', 'visualLayout', 'quarterTurns'])
+        .select(['id', 'buildingType', 'status', 'visualLayout', 'quarterTurns'])
         .where('worldId', '=', worldId)
         .execute();
       const byId = new Map(buildings.map((b) => [b.id, b]));
       const state = {
         world,
-        cells: occupancies.map((c) => {
+        cells: occupied.map((c) => {
           const b = c.buildingId ? byId.get(c.buildingId) : null;
           return {
             ...c,
@@ -181,9 +196,19 @@ export async function loadNavigationContext(
         .where('o.worldId', '=', worldId)
         .where('f.featureTypeCode', '=', 'leveling-site')
         .execute();
-      occupancies.push(
-        ...sites.map((c) => ({ cellX: c.cellX, cellY: c.cellY, buildingId: c.featureId, role: 'body' as const })),
-      );
+      // The state of a plot, as in a village (villages/service.ts): active, or reserved by its work.
+      const occupancies: NavigationData['occupancies'] = sites.map((c) => ({
+          cellX: c.cellX,
+          cellY: c.cellY,
+          buildingId: c.featureId,
+        })),
+        gardens: NavigationData['gardens'] = [];
+      for (const { cellX, cellY, buildingId, pendingExpansionId } of occupied) {
+        const building = buildingId ? byId.get(buildingId) : undefined;
+        if (building?.buildingType === 'garden' && building.status !== 'under-construction' && !pendingExpansionId)
+          gardens.push({ cellX, cellY });
+        else occupancies.push({ cellX, cellY, buildingId });
+      }
       const vertices =
         world.terrainModel === 'vertices'
           ? await tx
@@ -288,6 +313,7 @@ export async function loadNavigationContext(
           terraces,
           treeEdits,
           occupancies,
+          gardens,
           accesses,
           plans,
         } satisfies NavigationData,

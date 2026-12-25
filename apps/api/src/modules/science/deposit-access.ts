@@ -87,7 +87,9 @@ export async function recognizedDepositRoute(
         .select([
           'worldCellOccupancies.cellX',
           'worldCellOccupancies.cellY',
+          'pendingExpansionId',
           'role',
+          'buildings.status',
           'buildings.id',
           'buildings.villageId',
           'buildingType',
@@ -125,7 +127,12 @@ export async function recognizedDepositRoute(
         (a) => path[0] && path[1] && equal(a.position, path[0]) && equal(a.outside, path[1]),
       );
       if (!access) return null;
-      const owners = new Map(occupied.map((c) => [c.cellX + ':' + c.cellY, c.id]));
+      // A journey may cross an active garden (decision 30), not one being laid out.
+      const owners = new Map(
+        occupied
+          .filter((c) => c.buildingType !== 'garden' || c.status === 'under-construction' || c.pendingExpansionId)
+          .map((c) => [c.cellX + ':' + c.cellY, c.id]),
+      );
       const plans = await tx
           .selectFrom('villageInfrastructure')
           .select('plan')

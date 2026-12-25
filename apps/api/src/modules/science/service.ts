@@ -1,6 +1,6 @@
 import { devTime } from '../operations/dev-timing.js';
 import { readVillageExteriorBlocks } from '../worlds/building-exterior.js';
-import { routeLength, spawnDelta, travelledCells } from '@arbestra/contracts';
+import { segmentCost, spawnDelta, travelledCells } from '@arbestra/contracts';
 import { readRc1Ground } from '../worlds/rc1-ground.js';
 import { sql, type Transaction } from 'kysely';
 import type { ScienceCommand, ScienceState, TravelCell } from '@arbestra/contracts';
@@ -931,15 +931,16 @@ export async function scienceCommand(
     // Already returning: retain the original deadline and report.
     if (elapsed >= engaged + SURVEY_MS) return;
     // Walked so far, spread along the path by length; the way back takes as long.
-    const walked = Math.min(Math.max(0, elapsed), engaged),
-      size = { width: village.widthCells, height: village.heightCells },
-      total = routeLength(outward, size);
+    const walked = Math.min(Math.max(0, elapsed), engaged);
+    let total = 0;
+    for (let i = 1; i < outward.length; i++)
+      total = segmentCost(outward[i - 1]!, outward[i]!, village, undefined, undefined, total);
     const visited: TravelCell[] = [outward[0]!];
     let remaining = engaged ? (walked / engaged) * total : total;
     for (let i = 1; i < outward.length; i++) {
       const a = outward[i - 1]!,
         b = outward[i]!,
-        duration = routeLength([a, b], size);
+        duration = segmentCost(a, b, village);
       if (remaining >= duration) {
         visited.push(b);
         remaining -= duration;
