@@ -87,7 +87,8 @@ corepack pnpm exec vitest run <fichier> -t '<nom du test>'
 - **Un test ciblé** (le réflexe de tous les jours) : construis d'abord le paquet `contracts`, puis `vitest run` sur un fichier, éventuellement filtré par `-t`. Évite `corepack pnpm test -- <fichier>` : le script racine enveloppe la commande et le filtre n'est pas transmis comme on l'attend.
 - **Toute la suite** : `corepack pnpm test`. Elle est longue en local (le guide parle d'une trentaine de minutes) ; la CI la rejoue pour toi en quelques minutes. Contente-toi des tests ciblés en local.
 - **Ne lance jamais deux suites qui touchent la base en même temps** : elles réinitialisent la même base de test et se détruisent mutuellement.
-- Autres contrôles : `corepack pnpm lint`, `corepack pnpm typecheck`, `corepack pnpm build`, `corepack pnpm test:e2e` (Playwright, navigateur).
+- Autres contrôles : `corepack pnpm lint`, `corepack pnpm typecheck`, `corepack pnpm build`.
+- **Parcours dans le navigateur** (Playwright) : la CI les joue sur chaque PR qui touche au jeu, à l'API ou aux contrats (workflow « E2e », environ cinq minutes). En cas d'échec, les captures et les traces sont jointes à l'exécution pendant 7 jours. En local : `corepack pnpm test:e2e`, ou `corepack pnpm exec playwright test tests/e2e/<fichier>` pour une seule spec.
 
 Ne réinitialise **jamais** ta base de développement pour faire passer un test : `db:test:setup` vise la base de test, `db:setup` ne doit pas être relancé à la légère.
 
