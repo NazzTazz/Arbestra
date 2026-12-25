@@ -2,7 +2,7 @@
 
 ## Quoi
 
-<!-- Ce que cette PR change, en quelques lignes. Lie l'issue : « Closes #123 ». -->
+<!-- Ce que cette PR change, en quelques lignes. Lie l'issue : « Closes #123 » si la fusion la termine, « Refs #123 » s'il reste une recette ou une suite. -->
 
 ## Pourquoi
 
