@@ -1,6 +1,6 @@
 # Test de charge
 
-4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). Passages sur staging : 15 novembre (§12, §13) et 25 décembre 2026 (§14 à 10 bots, §15 jusqu'à 50 bots, **§16 avec de gros villages, le plus représentatif**). Aucun script n'a visé l'alpha ; la machine dédiée (§10) n'a pas servi.
+4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). Passages sur staging : 15 novembre (§12, §13) et 25 décembre 2026 (§14 à 10 bots, §15 jusqu'à 50 bots, **§16 avec de gros villages, le plus représentatif ; §17, la même campagne avant et après la présentation par calques**). Aucun script n'a visé l'alpha ; la machine dédiée (§10) n'a pas servi.
 
 ## 1. À quoi sert l'outil
 
@@ -607,3 +607,53 @@ Lancé sur demande de Tristan, de 13 h 41 à 14 h 03 UTC, avec les mêmes bots e
 **État laissé sur staging.** Cinq mondes `charge-1` à `charge-5`, 50 bots et leurs gros villages, une sauvegarde de la base avant l'ouverture de chaque monde. Nettoyage (§7.6) à confirmer par Tristan.
 
 **Suite proposée**, par gain attendu : les devis de trajet entre villages, puis le coût de la présentation, puis la sortie du scheduler hors de l'API. Refaire ensuite le §16 à l'identique, avec les mêmes villages.
+
+## 17. Avant et après la présentation par calques (25 décembre 2026)
+
+Même campagne qu'au §16 (mêmes bots, mêmes mondes, mêmes paliers), jouée trois fois dans la même journée, chaque fois cinq minutes après le redémarrage de l'API :
+
+| Heure UTC | Version | Contenu | Résultat |
+|---|---|---|---|
+| 18 h 10 | `staging-2026.12.25.1` (`f5adaa6`) | référence : trajets entre villages accélérés, présentation inchangée | arrêt après 27 s à 50 bots |
+| 19 h 51 | `staging-2026.12.25.2` (`7c02033`) | présentation par calques (PR #52) | **API à court de mémoire à l'arrivée de 30 bots** |
+| 20 h 29 | `staging-2026.12.25.3` (`ba42555`) | la même, fuite corrigée (PR #56) | arrêt après 45 s à 50 bots |
+
+**La fuite.** Chaque retouche de terrain ou arbre coupé laissait en mémoire l'ancien sol de la fenêtre, environ 1 Mo. Le tas de Node, limité à 368 Mo sur ce serveur, était plein au bout de 17 minutes. Un test vérifie maintenant que ces sols sont libérés, et `AGENTS.md` demande de mesurer la mémoire de tout nouveau cache pendant que les données changent. L'alpha n'a jamais eu cette version.
+
+**Durées mesurées par le serveur**, médiane / p95, avant → après :
+
+| Bots | Présentation | Part du temps de traitement | Gestes des joueurs | Temps de traitement cumulé, par seconde |
+|---|---|---|---|---|
+| 10 | 302 / 646 ms → **78 / 232 ms** | 43 % → 20 % | 70 / 316 ms → 67 / 381 ms | 0,36 s → 0,26 s |
+| 20 | 390 ms / 1,08 s → **83 / 268 ms** | 45 % → 17 % | 130 / 840 ms → 81 / 644 ms | 1,14 s → 0,73 s |
+| 30 | 793 ms / 1,79 s → **121 / 566 ms** | 33 % → 15 % | 355 ms / 1,87 s → 158 ms / 1,29 s | 3,26 s → 1,77 s |
+| 40 | 1,45 / 3,25 s → 753 ms / **4,31 s** | 31 % → 20 % | 975 ms / 3,71 s → **1,18 / 5,92 s** | 9,19 s → 10,02 s |
+
+**Vu par les bots et par la machine**, avant → après :
+
+| Bots | 10 | 20 | 30 | 40 |
+|---|---|---|---|---|
+| Commandes traitées | 187 → 187 | 358 → 359 | 480 → 536 | 635 → 613 |
+| Commandes en erreur | 0 → 0 | 0 → 0 | 1 → 0 | 2 → 6 |
+| Commandes, médiane | 110 → 108 ms | 229 → 126 ms | 856 → 217 ms | 1,20 → 1,39 s |
+| Commandes, p95 | 373 → 430 ms | 1,11 s → 690 ms | 3,18 → 1,37 s | 4,00 → 6,75 s |
+| Présentation, médiane | 359 → 138 ms | 516 → 142 ms | 1,15 s → 192 ms | 1,70 s → 976 ms |
+| Machine entière, CPU moyen | 37 → 34 % | 56 → 50 % | 76 → 70 % | 91 → 90 % |
+| API, fil principal | 19 → 15 % | 33 → 25 % | 44 → 37 % | 54 → 45 % |
+| API, ramasse-miettes et compilation | 8 → 6 % | 14 → 10 % | 23 → 22 % | **31 → 41 %** |
+| PostgreSQL pour staging | 22 → 23 % | 38 → 38 % | 53 → 51 % | 65 → 61 % |
+| Attente de connexion PostgreSQL p95 (pire type) | 39 → 1 ms | 57 → 83 ms | 971 → 674 ms | 4,85 → 8,29 s |
+| Retard du scheduler max | 0,94 → 0,91 s | 1,87 → 1,95 s | 9,06 → 6,77 s | 29,2 → 43,0 s |
+
+**Lecture.**
+- **Jusqu'à 30 bots, le gain est net.** La présentation est 4 à 6,5 fois plus rapide côté serveur et n'est plus la première dépense. Les autres gestes en profitent : à 30 bots, leur médiane est divisée par deux.
+- **30 bots deviennent jouables** : 217 ms en médiane, une commande sur vingt au-delà de 1,4 s. C'est à peu près ce que donnait le palier de 20 bots avant les calques.
+- **À 40 bots, c'est moins bien qu'avant.** Les bots attendent plus longtemps et six commandes échouent, au lieu de deux. Le ramasse-miettes occupe 41 % d'un cœur, puis 55 % à 50 bots : l'API manque de mémoire. Le cache y contribue sans doute, avec 1,4 Mo gardés par village, dont 1 Mo évitable ; la part exacte n'est pas mesurée. Suite : #58.
+- **La charge de PostgreSQL ne baisse pas**, alors que les présentations passent 3 à 5 fois moins de temps à attendre leurs requêtes. L'explication n'a pas été cherchée. Le gain visible est dans l'API.
+- Alpha : tous les contrôles de santé réussis pendant les trois passages, 0,33 s au plus.
+
+**Limites.**
+- Pendant la référence, un contrôle de types tournait sur le PC des bots aux paliers de 20 et 30 : leur boucle a pris jusqu'à 1,6 s de retard, contre 0,1 s au dernier passage. Les temps vus par les bots à ces paliers sont donc un peu trop favorables à la nouvelle version. **Les durées du serveur, premier tableau, ne dépendent pas du PC.** Le §16, mesuré sans cette gêne, donnait des durées de présentation proches de la référence (329 ms à 20 bots, 1,05 s à 30).
+- Un seul passage par version. Les villages ont un peu grandi d'une campagne à l'autre.
+- Le palier de 50 bots a été interrompu dans les deux cas, trop tôt pour être comparé.
+- Staging porte six mondes dans une seule API, l'alpha un seul : la mémoire y est plus sollicitée.
