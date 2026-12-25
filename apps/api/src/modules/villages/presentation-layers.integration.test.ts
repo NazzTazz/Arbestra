@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
@@ -383,4 +385,29 @@ it('reads again only the layers that may have changed, and never the whole villa
   expect(await read()).toMatchObject({ ground: 0, resources: 0 });
   clock += 1_000;
   expect(await read()).toMatchObject({ ground: 1, resources: 1 });
+}, 120000);
+
+it('lets go of a window ground once another replaces it', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const source = await readRc1Source(db, worldId);
+  const replaced: WeakRef<object>[] = [];
+  let ground: Awaited<ReturnType<typeof readRc1WindowGround>> | undefined;
+  // Another window changes the inputs, like an edit of the land: each ground is built from the one before.
+  for (let i = 0; i < 6; i++) {
+    if (ground) replaced.push(new WeakRef(ground));
+    ground = await readRc1WindowGround(
+      db,
+      worldId,
+      source,
+      { originCellX: 100 + (i % 2), originCellY: 10, width: 40, height: 30 },
+      ground,
+    );
+    ground.buildable(110, 20);
+  }
+  // References read in the current turn of the event loop are kept until it ends.
+  await new Promise((resolve) => setImmediate(resolve));
+  collect();
+  expect(replaced.map((ref) => ref.deref() !== undefined)).toEqual(replaced.map(() => false));
+  expect(ground!.terrainCodes).toHaveLength(1200);
 }, 120000);
