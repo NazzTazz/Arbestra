@@ -498,6 +498,7 @@ Lancé sur demande de Tristan, de 12 h 42 à 12 h 52 UTC, sans arrêt automatiqu
 - **Marché et expéditions non sollicités** (hôtel de ville niveau 2 et cartographe absents). Leurs trajets sont encore calculés par le serveur.
 - D'autres changements que les trajets de village sont arrivés depuis novembre : l'écart mesure l'ensemble. Seule l'absence de calcul de trajets est attribuable à la tranche A.
 - Le palier où la machine sature n'est pas connu. L'augmentation est d'environ 1,6 point de CPU de la machine par bot ; la prolonger au-delà de 10 bots serait une hypothèse, pas une mesure.
+- La présentation compte aussi les réponses « rien de changé » (304), comme en novembre : 43 sur 141 à 10 bots. Sans elles, la médiane est de 173 ms et le p95 de 0,53 s.
 - Les deux premières présentations, au démarrage et hors fenêtre stable, ont pris 1,5 et 1,7 s.
 
 **État laissé.** Mondes, 20 bots et villages en place ; outil installé pour `12e4383` ; relevés arrêtés ; copie locale des identifiants effacée. Identifiants et échantillons dans `/srv/arbestra/staging/load-test/out/` (fichiers de novembre gardés, préfixe `novembre-` pour les identifiants). Deux sauvegardes de la base avant l'ouverture des mondes. Nettoyage (§7.6) après le passage suivant.
