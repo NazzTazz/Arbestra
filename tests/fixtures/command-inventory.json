@@ -637,6 +637,13 @@
     "role": "Read-only versioned presentation (placement, routes, terrain window, market configuration)"
   },
   {
+    "method": "GET",
+    "url": "/api/worlds/:worldSlug/villages/:villageId/presentation/layers",
+    "actions": [],
+    "lot": "B",
+    "role": "Read-only versioned presentation by layers (ground, resources, cells): only those the client does not hold"
+  },
+  {
     "method": "POST",
     "url": "/api/worlds/:worldSlug/villages/:villageId/processing",
     "actions": ["cancel", "pause", "resume", "start"],
