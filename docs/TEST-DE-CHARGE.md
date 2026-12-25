@@ -1,6 +1,6 @@
 # Test de charge
 
-4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). **Le passage sur staging ou sur une machine dédiée attend la décision de Tristan** (§7, §10). Aucun script n'a été lancé sur le VPS, le staging ou l'alpha.
+4 novembre 2026. Étape 1 de la [feuille de route](ROADMAP.md). Outil livré et validé en local (§8) ; mise à niveau opérateur du 4 novembre (livraison sur un serveur déployé, ouverture de monde, cible dédiée). Trois passages sur staging : 15 novembre (§12, §13) et **25 décembre 2026 (§14, le plus récent)**. Aucun script n'a visé l'alpha ; la machine dédiée (§10) n'a pas servi.
 
 ## 1. À quoi sert l'outil
 
@@ -456,3 +456,50 @@ Release `9667c4b` (`staging-2026.11.15.1` : T1, T2a, T2b, migrations 082 à 084)
 - Alpha : santé publique sous 0,7 s, sauf **une mesure isolée à 2,6 s** à 12 h 10 UTC (palier 5, charge de l'hôte vers 1,4). La garde arrêtait les bots après deux mesures consécutives au-dessus de 1 s : elle ne s'est pas déclenchée. Cause non identifiée.
 
 **État laissé.** Bots et villages en place ; outil installé pour `9667c4b` ; échantillonneur arrêté ; copie locale des identifiants effacée. Nettoyage (§7.6) sur décision de Tristan.
+
+## 14. Troisième passage sur staging, trajets de village dans le navigateur (25 décembre 2026)
+
+Lancé sur demande de Tristan, de 12 h 42 à 12 h 52 UTC, sans arrêt automatique. Release `12e4383` (`staging-2026.12.24.2`), qui contient les tranches A et B des [trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) : le serveur ne calcule plus aucun chemin à l'intérieur d'un village. Mêmes paliers, même rythme et même mélange qu'en novembre, 20 bots neufs dans deux mondes neufs (`charge-1`, `charge-2`), bots sur le PC de Tristan.
+
+| Palier 10 bots | T0, 15 nov. (§12) | T1 + T2, 15 nov. (§13) | 25 déc. |
+|---|---|---|---|
+| Commandes / erreurs | 178 / 0 | 172 / 1 | **192 / 0** |
+| p95 présentation | 5,46 s | 6,78 s | **0,46 s** |
+| Attente du worker de trajets p95 (présentation) | 3,97 s | 4,17 s | **aucun appel** |
+| p95 des commandes | 735 ms | 570 ms | **313 ms** |
+| p95 `upgrade` / `terraform` | 1 630 / 2 596 ms | 711 / 665 ms | 788 / **1 374 ms** |
+| Retard du scheduler max | 6,5 s | 2,8 s | **0,6 s** |
+| Charge de l'hôte p95 (2 cœurs) | 4,37 | 2,5 | **1,3** |
+| CPU de l'API staging p95 | 132 % | 128 % | **44 %** |
+
+| 25 décembre, par palier | 2 bots | 5 bots | 10 bots |
+|---|---|---|---|
+| Commandes / erreurs / refus métier | 46 / 0 / 0 | 89 / 0 / 2 | 192 / 0 / 1 |
+| p95 des commandes | 194 ms | 312 ms | 313 ms |
+| Présentation, médiane / p95 | 161 / 481 ms | 175 / 454 ms | 161 / 460 ms |
+| Récolte, médiane / p95 | 47 / 96 ms | 49 / 151 ms | 45 / 123 ms |
+| Sites et effectifs d'extraction, médiane / p95 | 89 / 161 ms | 75 / 112 ms | 83 / 313 ms |
+| Retard du scheduler max | 0,9 s | 0,9 s | 0,6 s |
+| Machine entière, CPU moyen / p95 | 17 / 28 % | 21 / 33 % | 29 / 43 % |
+| dont API staging, fil principal (moyenne, % d'un cœur) | 5 % | 8 % | 13 % |
+| dont PostgreSQL pour staging (moyenne, % d'un cœur) | 6 % | 9 % | 18 % |
+| Mémoire disponible au plus bas | 1 325 Mo | 1 250 Mo | 1 204 Mo |
+
+**Lecture.**
+- **Le verrou de novembre a sauté.** La présentation reste au même niveau de 2 à 10 bots. Sur 727 requêtes, aucune n'a de phase de calcul de trajets, et les workers de l'API sont restés à 0 % de CPU.
+- **Aucune ressource n'est saturée à 10 bots**, au sens des seuils du §5. La règle « pas plus de 10 bots sur ce VPS » (§12) ne tient donc plus.
+- **Premier poste de coût : PostgreSQL**, devant le fil principal de l'API. C'est lui qui croît le plus vite avec le nombre de bots, sans attente de verrou notable.
+- **La terraformation est le point faible.** Médiane de 158 ms, mais 4 traits sur 35 dépassent 1,1 s, dont environ 1 s en SQL. Cause non recherchée.
+- Alpha : santé publique sous 0,42 s sur 58 contrôles, tous réussis.
+- Aucune erreur 503 pendant le passage.
+
+**Limites.**
+- **Les villages sont neufs** : peu de bâtiments, d'habitants et de missions en cours. Ils se comparent au §12 (villages neufs aussi), moins au §13. Le coût d'un village développé n'est pas mesuré ici.
+- **Marché et expéditions non sollicités** (hôtel de ville niveau 2 et cartographe absents). Leurs trajets sont encore calculés par le serveur.
+- D'autres changements que les trajets de village sont arrivés depuis novembre : l'écart mesure l'ensemble. Seule l'absence de calcul de trajets est attribuable à la tranche A.
+- Le palier où la machine sature n'est pas connu. L'augmentation est d'environ 1,6 point de CPU de la machine par bot ; la prolonger au-delà de 10 bots serait une hypothèse, pas une mesure.
+- Les deux premières présentations, au démarrage et hors fenêtre stable, ont pris 1,5 et 1,7 s.
+
+**État laissé.** Mondes, 20 bots et villages en place ; outil installé pour `12e4383` ; relevés arrêtés ; copie locale des identifiants effacée. Identifiants et échantillons dans `/srv/arbestra/staging/load-test/out/` (fichiers de novembre gardés, préfixe `novembre-` pour les identifiants). Deux sauvegardes de la base avant l'ouverture des mondes. Nettoyage (§7.6) après le passage suivant.
+
+**Suite proposée.** Palier de 20 bots avec ceux déjà créés, puis mondes supplémentaires jusqu'à trouver la limite de ce VPS. La machine dédiée (§10) n'est plus un préalable. Un passage avec `--grant` ou des villages développés, marché compris, donnerait un chiffre plus proche de vrais joueurs.

@@ -160,6 +160,8 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 | Durée du tracé sur Bressuire | portable du travail, vrai Chrome | aucune image de plus de 100 ms ajoutée |
 | Village prêt, images longues sur 60 s, coût des villageois | portable du travail, vrai Chrome | budgets d'AGENTS.md, pas de recul |
 
+**Sur staging, mesuré le 25 décembre 2026** (A et B déployées, [test de charge](TEST-DE-CHARGE.md) §14) : aucun calcul de trajet sur 727 requêtes. Au palier de 10 bots, p95 de la présentation **0,46 s**, contre 5,46 à 6,78 s le 15 novembre. Récolte : médiane 45 ms, p95 123 ms. Sites d'extraction, bois et pierre confondus : médiane 83 ms, p95 313 ms. Mesuré avec des villages neufs.
+
 ## 7. Déploiement
 
 - **Onglet resté ouvert** : l'ancien client exige le champ `travelRoutes`, qui reste donc présent et vide jusqu'à la tranche C. Il perd ses routes automatiques jusqu'au rechargement.
