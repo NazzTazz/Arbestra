@@ -17,6 +17,7 @@ import {
   prepareInfrastructureEdit,
   infrastructureBlockedPixels,
   infrastructureBarrierAt,
+  allBuildingAccesses,
   buildingAccesses,
   WOOD_PER_TREE,
 } from '@arbestra/contracts';
@@ -143,6 +144,8 @@ import { cellKey, cellsAlongSegment, type AreaPreview, type Cell } from './const
 import { gardenTileStage } from './tile-appearance';
 import { GardenPlots } from './garden-plots';
 import { siteSignature } from './site-signature';
+import { VillageCellIndex } from './village-cell-index';
+import { buildingUnderRay } from './building-pointer';
 import { easeIncidence, skyLight } from './sky-light';
 import { fetchGardenKit, gardenHarvestState, GardenKitRenderer, type GardenPlotView } from './garden-kit';
 import { freezeStaticHierarchy, refreshStaticHierarchy } from './static-transforms';
@@ -182,7 +185,7 @@ import {
   recipeFor,
   doorConnector,
   doorLaneOffset,
-  planForSite,
+  SitePlans,
   resolveMurets,
   transformPoint,
   type BuildingPlan,
@@ -481,6 +484,13 @@ export class BabylonVillageScene {
   #harvestVisited = new Set<string>();
   #villageAnchor: Cell = { cellX: 0, cellY: 0 };
   #projectedCells = new ProjectedCells<VillageCell>();
+  #cellIndex = new VillageCellIndex([]);
+  /** The published cells by building; sorted again only when a publication replaces them. */
+  #cells(): VillageCellIndex {
+    const cells = this.#state?.cells;
+    if (cells && this.#cellIndex.cells !== cells) this.#cellIndex = new VillageCellIndex(cells);
+    return this.#cellIndex;
+  }
   #space: WorldSpace | null = null;
   #store: TerrainStore | null = null;
   #renderer: TerrainRenderer | null = null;
@@ -1030,13 +1040,7 @@ export class BabylonVillageScene {
       this.#constructionAction === 'upgrade' &&
       this.#mode === 'village'
     ) {
-      const bounds = this.#canvas.getBoundingClientRect();
-      const pick = this.#scene.pick(
-        event.clientX - bounds.left,
-        event.clientY - bounds.top,
-        (mesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && typeof mesh.metadata?.siteId === 'string',
-      );
-      this.#onBuildingHover(pick.pickedMesh?.metadata?.siteId ?? null);
+      this.#onBuildingHover(this.#siteAtPointer(event)?.id ?? null);
     }
     if (this.#pointerDown?.harvest && this.#pointerDown.pointerId === event.pointerId) {
       event.stopImmediatePropagation();
@@ -2390,9 +2394,10 @@ export class BabylonVillageScene {
       this.#constructionMode = constructionMode;
       this.#updateBuildableGrid(state);
       const planned = state.cells.flatMap((site) => {
-        const plan = planForSite(state, site, (x, y) => this.#store?.ground(x, y)?.height ?? null);
+        const plan = this.#computeSitePlan(state, site);
         return plan ? [{ plan, anchor: site }] : [];
       });
+      this.#sitePlanCache.retain((id) => this.#cells().anchor(id) !== undefined);
       const boundaries = resolveMurets(planned, state.world);
       for (const { plan } of planned) if (plan.murets.length) plan.murets = boundaries.get(plan.id) ?? [];
       const plans = new Map(planned.map(({ plan }) => [plan.id, plan]));
@@ -2400,7 +2405,7 @@ export class BabylonVillageScene {
       for (const site of state.cells) {
         if (site.footprint && !site.building && site.footprint.buildingType !== 'garden') continue;
         const key = site.building?.id ?? site.id;
-        const signature = siteSignature(state, site, {
+        const signature = siteSignature(state, site, site.building ? this.#cells().footprint(site.building.id) : [], {
           murets: plans.get(key)?.murets,
           gardenStage: this.#gardenStages.get(site.id),
           fullGarden: this.#fullGardenSites.has(site.id),
@@ -2468,8 +2473,7 @@ export class BabylonVillageScene {
         freezeStaticHierarchy(mesh);
         this.#selectableMeshes.set(site.id, mesh);
         if (site.building)
-          for (const cell of state.cells.filter((c) => c.footprint?.buildingId === site.building!.id))
-            this.#selectableMeshes.set(cell.id, mesh);
+          for (const cell of this.#cells().footprint(site.building.id)) this.#selectableMeshes.set(cell.id, mesh);
       }
       if (import.meta.env.DEV && new URLSearchParams(location.search).get('barracksPreview') === '1' && this.#space) {
         const placement = barracksPreviewPlacement(state),
@@ -2534,16 +2538,26 @@ export class BabylonVillageScene {
     this.#onSiteSelected(siteId, anchor, inspect);
   }
 
-  #cellAtPointer(event: PointerEvent): Cell | null {
-    if (this.#worldMode === 'construction' && this.#state) {
-      const bounds = this.#canvas.getBoundingClientRect();
-      const occupied = new Map(this.#state.cells.filter((c) => c.building || c.footprint).map((c) => [c.id, c]));
-      const pick = this.#scene.pick(
+  /** The occupied cell whose building or plot is drawn under the pointer. */
+  #siteAtPointer(event: PointerEvent): VillageCell | null {
+    const bounds = this.#canvas.getBoundingClientRect(),
+      cells = this.#cells(),
+      ray = this.#scene.createPickingRay(
         event.clientX - bounds.left,
         event.clientY - bounds.top,
-        (mesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && occupied.has(mesh.metadata?.siteId),
+        Matrix.Identity(),
+        this.#camera,
       );
-      const site = occupied.get(pick.pickedMesh?.metadata?.siteId);
+    const mesh = buildingUnderRay(
+      ray,
+      this.#villageMeshes.filter((m) => cells.occupied(m.metadata?.siteId) !== undefined),
+    );
+    return cells.occupied(mesh?.metadata?.siteId) ?? null;
+  }
+
+  #cellAtPointer(event: PointerEvent): Cell | null {
+    if (this.#worldMode === 'construction' && this.#state) {
+      const site = this.#siteAtPointer(event);
       if (site) return { cellX: site.cellX, cellY: site.cellY };
     }
     const grove = this.#groveCellAtPointer(event);
@@ -3729,7 +3743,18 @@ export class BabylonVillageScene {
     return [...entrance, ...points.slice(firstOutside)];
   }
 
-  /** `planForSite` of a building for the figures' paths, once per publication and ground version:
+  readonly #sitePlanCache = new SitePlans();
+  #computeSitePlan(state: VillageState, site: VillageCell): BuildingPlan | null {
+    if (!site.building) return null;
+    return this.#sitePlanCache.get(
+      state,
+      site,
+      this.#cells().footprint(site.building.id),
+      (x, y) => this.#store?.ground(x, y)?.height ?? null,
+    );
+  }
+
+  /** The plan of a building for the figures' paths, once per publication and ground version:
    * the leisure spokes asked it twice per home and per lane, about 240 plans on Bressuire. */
   #sitePlans: { state: VillageState | null; ground: string; plans: Map<VillageCell, BuildingPlan | null> } = {
     state: null,
@@ -3742,7 +3767,7 @@ export class BabylonVillageScene {
       this.#sitePlans = { state: this.#state, ground, plans: new Map() };
     let plan = this.#sitePlans.plans.get(site);
     if (plan === undefined) {
-      plan = planForSite(this.#state!, site, (x, y) => this.#store?.ground(x, y)?.height ?? null);
+      plan = this.#computeSitePlan(this.#state!, site);
       this.#sitePlans.plans.set(site, plan);
     }
     return plan;
@@ -3752,7 +3777,7 @@ export class BabylonVillageScene {
   readonly #walker = villageWalker();
 
   #leisurePath(buildingId: string, path: TravelCell[], lane?: DoorLane): Array<Vector3 & { lane?: DoorLane }> {
-    const building = this.#state?.cells.find((c) => c.building?.id === buildingId);
+    const building = this.#cells().anchor(buildingId);
     if (!building || !this.#space) return [];
     if (path.some((p) => !Number.isInteger(p.cellX) || !Number.isInteger(p.cellY))) return this.#pathPoints(path);
     const factoryPlan = this.#sitePlan(building);
@@ -3777,7 +3802,7 @@ export class BabylonVillageScene {
 
   /** Way from behind the door of a house. */
   #homePath(buildingId: string, path: TravelCell[]): Vector3[] {
-    const building = this.#state?.cells.find((c) => c.building?.id === buildingId),
+    const building = this.#cells().anchor(buildingId),
       points = this.#pathPoints(path);
     if (!building) return points;
     const factoryPlan = this.#sitePlan(building);
@@ -3859,7 +3884,7 @@ export class BabylonVillageScene {
       this.#travelDerived.inputs = inputs;
       return;
     }
-    const accesses = state.cells.flatMap((c) => (c.building ? buildingAccesses(state, c.building.id) : []));
+    const accesses = allBuildingAccesses(state);
     this.#infrastructureBarriers = state.infrastructure
       ? infrastructureBlockedPixels(state.infrastructure, state.world, accesses)
       : new Set();
@@ -4307,7 +4332,7 @@ export class BabylonVillageScene {
   }
 
   #siteGround(site: VillageCell): number {
-    const cells = site.building ? this.#state!.cells.filter((c) => c.footprint?.buildingId === site.building!.id) : [];
+    const cells = site.building ? this.#cells().footprint(site.building.id) : [];
     return Math.max(...(cells.length ? cells : [site]).map((c) => this.#store?.ground(c.cellX, c.cellY)?.height ?? 0));
   }
   #groundKey(): string {
@@ -4407,7 +4432,7 @@ export class BabylonVillageScene {
   }
 
   #universityCentre(site: VillageCell): Vector3 {
-    const cells = this.#state!.cells.filter((c) => c.footprint?.buildingId === site.building!.id);
+    const cells = this.#cells().footprint(site.building!.id);
     const dx = cells.map((c) => delta(c.cellX, site.cellX, this.#state!.world.widthCells));
     const dz = cells.map((c) => delta(c.cellY, site.cellY, this.#state!.world.heightCells));
     const heights = cells.map((c) => this.#store?.ground(c.cellX, c.cellY)?.height ?? 0);

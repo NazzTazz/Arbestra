@@ -14,10 +14,13 @@ export interface SiteSignatureContext {
  * cached meshes, and rebuilding them all on the next update cost 3 to 13 s on a
  * 66-building village (garden kit arrival, 28 October).
  */
-export function siteSignature(state: VillageState, site: VillageCell, context: SiteSignatureContext): string {
-  const footprint = site.building
-    ? state.cells.filter((c) => c.footprint?.buildingId === site.building!.id).map((c) => [c.cellX, c.cellY])
-    : [];
+export function siteSignature(
+  state: Pick<VillageState, 'world' | 'science'>,
+  site: VillageCell,
+  footprintCells: readonly VillageCell[],
+  context: SiteSignatureContext,
+): string {
+  const footprint = footprintCells.map((c) => [c.cellX, c.cellY]);
   const garden = site.building?.type === 'garden' || site.footprint?.buildingType === 'garden';
   return JSON.stringify([
     state.world.id,

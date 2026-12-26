@@ -67,7 +67,7 @@ export interface BuildingRecipe {
 export interface PlanInput {
   id: string;
   anchor: { cellX: number; cellY: number };
-  cells: { cellX: number; cellY: number }[];
+  cells: readonly { cellX: number; cellY: number }[];
   world: { widthCells: number; heightCells: number };
   recipe: BuildingRecipe;
   quarterTurns?: number;
@@ -574,15 +574,63 @@ export function recipeFor(
     sourceLevels: building.targetLevel !== null ? (base.id !== 'town-hall' && building.level === 2 ? 2 : 1) : 0,
   };
 }
-export function planForSite(
+type GroundHeight = (x: number, y: number) => number | null;
+export function planForSite(state: VillageState, site: VillageCell, ground?: GroundHeight): BuildingPlan | null {
+  const input = sitePlanInput(
+    state,
+    site,
+    () => state.cells.filter((c) => c.footprint?.buildingId === site.building!.id),
+    ground,
+  );
+  return input && buildingPlan(input);
+}
+/** Plans of the village's buildings, kept while nothing they are computed from changes:
+ * one entry per building, replaced in place, dropped by `retain` with its building. */
+export class SitePlans {
+  /** Plans actually computed, for the tests. */
+  computed = 0;
+  readonly #plans = new Map<string, { key: string; plan: BuildingPlan }>();
+  get size(): number {
+    return this.#plans.size;
+  }
+  /** `footprint`: the building's cells. The result is the caller's to reassign fields on, not to edit in depth. */
+  get(
+    state: VillageState,
+    site: VillageCell,
+    footprint: readonly VillageCell[],
+    ground: GroundHeight,
+  ): BuildingPlan | null {
+    const input = sitePlanInput(state, site, () => footprint, ground);
+    if (!input) return null;
+    const at = (c: { cellX: number; cellY: number }) => [c.cellX, c.cellY],
+      key = JSON.stringify({
+        ...input,
+        anchor: at(input.anchor),
+        cells: input.cells.map(at),
+        world: [input.world.widthCells, input.world.heightCells],
+      });
+    let entry = this.#plans.get(input.id);
+    if (entry?.key !== key) {
+      this.computed++;
+      entry = { key, plan: buildingPlan(input) };
+      this.#plans.set(input.id, entry);
+    }
+    return { ...entry.plan };
+  }
+  retain(has: (buildingId: string) => boolean): void {
+    for (const id of this.#plans.keys()) if (!has(id)) this.#plans.delete(id);
+  }
+}
+function sitePlanInput(
   state: VillageState,
   site: VillageCell,
-  ground?: (x: number, y: number) => number | null,
-): BuildingPlan | null {
+  cellsOf: () => readonly VillageCell[],
+  ground?: GroundHeight,
+): PlanInput | null {
   if (!site.building) return null;
   const resolved = recipeFor(site.building);
   if (!resolved) return null;
-  const cells = state.cells.filter((c) => c.footprint?.buildingId === site.building!.id);
+  const cells = cellsOf();
   const footprint = cells.length ? cells : [site];
   const heights = footprint.map((c) => {
     const height = ground?.(c.cellX, c.cellY);
@@ -593,7 +641,7 @@ export function planForSite(
   });
   // This renders an already accepted building on a rigid foundation. It does
   // not authorize its footprint or apply any terrain modification.
-  return buildingPlan({
+  return {
     id: site.building.id,
     anchor: site,
     cells: footprint,
@@ -602,7 +650,7 @@ export function planForSite(
     heights: ground ? [Math.max(...heights)] : heights,
     quarterTurns: site.building.visualLayout!.quarterTurns,
     offset: site.building.visualLayout!.offset,
-  });
+  };
 }
 export function planFocus(state: VillageState, site: VillageCell, plan: BuildingPlan) {
   return {
@@ -794,7 +842,8 @@ export function resolveMurets(
   items: { plan: BuildingPlan; anchor: { cellX: number; cellY: number } }[],
   world: { widthCells: number; heightCells: number },
 ): Map<string, WallSegment[]> {
-  const result = new Map(items.map((i) => [i.plan.id, [] as WallSegment[]]));
+  const result = new Map(items.map((i) => [i.plan.id, [] as WallSegment[]])),
+    byId = new Map(items.map((i) => [i.plan.id, i]));
   type Edge = {
     owner: string;
     axis: 'x' | 'z';
@@ -877,7 +926,7 @@ export function resolveMurets(
         .sort((a, b) => (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0));
       if (!owners.length) continue;
       const e = owners[0]!,
-        item = items.find((i) => i.plan.id === e.owner)!,
+        item = byId.get(e.owner)!,
         { plan, anchor } = item;
       const centre = transformPoint(plan, { x: 0, y: 0, z: 0 }),
         cx = centre.x + anchor.cellX * CELL_UNITS,
