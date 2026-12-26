@@ -13,17 +13,17 @@ Ce fichier décrit les environnements et les repères durables. **Le travail à 
 | Qu'est-ce qui est livré aux joueurs ? | [Changelog des versions alpha](docs/CHANGELOG-ALPHA.md) |
 | Comment travailler ici ? | [AGENTS.md](AGENTS.md), « Tickets et pull requests » |
 
-## Point de reprise (nuit du 25 au 26 décembre)
+## Point de reprise (26 décembre, après la livraison de l'alpha)
 
-- **À reprendre en premier** : la recette de « Envoyer un cartographe » ([nᵒ 63](https://github.com/NazzTazz/Arbestra/issues/63), [PR 67](https://github.com/NazzTazz/Arbestra/pull/67)). CI et e2e verts ; la fusion attend l'accord de Tristan.
-- **Pour la servir** : `corepack pnpm dev` dans le dépôt principal, puis, dans `../Arbestra-trajets-b/apps/world-web` (branche `feat/envoyer-cartographe`), `corepack pnpm exec vite --port 5184 --strictPort --mode development` ; page `http://localhost:5184/?world=rc1-dev`. Le village Bressuire a reçu Mathématiques 2 et Géographie 2 en base locale.
-- **Ensuite** : la prochaine alpha ([nᵒ 16](https://github.com/NazzTazz/Arbestra/issues/16)), puis l'ordre de la [feuille de route](docs/ROADMAP-2027.md), §4.
-- Serveurs de dev arrêtés le 26 décembre.
+- **Alpha `2026.12.26.1` livrée** le 26 décembre ([nᵒ 16](https://github.com/NazzTazz/Arbestra/issues/16)). Reste un passage de Tristan dans le navigateur, sur l'alpha elle-même.
+- **À reprendre en premier** : la fluidité, en une tranche. Chargement d'un grand village ([nᵒ 12](https://github.com/NazzTazz/Arbestra/issues/12)) et gels de la mise à jour de la scène ([nᵒ 74](https://github.com/NazzTazz/Arbestra/issues/74), profil et correction proposée).
+- **Ensuite** : l'ordre de la [feuille de route](docs/ROADMAP-2027.md), §4.
 
 ## Environnements
 
-- **Alpha** : `alpha-2026.11.05.1` (migrations jusqu'à 081). `main` a beaucoup d'avance, dont les migrations 082 à 087 : un correctif d'urgence part donc de ce tag, pas de `main`.
-- **Staging** : `staging-2026.12.25.3` (25 décembre, commit `ba42555`, trajets entre villages accélérés et présentation par calques, en plus des trajets de village A et B, des chantiers animés, de la nouvelle scierie et du moulin au vent ; migrations jusqu'à 087 ; mesures sous charge [faites le 25 décembre](docs/TEST-DE-CHARGE.md), §14 à §17 ; `main` a depuis reçu la correction d'un interblocage, [PR 66](https://github.com/NazzTazz/Arbestra/pull/66), pas encore sur staging ; mondes `charge-1` à `charge-5` avec 50 bots aux gros villages) ; sa base est une **copie de l'alpha du 10 décembre** (banc de mesure du rendu : monde renommé « Copie Alpha », sessions vidées) ; l'ancienne base (village Test forgé à 4 509 cohortes, bots du test de charge) est conservée sur le VPS sous `arbestra_staging_old_20261210` ; campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
+- **Alpha** : `alpha-2026.12.26.1` (commit `174827e`, migrations jusqu'à 087). La base d'avant la livraison est gardée sur le VPS sous `arbestra_alpha_old_20261226151819` : à supprimer à la main, avec l'accord de Tristan. Y revenir ferait perdre ce que les joueurs ont fait depuis.
+- **Staging** : `staging-2026.12.26.2`, même commit que l'alpha ; base **copiée de l'alpha le 26 décembre** (monde renommé « Copie Alpha », sessions vidées : il faut se reconnecter, avec son compte de l'alpha). Bases gardées sur le VPS : `arbestra_staging_old_20261226` (celle d'avant l'essai, avec le village Debug garni et les mondes `charge-1` à `charge-5`), `arbestra_staging_old_20261226150932` (la copie avant migrations) et `arbestra_staging_old_20261210` (village Test forgé à 4 509 cohortes). Campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
+- **Déploiement** : le VPS exécute depuis le 26 décembre le script qui migre une copie puis inverse les bases ([procédure](docs/DEPLOIEMENT-VPS.md#migrations--copie-puis-inversion-des-bases)). L'ancien script est gardé dans `/root/arbestra-deploy.avant-20261226`.
 - **Dev local** : API lancée avec `JOURNEY_ENABLED=1` (journal des parcours actif) ; pour une recette, script `dev:recette` de l'API (sans surveillance de fichiers, donc sans redémarrage intempestif) ; migrations du dépôt jusqu'à 087 (prochain numéro libre : 088) ; `rc1-dev` converti en sommets partagés le 31 octobre comme l'alpha (sauvegarde préalable dans `../arbestra-backups/`).
 - **Poste de secours (PC de Marie, à partir du 9 novembre)** : installation par `scripts/dev-setup-windows.ps1` ([guide](docs/GUIDE-DEVELOPPEUR.md) §9) ; base dev du 9 novembre dans `../arbestra-backups/dev-2026-11-09-pc-marie.dump` (39 Mo, hors dépôt, à copier à la main ; option `-Dump`) ; études herbe et scierie poussées sur `etude/tuiles-herbe` et `etude/scierie-factory`.
 
