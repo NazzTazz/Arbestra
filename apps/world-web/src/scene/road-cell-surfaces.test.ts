@@ -372,6 +372,64 @@ describe('road cell sectors', () => {
     });
   });
 
+  it('finishes its waiting work behind the loading cover, in bounded slices', () => {
+    withScene((scene) => {
+      const space = new WorldSpace(64, 64, { cellX: 20, cellY: 20 }),
+        surfaces = new RoadCellSurfaces(scene);
+      // Every call to the clock takes 5 ms: a slice stops after a few cells.
+      let clock = 0;
+      const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 5));
+      try {
+        const cells = Array.from({ length: 24 }, (_, i) => cell(2 + i, 2, 'rubble', true));
+        surfaces.update(cells, space, relief, options());
+        expect(surfaces.pending).toBe(true);
+        let slices = 0;
+        for (let done = false; !done; slices++) {
+          expect(slices).toBeLessThan(cells.length);
+          const before = surfaces.stats.jobs;
+          done = surfaces.advance();
+          expect(surfaces.stats.jobs - before).toBeLessThanOrEqual(6);
+        }
+        expect(slices).toBeGreaterThan(1);
+        expect(surfaces.pending).toBe(false);
+        expect(surfaces.stats.jobs).toBe(cells.length);
+        // Nothing left: asking again costs nothing.
+        expect(surfaces.advance()).toBe(true);
+        expect(surfaces.stats.jobs).toBe(cells.length);
+      } finally {
+        now.mockRestore();
+      }
+      surfaces.dispose();
+    });
+  });
+
+  it('makes the tiles of a village ahead, one per task, without any ground', () => {
+    vi.useFakeTimers();
+    try {
+      withScene((scene) => {
+        const space = new WorldSpace(64, 64, { cellX: 20, cellY: 20 }),
+          surfaces = new RoadCellSurfaces(scene);
+        // A west-east street of paved cells: two ends and one straight tile, whatever its length.
+        const cells = Array.from({ length: 12 }, (_, i) => cell(4 + i, 8, 'stone-1', false));
+        surfaces.prepareTiles(cells, { widthCells: 64, heightCells: 64 });
+        expect(surfaces.pendingTiles).toBe(3);
+        vi.advanceTimersToNextTimer();
+        expect(surfaces.pendingTiles).toBe(2);
+        vi.runAllTimers();
+        expect(surfaces.pendingTiles).toBe(0);
+        expect(surfaces.meshes).toHaveLength(0);
+        expect(surfaces.stats.groundReads).toBe(0);
+        surfaces.update(cells, space, relief, options());
+        surfaces.settle();
+        expect(surfaces.stats.jobs).toBe(cells.length);
+        expect(surfaces.stats.tilesBuilt).toBe(0);
+        surfaces.dispose();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('builds new sectors late when the update has no time left, but replaces a drawn sector at once', () => {
     withScene((scene) => {
       const space = new WorldSpace(64, 64, { cellX: 20, cellY: 20 }),

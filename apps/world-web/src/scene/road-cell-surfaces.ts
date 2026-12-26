@@ -37,6 +37,8 @@ export const isSectorSurface = (surface: RoadCellSurface) => surface === 'earth'
 export const SECTOR_CELLS = 8;
 /** Une tranche de travail différé s'arrête dès qu'elle a pris ce temps (ms), pour laisser passer les images. */
 export const SLICE_MS = 4;
+/** The same behind the loading cover, where no frame is waited for (ms). */
+export const COVERED_SLICE_MS = 30;
 /** Une mise à jour construit tout de suite les secteurs neufs jusqu'à ce temps (ms), le reste suit par tranches. */
 export const SYNC_BUDGET_MS = 12;
 /**
@@ -263,6 +265,9 @@ export class RoadCellSurfaces {
   #timer: ReturnType<typeof setTimeout> | null = null;
   #prewarm: Array<[RoadTileShape, RoadCellSurface, boolean]> = [];
   #prewarmTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The turned tiles that the first drawing will use, while the ground is awaited. */
+  #tiles: Array<Parameters<typeof roadTileOnGround>> = [];
+  #tilesTimer: ReturnType<typeof setTimeout> | null = null;
   /** Compteurs pour les tests et les mesures. */
   readonly stats = { updates: 0, sectorsBuilt: 0, groundReads: 0, jobs: 0, tilesBuilt: 0, slices: [] as string[] };
   constructor(scene: Scene) {
@@ -731,6 +736,39 @@ export class RoadCellSurfaces {
       });
     }
   }
+  /**
+   * Makes the tiles these cells use, one per task: they depend on no ground, so the loading does it while the ground
+   * is awaited (about a third of the road cells' cost, #12). A tile missed here is made when a cell first needs it.
+   */
+  prepareTiles(cells: readonly Cell[], world: { widthCells: number; heightCells: number }) {
+    const keys = new Set(cells.map((c) => c.cellX + ':' + c.cellY)),
+      tiles = new Map<string, Parameters<typeof roadTileOnGround>>();
+    for (const cell of cells) {
+      if (isSectorSurface(cell.surface) && !cell.sidewalks) continue;
+      const { shape, quarterTurns } = roadTileFor(roadCellMask((key) => keys.has(key), cell.cellX, cell.cellY, world));
+      tiles.set([shape, cell.surface, cell.sidewalks, quarterTurns].join(':'), [
+        shape,
+        cell.surface,
+        cell.sidewalks,
+        quarterTurns,
+      ]);
+    }
+    this.#tiles = [...tiles.values()];
+    this.#scheduleTiles();
+  }
+  /** Tiles asked by `prepareTiles` and not made yet. */
+  get pendingTiles(): number {
+    return this.#tiles.length;
+  }
+  #scheduleTiles() {
+    if (this.#tilesTimer !== null || !this.#tiles.length) return;
+    this.#tilesTimer = setTimeout(() => {
+      this.#tilesTimer = null;
+      const next = this.#tiles.shift();
+      if (next) roadTileOnGround(...next);
+      this.#scheduleTiles();
+    }, 0);
+  }
   /** Les autres formes du style d'une tuile de pierre sont préparées une par tâche, pour qu'une pose suivante n'en construise aucune. */
   #queuePrewarm(surface: RoadCellSurface, sidewalks: boolean) {
     if (this.#prewarm.some(([, a, b]) => a === surface && b === sidewalks)) return;
@@ -801,11 +839,20 @@ export class RoadCellSurfaces {
       if (performance.now() - started >= budget) return;
     }
   }
+  /** One slice of the waiting work, now; true when none is left. For the frames behind the loading cover. */
+  advance(budget = COVERED_SLICE_MS): boolean {
+    if (this.#hasWork()) this.#slice(budget);
+    return !this.#hasWork();
+  }
   /** Fait tout de suite le travail en attente (tests, captures). */
   settle() {
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = null;
     this.#slice(Infinity);
+  }
+  /** Some sector is not finished. */
+  get pending(): boolean {
+    return this.#hasWork();
   }
   /** Nombre de secteurs neufs dont la construction n'a pas commencé. */
   get pendingSectors(): number {
@@ -870,8 +917,10 @@ export class RoadCellSurfaces {
   dispose(): void {
     if (this.#timer !== null) clearTimeout(this.#timer);
     if (this.#prewarmTimer !== null) clearTimeout(this.#prewarmTimer);
-    this.#timer = this.#prewarmTimer = null;
+    if (this.#tilesTimer !== null) clearTimeout(this.#tilesTimer);
+    this.#timer = this.#prewarmTimer = this.#tilesTimer = null;
     this.#prewarm = [];
+    this.#tiles = [];
     this.#clear();
     for (const material of this.#materials.values()) material.dispose();
     this.#materials.clear();
