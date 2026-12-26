@@ -8,6 +8,7 @@ const complete = (): InitialLoadEvidence => ({
   buildingsPending: false,
   buildingsFailed: false,
   routesPrepared: true,
+  roadCellsPending: false,
   rendered: true,
 });
 it('keeps the village covered until real terrain, buildings, roads and a frame are available', () => {
@@ -18,6 +19,7 @@ it('keeps the village covered until real terrain, buildings, roads and a frame a
     { ...complete(), detailsPending: 1 },
     { ...complete(), buildingsPending: true },
     { ...complete(), routesPrepared: false },
+    { ...complete(), roadCellsPending: true },
     { ...complete(), rendered: false },
     { ...complete(), terrainFailed: true },
     { ...complete(), buildingsFailed: true },

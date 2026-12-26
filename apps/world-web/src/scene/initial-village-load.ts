@@ -12,6 +12,8 @@ export interface InitialLoadEvidence {
   buildingsPending: boolean;
   buildingsFailed: boolean;
   routesPrepared: boolean;
+  /** Road cells still without their curbs or stone: they used to appear up to 6 s after the reveal (#12). */
+  roadCellsPending: boolean;
   rendered: boolean;
 }
 
@@ -29,7 +31,7 @@ export class InitialVillageLoad {
             ? 'buildings'
             : !e.routesPrepared
               ? 'routes'
-              : !e.rendered
+              : !e.rendered || e.roadCellsPending
                 ? 'render'
                 : 'ready';
     const error = e.terrainFailed

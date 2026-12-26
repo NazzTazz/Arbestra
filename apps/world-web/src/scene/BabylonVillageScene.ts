@@ -1845,7 +1845,11 @@ export class BabylonVillageScene {
           }
           if (progress.phase !== 'render' || progress.error) return;
           // One hidden frame asks for the shaders; the next one is drawn when all are there, and reveals.
-          if (this.#initialReadiness && !this.#initialReadiness.check(now)) return;
+          // The curbs and stone of the road cells are laid meanwhile.
+          if (this.#initialReadiness) {
+            if (this.#roadCellSurfaces && !this.#roadCellSurfaces.advance()) return;
+            if (!this.#initialReadiness.check(now)) return;
+          }
         } else this.#loadOverview(now);
         if (this.#space && this.#state) {
           const blend = Math.max(0, Math.min(1, (this.#camera.radius - 110) / 50));
@@ -2155,6 +2159,7 @@ export class BabylonVillageScene {
       buildingsPending: this.#buildingJobs.length > 0 || assets.includes('loading'),
       buildingsFailed: assets.includes('error'),
       routesPrepared: this.#initialRoutesReady,
+      roadCellsPending: this.#roadCellSurfaces?.pending ?? false,
       rendered,
     });
     if (this.#initialFailure) progress.error = this.#initialFailure;
@@ -2368,6 +2373,13 @@ export class BabylonVillageScene {
         // A big village publishes faster than its routes are prepared: resetting
         // them here kept its loading screen up forever (Pinkystan, 26 October).
         if (this.#initialRoutesReady) this.#initialRoutesStale = true;
+        if (state.roadCells?.length && !this.#roadCellSurfaces && this.#space) {
+          this.#roadCellSurfaces = new RoadCellSurfaces(this.#scene);
+          this.#roadCellSurfaces.prepareTiles(state.roadCells, {
+            widthCells: this.#space.width,
+            heightCells: this.#space.height,
+          });
+        }
       }
       this.#canvas.dataset.buildingCount = String(state.cells.filter((site) => site.building).length);
       this.#canvas.dataset.completedBuildingCount = String(
