@@ -119,7 +119,29 @@ Les lobbies et clients jeu sont accessibles sans authentification HTTP préalabl
 
 ## Séquence et récupération
 
-Le contrôleur root installé depuis le dépôt n'exécute aucun script uploadé comme root. Il vérifie checksum, identité, contenu et chemins de l'archive ; l'extraction et les migrations tournent sous l'UID applicatif. Il arrête API et générateur, sauvegarde la base en format custom, vérifie le catalogue de sauvegarde, applique les migrations compilées, accorde les droits DML, commute le lien et redémarre. Les vérifications portent sur le démarrage API/workers, une requête SQL réelle avec le rôle applicatif et les services. La recette navigateur reste nécessaire pour accepter une version de jeu ; `/api/health` seul ne prouve pas la fluidité ni la santé métier complète.
+Le contrôleur root installé depuis le dépôt n'exécute aucun script uploadé comme root. Il vérifie checksum, identité, contenu et chemins de l'archive ; l'extraction et les migrations tournent sous l'UID applicatif. Il arrête API et générateur, sauvegarde la base en format custom, vérifie le catalogue de sauvegarde, applique les migrations compilées (sur une copie de la base s'il y en a de nouvelles, voir ci-dessous), accorde les droits DML, commute le lien et redémarre. Les vérifications portent sur le démarrage API/workers, une requête SQL réelle avec le rôle applicatif et les services. La recette navigateur reste nécessaire pour accepter une version de jeu ; `/api/health` seul ne prouve pas la fluidité ni la santé métier complète.
+
+### Migrations : copie puis inversion des bases
+
+Décidé par Tristan le 26 décembre 2026. Dès que la version apporte une migration, services arrêtés et sauvegarde faite :
+
+1. la base est copiée (`arbestra_<env>_next_<date>`, `CREATE DATABASE … TEMPLATE`), avec son propriétaire et ses droits d'accès ;
+2. les migrations et les droits du rôle applicatif s'appliquent à la copie ;
+3. les deux noms sont échangés dans une seule transaction : la copie devient `arbestra_<env>`, l'ancienne base `arbestra_<env>_old_<date>` ;
+4. les services redémarrent sur la nouvelle version.
+
+| Échec | Ce que fait le script |
+|---|---|
+| Copie ou migration | supprime la copie, relance l'ancienne version ; la base d'origine n'a pas été touchée |
+| Démarrage ou contrôles de la nouvelle version | échange de nouveau les noms, relance l'ancienne version ; la base migrée reste sous `arbestra_<env>_failed_<date>`, avec les éventuelles actions de joueurs faites entre-temps |
+
+- **Rien n'est supprimé automatiquement** en dehors d'une copie ratée. Les bases `_old_` et `_failed_` se suppriment à la main, après accord. Chacune occupe la place d'une base entière.
+- Revenir à l'ancienne base une fois les joueurs revenus ferait perdre tout ce qu'ils ont fait depuis.
+- Refus avant tout arrêt : s'il n'y a pas la place d'une copie en plus de 1,5 Gio, ou si un réglage est attaché à la base (`ALTER DATABASE … SET`), car une copie ne le garde pas.
+- Une connexion restée ouverte sur la base fait échouer la copie : fermer les sessions `psql` avant de livrer.
+- Une version sans nouvelle migration ne copie rien.
+- Tests : `ops/deploy/test_deploy.py`, sur un PostgreSQL jetable, exécutés par la CI.
+- **Installation** : le VPS exécute `/usr/local/sbin/arbestra-deploy`, copie de `ops/deploy/deploy.py`. Fusionner ce fichier ne change rien sur le VPS tant que cette copie n'est pas remplacée à la main.
 
 En cas d'échec, l'ancien code est rétabli automatiquement **seulement si la liste des migrations n'a pas changé** et qu'une ancienne release existe. Sinon les services restent arrêtés : examiner logs, schéma et sauvegarde avant réparation. Aucun rollback SQL ni reset automatique. Pour une migration appliquée partiellement hors transaction, même une liste identique demande une revue avant réutilisation ; les migrations doivent rester transactionnelles et conservatrices.
 
