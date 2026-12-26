@@ -12,8 +12,8 @@ import type { Release } from './releases.js';
  */
 export const RELEASE_NOTES: readonly Release[] = [
   {
-    id: 'alpha-2026.12.27.1',
-    date: '2026-12-27',
+    id: 'alpha-2026.12.26.1',
+    date: '2026-12-26',
     items: [
       {
         title: 'Vos bâtisseurs se montrent enfin',

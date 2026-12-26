@@ -4,7 +4,7 @@ Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de l
 
 Mis à jour le 26 décembre 2026.
 
-## alpha-2026.12.27.1 — à venir (nom et date à confirmer au tag)
+## alpha-2026.12.26.1 — 26 décembre 2026
 
 - **Chantiers animés** : maisons, scierie, tailleur de pierre, université et marché de l'hôtel de ville se construisent pièce par pièce, avec leurs bâtisseurs et leurs réserves. Une amélioration ne démonte que ce qui change.
 - **Nouvelle scierie** : trois niveaux bien distincts (fosse de sciage, halle, moulin à vent) ; les ailes du moulin suivent la force du vent.
