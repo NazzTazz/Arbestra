@@ -22,7 +22,8 @@ export function SciencePanel({
   science,
   villageId,
   buildingId,
-  target,
+  hall,
+  place,
   pending,
   expeditions,
   serverNow,
@@ -37,16 +38,18 @@ export function SciencePanel({
   expeditions: ReadonlyArray<{ receipt?: ExpeditionReceipt; message?: string; intent?: { commandId: string } }>;
   serverNow: number;
   error: string | null;
-  target: { cellX: number; cellY: number };
+  hall: { cellX: number; cellY: number };
+  /** The last resource inspected, surveyed or not, with the budget its mission needs. */
+  place: { cellX: number; cellY: number; budgetSeconds: number } | null;
   onCommand: (command: ScienceCommand) => void;
   onClose: () => void;
 }) {
   const campuses = science.universities.filter((u) => u.villageId === villageId);
   const [chosen, setChosen] = useState(buildingId ?? campuses[0]?.buildingId ?? '');
   const [workers, setWorkers] = useState(1);
-  const [x, setX] = useState(target.cellX),
-    [y, setY] = useState(target.cellY),
-    [budget, setBudget] = useState(10);
+  const [x, setX] = useState((place ?? hall).cellX),
+    [y, setY] = useState((place ?? hall).cellY),
+    [budget, setBudget] = useState(place ? Math.ceil(place.budgetSeconds / 60) : 10);
   const campus = campuses.find((u) => u.buildingId === chosen) ?? campuses[0];
   return (
     <section className="science-panel" role="dialog" aria-label="Arbre des connaissances">
@@ -180,15 +183,18 @@ export function SciencePanel({
           <p>
             {science.cartographers} cartographe(s) formé(s) · {science.surveyedPlaces} lieux relevés
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setX(target.cellX);
-              setY(target.cellY);
-            }}
-          >
-            Utiliser le lieu sélectionné · {target.cellX}, {target.cellY}
-          </button>
+          {place && (
+            <button
+              type="button"
+              onClick={() => {
+                setX(place.cellX);
+                setY(place.cellY);
+                setBudget(Math.ceil(place.budgetSeconds / 60));
+              }}
+            >
+              Utiliser le lieu sélectionné · {place.cellX}, {place.cellY}
+            </button>
+          )}
           {campus && (
             <button
               type="button"

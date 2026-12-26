@@ -1,0 +1,293 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { DepositDetails, ExpeditionReceipt, ScienceState, VillageState } from '@arbestra/contracts';
+import {
+  cartographerOffer,
+  countdown,
+  departureNews,
+  missionBudgetSeconds,
+  returnNews,
+  type CartographerOffer,
+  type Departure,
+} from './cartographer';
+import { DepositPanel } from './PlayerPanels';
+import { SciencePanel } from './SciencePanel';
+import { loneResource } from './use-harvest-tool';
+
+const NOW = Date.parse('2026-12-26T12:00:00.000Z'),
+  at = (seconds: number) => new Date(NOW + seconds * 1000).toISOString(),
+  target = { cellX: 40, cellY: 10 };
+type Cohort = NonNullable<VillageState['village']['population']['cohorts']>[number];
+type Activity = ScienceState['activities'][number];
+const cohort = (over: Partial<Cohort> = {}): Cohort => ({
+  id: 'c1',
+  memberCount: 1,
+  activity: 'idle',
+  restBuildingId: null,
+  restingSince: null,
+  assignmentId: null,
+  cartographer: true,
+  ...over,
+});
+const activity = (over: Partial<Activity> = {}): Activity => ({
+  id: 'a1',
+  villageId: 'v1',
+  buildingId: null,
+  kind: 'exploration',
+  programCode: null,
+  workerCount: 1,
+  startedAt: at(-30),
+  completesAt: at(200),
+  path: [],
+  target,
+  ...over,
+});
+function view(geography: number, cohorts: Cohort[] = [cohort()], activities: Activity[] = []): VillageState {
+  return {
+    world: { id: 'w1', widthCells: 512, heightCells: 256 },
+    village: { id: 'v1', anchorCellX: 10, anchorCellY: 10, population: { cohorts } },
+    science: {
+      levels: { mathematics: 0, geography, astronomy: 0 },
+      // The player's other villages have theirs: never enough to send one from here.
+      cartographers: 3,
+      surveyedPlaces: 0,
+      activities,
+      universities: [],
+      programs: [],
+      villageReports: [],
+      solarObservations: { since: null, readyAt: null, complete: false },
+    },
+  } as unknown as VillageState;
+}
+const receipt = (over: object = {}) =>
+  ({
+    kind: 'expedition-receipt',
+    commandId: 'e1',
+    worldId: 'w1',
+    villageId: 'v1',
+    version: 1,
+    receivedAt: at(0),
+    requestedTarget: target,
+    status: 'pending',
+    ...over,
+  }) as ExpeditionReceipt;
+const offer = (state: VillageState, unknown = true, departures: Departure[] = []) =>
+  cartographerOffer(state, target, unknown, departures, NOW);
+
+describe('what the sheet of a resource offers', () => {
+  it('sends an exploration to unknown lands, with Geography 2 and a free cartographer', () => {
+    expect(offer(view(2))).toEqual({
+      kind: 'ready',
+      command: { action: 'explore', target, budgetSeconds: 600 },
+    });
+  });
+  it('sends a survey to a known place too far away, from Geography 1', () => {
+    expect(offer(view(1), false)).toEqual({
+      kind: 'ready',
+      command: { action: 'survey', target, budgetSeconds: 600 },
+    });
+  });
+  it('asks for Geography 2 before unknown lands, even with Geography 1 or without any science', () => {
+    const missing = {
+      kind: 'missing',
+      message: 'Ces terres sont inconnues. Il faut Géographie 2, à l’Université, pour y envoyer un cartographe.',
+      university: true,
+    };
+    expect(offer(view(1))).toEqual(missing);
+    expect(offer({ ...view(0), science: undefined } as unknown as VillageState)).toEqual(missing);
+  });
+  it('asks for Geography 1 before a place too far away', () => {
+    expect(offer(view(0), false)).toEqual({
+      kind: 'missing',
+      message: 'C’est trop loin. Il faut Géographie 1, à l’Université, pour faire relever ce lieu.',
+      university: true,
+    });
+  });
+  it('says that this village has no cartographer, whatever the other villages have', () => {
+    expect(offer(view(2, [cohort({ cartographer: false })]))).toEqual({
+      kind: 'missing',
+      message: 'Ce village n’a pas de cartographe. En former un prend 10 minutes à l’Université.',
+      university: true,
+    });
+  });
+  it('waits for the cartographer in training instead of asking for one', () => {
+    const training = activity({ kind: 'training', target: null, completesAt: at(130) });
+    expect(offer(view(2, [], [training]))).toMatchObject({
+      message: 'Ton cartographe est en formation, prêt dans 3 min.',
+      university: false,
+    });
+    // One trained elsewhere does not count.
+    expect(offer(view(2, [], [{ ...training, villageId: 'v2' }]))).toMatchObject({ university: true });
+  });
+  it('says that the cartographers are away or asleep, and sends the one who is free', () => {
+    const away = cohort({ activity: 'working', assignmentId: 'a9' }),
+      asleep = cohort({ id: 'c2', activity: 'resting' });
+    expect(offer(view(2, [away, asleep]))).toEqual({
+      kind: 'missing',
+      message: 'Tes cartographes sont en mission ou se reposent.',
+      university: false,
+    });
+    expect(offer(view(2, [away, asleep, cohort({ id: 'c3' })])).kind).toBe('ready');
+  });
+  it('offers nothing to click while a mission to this place is prepared or on its way', () => {
+    const preparing = { kind: 'engaged', message: 'Le cartographe prépare son départ…' };
+    expect(offer(view(2), true, [{ intent: { commandId: 'e1', target } }])).toEqual(preparing);
+    expect(offer(view(2), true, [{ receipt: receipt() }])).toEqual(preparing);
+    expect(offer(view(2), true, [{ receipt: receipt({ requestedTarget: { cellX: 41, cellY: 10 } }) }]).kind).toBe(
+      'ready',
+    );
+    expect(offer(view(2, [cohort()], [activity()]))).toEqual({
+      kind: 'engaged',
+      message: 'Un cartographe est en route · retour dans 4 min.',
+    });
+    // Refused: the player may try again.
+    const refused = receipt({ status: 'rejected', code: 'X', message: 'Non.' });
+    expect(offer(view(2), true, [{ receipt: refused }]).kind).toBe('ready');
+  });
+});
+
+it('gives a mission 10 minutes, or 60 s and 4 s per cell when it is further, across the seam of the world', () => {
+  const state = view(2);
+  expect(missionBudgetSeconds(state, { cellX: 145, cellY: 10 })).toBe(600);
+  expect(missionBudgetSeconds(state, { cellX: 210, cellY: 10 })).toBe(860);
+  // 20 cells to the west, not 492 to the east.
+  expect(missionBudgetSeconds(state, { cellX: 502, cellY: 10 })).toBe(600);
+  // The furthest place of the world stays under the server's ceiling, in whole seconds.
+  const furthest = missionBudgetSeconds(state, { cellX: 266, cellY: 138 });
+  expect(Number.isInteger(furthest) && furthest < 86_400).toBe(true);
+});
+
+it('counts down without ever announcing less than what is left', () => {
+  expect([-5, 0, 1, 59_000, 60_000, 60_001].map(countdown)).toEqual(['0 s', '0 s', '1 s', '59 s', '1 min', '2 min']);
+});
+
+describe('what is announced wherever the player is', () => {
+  const admitted = (effectiveTarget = target) =>
+    receipt({
+      status: 'admitted',
+      version: 2,
+      activityId: 'a1',
+      startedAt: at(0),
+      completesAt: at(230),
+      effectiveTarget,
+    });
+  it('announces a departure once, when its answer arrives', () => {
+    const waiting = new Set<string>();
+    expect(departureNews(waiting, [{ intent: { commandId: 'e1', target } }], NOW)).toEqual([]);
+    expect(departureNews(waiting, [{ receipt: receipt() }], NOW)).toEqual([]);
+    expect(departureNews(waiting, [{ receipt: admitted() }], NOW)).toEqual([
+      { message: 'Cartographe parti · retour dans 4 min', tone: 'default' },
+    ]);
+    expect(departureNews(waiting, [{ receipt: admitted() }], NOW)).toEqual([]);
+  });
+  it('warns when the way is too long for the mission', () => {
+    expect(departureNews(new Set(['e1']), [{ receipt: admitted({ cellX: 30, cellY: 10 }) }], NOW)).toEqual([
+      { message: 'Cartographe parti, mais le chemin est trop long : il s’arrêtera avant le but.', tone: 'warning' },
+    ]);
+  });
+  it('gives the reason of a refusal, from the worker or from the request itself', () => {
+    const intent = { commandId: 'e1', target };
+    const refused = receipt({ status: 'failed', code: 'X', message: 'Trop fatigué.' });
+    expect(departureNews(new Set(['e1']), [{ intent, receipt: refused }], NOW)).toEqual([
+      { message: 'Trop fatigué.', tone: 'warning' },
+    ]);
+    const closed = receipt({ status: 'rejected', code: 'DESTINATION_UNREACHABLE', message: 'Extrémités.' });
+    expect(departureNews(new Set(['e1']), [{ intent, receipt: closed }], NOW)).toEqual([
+      { message: 'Aucun chemin ne mène jusque-là : le cartographe reste au village.', tone: 'warning' },
+    ]);
+    expect(departureNews(new Set(['e1']), [{ intent, message: 'Village introuvable.' }], NOW)).toEqual([
+      { message: 'Village introuvable.', tone: 'warning' },
+    ]);
+    // Not sure it arrived: it is sent again, nothing is announced yet.
+    expect(departureNews(new Set(['e1']), [{ intent, uncertain: true, message: 'À confirmer' }], NOW)).toEqual([]);
+  });
+  it('says nothing of the answers already there when the page loads', () => {
+    expect(departureNews(new Set(), [{ receipt: admitted() }], NOW)).toEqual([]);
+  });
+  it('announces a return, and a recalled mission that surveyed nothing', () => {
+    const before = view(2, [], [activity(), activity({ id: 'a2', target: null }), activity({ id: 'a3' })]),
+      after = view(2, [], [activity({ id: 'a3' })]);
+    expect(returnNews(before, after).map((n) => n.message)).toEqual([
+      'Cartographe rentré · lieu relevé',
+      'Cartographe rentré, sans relevé',
+    ]);
+    expect(returnNews(after, after)).toEqual([]);
+    expect(returnNews(null, after)).toEqual([]);
+    // Neither research, nor training, nor another village's mission.
+    const others = [activity({ kind: 'research' }), activity({ kind: 'training' }), activity({ villageId: 'v2' })];
+    expect(returnNews(view(2, [], others), after)).toEqual([]);
+  });
+});
+
+describe('the sheet', () => {
+  const sheet = (cartographer: CartographerOffer | null, details: DepositDetails | null = null) =>
+    renderToStaticMarkup(
+      createElement(DepositPanel, {
+        details,
+        unmapped: !details,
+        cartographer,
+        loading: false,
+        pending: false,
+        onPrepare: () => {},
+      }),
+    );
+  const far = {
+    deposit: { ...target, resourceCode: 'stone', availableAmount: 100, remainingAmount: 100, state: 'available' },
+    eligibility: { inRange: false, onBoundary: true, protected: false, lotAmount: 100, workerOptions: [] },
+  } as unknown as DepositDetails;
+  it('of an unknown resource sends a cartographer, or leads to the University', () => {
+    expect(sheet(offer(view(2)))).toContain('Envoyer un cartographe</button>');
+    const missing = sheet(offer(view(1)));
+    expect(missing).toContain('Il faut Géographie 2');
+    expect(missing).toContain('Ouvrir l’Université</button>');
+    expect(missing).not.toContain('Envoyer un cartographe</button>');
+    expect(sheet(offer(view(2, [cohort({ activity: 'resting' })])))).not.toContain('<button');
+  });
+  it('of a resource too far away offers its survey; protected or closed in, it keeps its refusal', () => {
+    const open = sheet(offer(view(1), false), far);
+    expect(open).toContain('Envoyer un cartographe</button>');
+    expect(open).not.toContain('hors de portée, protégé ou inaccessible');
+    // Nothing to prepare before the survey.
+    expect(open).not.toContain('Préparer');
+    expect(sheet(null, far)).toContain('hors de portée, protégé ou inaccessible');
+  });
+});
+
+it('opens the sheet from a gesture only when it touched one resource, known or not', () => {
+  const none = { gardens: [], wood: [], stone: [] };
+  expect(loneResource(none)).toBeNull();
+  expect(loneResource({ ...none, stone: ['s1'] })).toBe('s1');
+  // A stone in unknown lands is not designated: the gesture only met it.
+  expect(loneResource(none, ['s2'])).toBe('s2');
+  // An unknown grove is both designated and met.
+  expect(loneResource({ ...none, wood: ['w1'] }, ['w1'])).toBe('w1');
+  expect(loneResource({ ...none, wood: ['w1', 'w2'] })).toBeNull();
+  expect(loneResource({ ...none, stone: ['s1'] }, ['s2'])).toBeNull();
+  expect(loneResource({ ...none, gardens: [target], stone: ['s1'] })).toBeNull();
+});
+
+describe('the University', () => {
+  const panel = (place: { cellX: number; cellY: number; budgetSeconds: number } | null) =>
+    renderToStaticMarkup(
+      createElement(SciencePanel, {
+        science: view(2).science!,
+        villageId: 'v1',
+        buildingId: null,
+        hall: { cellX: 10, cellY: 10 },
+        place,
+        pending: false,
+        expeditions: [],
+        serverNow: NOW,
+        error: null,
+        onCommand: () => {},
+        onClose: () => {},
+      }),
+    );
+  it('takes the last resource inspected, and never offers the town hall as a selected place', () => {
+    const chosen = panel({ ...target, budgetSeconds: 860 });
+    expect(chosen).toContain('Utiliser le lieu sélectionné · 40, 10');
+    expect(chosen).toMatch(/value="40"[\s\S]*value="10"[\s\S]*value="15"/);
+    expect(panel(null)).not.toContain('Utiliser le lieu sélectionné');
+  });
+});

@@ -57,6 +57,14 @@ export function lostGestures<T extends { intent: { commandId: string }; submitte
   const known = new Set(receipts.map((receipt) => receipt.commandId));
   return queue.filter((d) => d.submitted && !known.has(d.intent.commandId));
 }
+/** The only resource a gesture designated; null for none, several, or a garden. `unknown`: in unknown lands. */
+export function loneResource(
+  intent: Pick<HarvestIntent, 'gardens' | 'wood' | 'stone'>,
+  unknown: Iterable<string> = [],
+): string | null {
+  const ids = new Set([...intent.wood, ...intent.stone, ...unknown]);
+  return !intent.gardens.length && ids.size === 1 ? [...ids][0]! : null;
+}
 /** Accepted trees stay pending this long, until the village's queue shows them. */
 const ACCEPTED_HOLD_MS = 6000;
 export function useHarvestTool({
@@ -67,6 +75,7 @@ export function useHarvestTool({
   woodMode = 'cut',
   receipts,
   onAccepted,
+  onFarResource,
 }: {
   state: VillageState | null;
   scene: RefObject<TerrainHandle | null>;
@@ -80,6 +89,8 @@ export function useHarvestTool({
    */
   receipts: ReadonlyArray<HarvestReceipt> | null;
   onAccepted: () => void;
+  /** The one resource touched is unknown or too far: a cartographer is needed, its sheet says so. */
+  onFarResource: (featureId: string) => void;
 }) {
   const [filter, setFilter] = useState<HarvestFilter>('gardens');
   const [pendingCells, setPendingCells] = useState<Cell[]>([]);
@@ -101,8 +112,10 @@ export function useHarvestTool({
     accepted = useRef<Array<{ until: number; trees: DesignatedTree[]; targets: HarvestReceipt['accepted'] }>>([]),
     forecasts = useRef(new GestureForecasts()),
     holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const current = useRef({ state, scene, enabled, filter, woodMode, onAccepted });
-  current.current = { state, scene, enabled, filter, woodMode, onAccepted };
+  const current = useRef({ state, scene, enabled, filter, woodMode, onAccepted, onFarResource });
+  current.current = { state, scene, enabled, filter, woodMode, onAccepted, onFarResource };
+  /** Resources in unknown lands met by the gesture in progress. */
+  const unknown = useRef(new Set<string>());
   const storageKey = state ? `arbestra:harvest-intents:${state.world.id}:${state.village.id}` : null;
   const context = useRef(storageKey);
   context.current = storageKey;
@@ -212,6 +225,15 @@ export function useHarvestTool({
       }, ACCEPTED_HOLD_MS + 50);
     }
     show(forecasts.current.settle(receipt, receiptContext(item)), at);
+    // Only for the last gesture: the player is still there.
+    const lone = loneResource(item.intent);
+    if (
+      lone &&
+      !draft.current &&
+      last.current?.commandId === item.intent.commandId &&
+      receipt.refused.some((r) => r.key === lone && r.reason === 'out-of-range')
+    )
+      current.current.onFarResource(lone);
   }
   /** Sends the cancellation of a gesture already sent, and shows what it did. */
   async function requestCancel(commandId: string) {
@@ -371,7 +393,12 @@ export function useHarvestTool({
     if (!cell) {
       const item = draft.current;
       draft.current = null;
-      if (item && (item.intent.gardens.length || item.intent.wood.length || item.intent.stone.length)) {
+      // The server would refuse it: nothing is sent.
+      const lone = item && loneResource(item.intent, unknown.current);
+      if (lone && unknown.current.has(lone)) {
+        publish();
+        current.current.onFarResource(lone);
+      } else if (item && (item.intent.gardens.length || item.intent.wood.length || item.intent.stone.length)) {
         announce(item);
         queue.current.push(item);
         // « Annuler » now targets this gesture: a new gesture replaces the previous one.
@@ -383,7 +410,8 @@ export function useHarvestTool({
       } else publish();
       return;
     }
-    if (newGesture)
+    if (newGesture) {
+      unknown.current.clear();
       draft.current = {
         intent: {
           commandId: randomUUID(),
@@ -397,13 +425,18 @@ export function useHarvestTool({
         cells: [],
         trees: [],
       };
+    }
     const item = draft.current;
     if (!item) return;
     const selected = current.current.filter;
     let changed = false;
+    const features = () =>
+      scene.current?.featuresAt(cell) ?? village.region.features.filter((f) => cellKey(f) === cellKey(cell));
     // Wood is designated tree by tree: the scene names the tree under the gesture.
     if (tree) {
       if (selected === 'wood') changed = designateTree(item, { ...tree, ...cell });
+      if (changed && features().some((f) => f.id === tree.featureId && f.deposit === null))
+        unknown.current.add(tree.featureId);
       if (changed) publish();
       return;
     }
@@ -419,8 +452,9 @@ export function useHarvestTool({
       item.intent.gardens.push(cell);
       changed = true;
     }
-    for (const feature of scene.current?.featuresAt(cell) ??
-      village.region.features.filter((f) => cellKey(f) === cellKey(cell))) {
+    for (const feature of features()) {
+      if (selected === 'stone' && feature.type === 'stone_outcrop' && feature.deposit === null)
+        unknown.current.add(feature.id);
       const family = feature.deposit?.resourceCode;
       if (
         family === 'stone' &&
