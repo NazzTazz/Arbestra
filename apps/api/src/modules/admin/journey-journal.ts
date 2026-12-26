@@ -131,7 +131,9 @@ export class JourneyJournal {
     }));
     try {
       // A row whose village or account disappeared meanwhile is skipped
-      // instead of failing the whole batch on its foreign key.
+      // instead of failing the whole batch on its foreign key. That key takes a
+      // share lock on each village, in row order: the order of the commands that
+      // lock two of them (`beginTradePair`), or each could wait for the other.
       await sql`insert into player_journey_events
           (id,world_id,village_id,account_id,source,type,occurred_at,command_id,outcome,code,status_code,subject,attempts)
         select r.id,r.world_id,r.village_id,r.account_id,'command',r.type,r.occurred_at,r.command_id,r.outcome,r.code,
@@ -141,6 +143,7 @@ export class JourneyJournal {
           subject text,attempts integer)
         where exists(select 1 from villages v where v.id=r.village_id and v.world_id=r.world_id)
           and exists(select 1 from accounts a where a.id=r.account_id)
+        order by r.world_id,r.village_id
         on conflict (world_id,village_id,type,command_id) where source='command' and command_id is not null
         do update set attempts=player_journey_events.attempts+excluded.attempts,
           outcome=case when player_journey_events.outcome in ('error','interrupted') then excluded.outcome
