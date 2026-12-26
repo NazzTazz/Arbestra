@@ -25,7 +25,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database } from '../../database/schema.js';
-import { economyBusy, HttpError, isLockTimeout } from '../../errors.js';
+import { economyBusy, HttpError, isDeadlock, isLockTimeout } from '../../errors.js';
 import { normalizeCell } from './coordinates.js';
 import { devTime } from '../operations/dev-timing.js';
 
@@ -233,7 +233,8 @@ export const COMMAND_LOCK_TIMEOUT_MS = 4_000;
  * unless the caller already set a delay (a scheduler task running a command
  * inside its own transaction, a test connection); a command may still set its
  * own afterwards (installation 60 s, workshop 2 s). A wait beyond it rolls the
- * transaction back and answers `503 ECONOMY_BUSY`: nothing was written.
+ * transaction back and answers `503 ECONOMY_BUSY`: nothing was written. So does
+ * a deadlock, which is traced: two paths take the same locks in opposite orders.
  */
 export async function spatialTransaction<T>(
   db: Kysely<Database>,
@@ -249,6 +250,10 @@ export async function spatialTransaction<T>(
     );
   } catch (error) {
     if (isLockTimeout(error) && !(error instanceof HttpError)) throw economyBusy();
+    if (isDeadlock(error)) {
+      console.warn(`deadlock: command cancelled${error.where ? `, ${error.where}` : ''}`);
+      throw economyBusy();
+    }
     throw error;
   }
 }
