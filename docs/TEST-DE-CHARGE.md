@@ -176,6 +176,7 @@ Les commandes d'opérateur ci-dessous tournent sur le VPS, en root, depuis les s
 
    `--slug` et `--name` valent par défaut `staging` et « Arbestra Bêta », `alpha` et « Arbestra Alpha » pour l'alpha ; `--shared-vertices` est facultatif et sans effet sur un monde déjà converti. L'UUID est celui d'un compte existant du staging (compte auteur, sans droit particulier). Le monde `staging` et le village Test ne sont pas touchés.
 5. **Lecture à blanc** : `cleanup` doit répondre « aucun compte ne correspond » avant le provisionnement (voir 7.3).
+6. **Prévenir les testeurs**, qui jouent aussi sur staging. Pour comparer deux passages, redémarrer l'API cinq minutes avant chacun (18.9).
 
 ### 7.2 Qui lance quoi
 
@@ -617,7 +618,7 @@ Même campagne qu'au §16 (mêmes bots, mêmes mondes, mêmes paliers), jouée t
 |---|---|---|---|
 | 18 h 10 | `staging-2026.12.25.1` (`f5adaa6`) | référence : trajets entre villages accélérés, présentation inchangée | arrêt après 27 s à 50 bots |
 | 19 h 51 | `staging-2026.12.25.2` (`7c02033`) | présentation par calques (PR #52) | **API à court de mémoire à l'arrivée de 30 bots** |
-| 20 h 29 | `staging-2026.12.25.3` (`ba42555`) | la même, fuite corrigée (PR #56) | arrêt après 45 s à 50 bots |
+| 20 h 30 | `staging-2026.12.25.3` (`ba42555`) | la même, fuite corrigée (PR #56) | arrêt après 45 s à 50 bots |
 
 **La fuite.** Chaque retouche de terrain ou arbre coupé laissait en mémoire l'ancien sol de la fenêtre, environ 1 Mo. Le tas de Node, limité à 368 Mo sur ce serveur, était plein au bout de 17 minutes. Un test vérifie maintenant que ces sols sont libérés, et `AGENTS.md` demande de mesurer la mémoire de tout nouveau cache pendant que les données changent. L'alpha n'a jamais eu cette version.
 
@@ -681,17 +682,25 @@ Heures UTC, début du premier palier (ajouter une heure pour Paris). Toutes vise
 | **C5** | 25 déc., 13 h 41 | le même | rien ; villages agrandis et bots plus actifs | **gros** : 48 maisons, environ 200 parcelles, 615 habitants | `established` | 2 à 50 | §16 |
 | **C6** | 25 déc., 18 h 10 | `staging-2026.12.25.1` (`f5adaa6`) | trajets entre villages, tranche 1 (PR #51) | les mêmes gros villages | `established` | 2 à 50 | §17 |
 | **C7** | 25 déc., 19 h 51 | `staging-2026.12.25.2` (`7c02033`) | présentation par calques (PR #52) | les mêmes | `established` | 2 à 30, **plantage** | §17 |
-| **C8** | 25 déc., 20 h 29 | `staging-2026.12.25.3` (`ba42555`) | fuite de mémoire corrigée (PR #56) | les mêmes | `established` | 2 à 50 | §17 |
+| **C8** | 25 déc., 20 h 30 | `staging-2026.12.25.3` (`ba42555`) | fuite de mémoire corrigée (PR #56) | les mêmes | `established` | 2 à 50 | §17 |
 
 - **Profil `new`** : gestes simples, une ou deux parcelles par récolte, pas de marché, faute d'hôtel de ville au niveau 2. **Profil `established`** : récoltes au pinceau, plus de chantiers, ateliers, marché, et présentation relue au rythme du vrai jeu (§2).
 - Les gros villages ont continué à grandir : environ 55 maisons en moyenne après C8.
-- C6, C7 et C8 commencent cinq minutes après un redémarrage de l'API. C5 commence sur une API déjà chaude.
+- **Toutes n'ont pas le même départ.** C6, C7 et C8 commencent cinq minutes après un redémarrage de l'API. C5 commence sur l'API qui venait de jouer C3 et C4, sans redémarrage. Pour C1 et C2, l'état de départ n'a pas été noté.
+
+| Au départ | C5 | C6 | C8 |
+|---|---|---|---|
+| Temps de calcul déjà passé par l'API (fil principal) | 1 652 s | 5 s | 12 s |
+| Mémoire de l'API | 362 Mo | 201 Mo | 185 Mo |
+| Mémoire au début du palier de 10 bots | 438 Mo | 582 Mo | 594 Mo |
+| Mémoire au début du palier de 20 bots | 602 Mo | 661 Mo | 641 Mo |
 
 ### 18.2 Ce qui se compare, et ce qui ne se compare pas
 
 | Comparaison | Verdict |
 |---|---|
-| C5, C6, C8 | **Oui** : mêmes villages, mêmes bots, mêmes paliers. À 50 bots, seule C5 est allée au bout. |
+| C6 et C8 | **Oui** : mêmes villages, mêmes bots, mêmes paliers, même départ. |
+| C5 avec C6 ou C8 | **Oui, avec réserve** : mêmes villages, bots et paliers, mais C5 partait d'une API déjà chaude (18.1). L'effet de cette différence n'est pas mesuré. À 50 bots, seule C5 est allée au bout. |
 | C1, C2, C3 | **Oui, avec réserve** : même profil et petits villages. Mais ceux de C2 ont trois heures de plus, et C3 tourne sur une autre base (copie de l'alpha du 10 décembre, autres mondes, autres bots). |
 | C4 | **Avec aucune autre** : seule campagne de petits villages au-delà de 10 bots. |
 | Petits villages (C1 à C4) et gros villages (C5 à C8) | **Non.** La taille des villages, les gestes et le rythme de relecture changent tous les trois. |
@@ -828,13 +837,14 @@ Tout sur le PC de Tristan : bots, API et base. Petits villages, la moitié avec 
 
 - **T1 et T2 (C1 → C2, 10 bots).** Commandes de 735 à 570 ms au p95, retard du scheduler de 6,5 à 2,8 s, charge de l'hôte de 4,4 à 2,5. **Rien sur la présentation.** L'alternance locale du 11 novembre confirme le gain de T2 sur les commandes et le scheduler.
 - **Trajets de village dans le navigateur (C2 → C3, 10 bots).** Présentation de 993 à 161 ms en médiane et de 6,78 s à 460 ms au p95. Mémoire de l'API de 667 à 419 Mo. Le serveur ne calcule plus aucun chemin de village. L'écart comprend aussi cinq semaines d'autres travaux et un changement de base.
-- **Trajets entre villages, tranche 1 (C5 → C6).** Démontré à 30 bots seulement : devis de 21,5 à 3,4 s en médiane et de 55 à 8 s au pire, plus aucun devis refusé faute de place. Les workers de trajets passent de 37 à 7 % d'un cœur, la machine de 92 à 76 %, le retard du scheduler de 31 à 9 s.
+- **Trajets entre villages, tranche 1 (C5 → C6).** Net à 30 bots seulement, avec la réserve du départ différent (18.2) : devis de 21,5 à 3,4 s en médiane et de 55 à 8 s au pire, plus aucun devis refusé faute de place. Les workers de trajets passent de 37 à 7 % d'un cœur, la machine de 92 à 76 %, le retard du scheduler de 31 à 9 s. En local, les premiers devis après un démarrage sont plus lents que les suivants (0,6 et 1,4 s, contre 0,2 à 0,3 s) : le départ à froid de C6 a donc plutôt dû la pénaliser. C'est une déduction, pas une mesure sur staging.
 - **Présentation par calques (C6 → C8).** Présentation 4 à 6,5 fois plus rapide côté serveur de 10 à 30 bots. À 30 bots, les autres gestes en profitent : p95 de 1,87 à 1,29 s. **À 40 bots, c'est moins bien** : 5,92 s contre 3,71.
 - **Correction de la fuite (C7 → C8).** Ne rend rien plus rapide : elle empêche l'API de tomber. La campagne complète est passée sans redémarrage.
 
 ### 18.8 Ce qui n'est pas démontré
 
 - **La marge d'erreur.** Aucune version n'a été mesurée deux fois sur staging. Les écarts de quelques dizaines de pour cent peuvent être du hasard, par exemple le p95 des commandes à 10 bots (477, 373, 430 ms).
+- **L'effet de l'état de départ.** C5 partait d'une API chaude, C6 et C8 d'une API redémarrée. L'écart entre C6 et C8, donc le gain des calques, n'est pas concerné. L'écart entre C5 et les deux autres l'est, surtout aux petits paliers, où la mémoire de l'API diffère encore.
 - **Le devis rapide.** L'objectif de la tranche 1 était un p95 sous 0,5 s à 10 bots et sous 1 s à 20. C8 donne 2,2 et 6,6 s, sur 6 et 7 devis : **il n'est pas atteint**. À 10 bots, la base prend environ un tiers du temps ; le reste n'a pas été cherché.
 - **La cause du recul à 40 bots.** La mémoire est le suspect principal, parce que le ramasse-miettes passe de 31 à 41 % d'un cœur. Le contenu de la mémoire n'a pas été relevé.
 - **Le nombre de vrais joueurs.** Un bot agit toutes les 8 s sans jamais s'arrêter ; un joueur, non. Le rapport entre les deux n'est pas mesuré.
@@ -851,4 +861,7 @@ Ordre proposé :
 2. **Les devis de trajet**, encore à 2,7 s en médiane à 30 bots : chercher où passe le temps.
 3. **Le scheduler hors de l'API**, si son retard persiste une fois la mémoire réglée.
 
-Avant la campagne suivante : jouer deux fois la même version pour connaître la marge d'erreur, et lancer les bots depuis une machine au repos.
+Avant la campagne suivante :
+- **jouer deux fois la même version, depuis le même état**, pour connaître la marge d'erreur : redémarrer l'API avant chaque passage, puis attendre cinq minutes ;
+- lancer les bots depuis une machine au repos ;
+- **prévenir les testeurs**, qui jouent aussi sur staging.

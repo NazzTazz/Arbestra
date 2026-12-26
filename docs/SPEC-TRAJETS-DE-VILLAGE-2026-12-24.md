@@ -2,7 +2,7 @@
 
 24 décembre 2026, base relue : `d5820f1`. Statut : **décisions du §2 validées par Tristan** (30 novembre et 24 décembre) ; la conception (§4, §5) est la cible technique, à vérifier contre le code par chaque tranche. **Tranches A et B validées par Tristan le 24 décembre** (recette commune sur le dev local, §5) ; C non commencée, sur son accord.
 
-Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) (§8 et §9) pour les trajets de village. C'est un préalable à la prochaine alpha.
+Cette spec remplace R3 de la [spec des trajets à 8 directions](SPEC-TRAJETS-8-DIRECTIONS-2026-11-22.md) (§8 et §9) pour les trajets de village. Les tranches A et B partent avec la prochaine alpha ; **la tranche C passe après** (Tristan, 26 décembre), pour garder un retour en arrière facile.
 
 ## 1. Résultat pour le joueur
 
@@ -144,12 +144,12 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 - **À surveiller** : au tout premier essai de la B, une image a duré 467 ms, une seconde après huit récoltes. Elle ne s'est pas reproduite en trois essais du même geste, dont deux avec un profil du processeur ; sa cause n'est pas connue. De même, un relevé de la B sur deux donnait une image médiane de 19 ms, contre 13 ms pour la A et pour l'autre relevé de la B.
 - **Pas encore vu à l'écran** : une équipe de bois ou de pierre partant par paires (le bassin de pierre du village de dev est en pause). Le parcours vu est celui des jardins. Les temps de commande se mesureront sur staging (§6).
 
-### Tranche C : suppression
+### Tranche C : suppression, après la prochaine alpha
 
 - Sentiers : `desire-paths.ts`, `desire-start.ts` et son script, `desire-routes.ts`, `sync-v2-desire*`, flux `desire`, `pathSource`. Environ 1 200 lignes de code et 2 600 de tests.
 - Réseau : `buildTravelNetwork`, `refineTravelRoute`, `network-job.ts`, `network-store.ts`, recherche des étapes de jardin et bancs de mesure associés, dans la mesure où plus rien ne les appelle.
 - `village-search.ts` **reste** tant que la science locale l'utilise.
-- Migration 088 : tables des sentiers, `village_travel_networks` et tâche par monde. Les colonnes de chemin des récoltes partent plus tard, une fois passé le délai de retour arrière de l'alpha.
+- Migration, au prochain numéro libre : tables des sentiers, `village_travel_networks` et tâche par monde. Les colonnes de chemin des récoltes partent plus tard, une fois passé le délai de retour arrière de l'alpha.
 
 ## 6. Mesures avant et après
 
@@ -166,7 +166,7 @@ Chacune est livrable seule, mesurée avant et après, et montrée à Tristan sur
 
 - **Onglet resté ouvert** : l'ancien client exige le champ `travelRoutes`, qui reste donc présent et vide jusqu'à la tranche C. Il perd ses routes automatiques jusqu'au rechargement.
 - **Missions en cours** : elles gardent leur durée et leur échéance ; le navigateur ignore leur ancien chemin.
-- **Alpha** : les migrations 085 à 087, déjà passées en dev et sur staging, s'y appliqueront puis seront nettoyées par la 088.
+- **Alpha** : les migrations 085 à 087, déjà passées en dev et sur staging, s'y appliqueront avec la prochaine version. La migration de la tranche C les nettoiera dans une version suivante.
 
 ## 8. Proposé, non tranché
 
