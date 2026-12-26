@@ -188,15 +188,15 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
       { timeout: 40_000, intervals: [2_000] },
     )
     .toBe('there');
+  // The cell, not the rock: this older world draws no deposit in unknown lands (an RC1 world does).
   const onScreen = () =>
-    canvas.evaluate((element, id) => {
-      const feature = (
-        JSON.parse(element.dataset.featureScreens ?? '[]') as Array<{ id: string; x: number; y: number }>
-      ).find((item) => item.id === id);
-      if (!feature) return null;
-      const box = element.getBoundingClientRect();
-      return { x: box.x + box.width * feature.x, y: box.y + box.height * feature.y };
-    }, featureId);
+    canvas.evaluate(
+      (element, target) =>
+        (
+          element as unknown as { arbestraProjectCell: (c: typeof target) => { x: number; y: number } | null }
+        ).arbestraProjectCell(target),
+      cell,
+    );
   const settled = async () => {
     let previous = '';
     for (let i = 0; i < 120; i++) {
@@ -207,7 +207,7 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
       await page.waitForTimeout(500);
     }
     throw new Error(
-      `the deposit never settled on screen: camera at ${await canvas.getAttribute('data-view-target')}, streaming ${await canvas.getAttribute('data-terrain-streaming')}`,
+      `the cell never settled on screen: camera at ${await canvas.getAttribute('data-view-target')}, streaming ${await canvas.getAttribute('data-terrain-streaming')}`,
     );
   };
   await settled();
@@ -219,6 +219,9 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
     await page.mouse.up({ button: 'right' });
   }
   const point = await settled();
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-testid'), point)).toBe(
+    'village-canvas',
+  );
   if (isMobile) await page.touchscreen.tap(point.x, point.y);
   else await page.mouse.click(point.x, point.y);
 
