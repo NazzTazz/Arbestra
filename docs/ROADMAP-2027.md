@@ -59,9 +59,9 @@ Précisions :
 **Ensuite, dans cet ordre** (proposé le 26 décembre) :
 
 1. **Tenir la charge** : la mémoire de l'API ([nᵒ 58](https://github.com/NazzTazz/Arbestra/issues/58)), puis les devis de trajet entre villages, encore lents ([nᵒ 64](https://github.com/NazzTazz/Arbestra/issues/64)).
-2. **Supprimer l'ancien code des trajets** : tranche C ([nᵒ 10](https://github.com/NazzTazz/Arbestra/issues/10)).
+2. **Supprimer l'ancien code des trajets** ([nᵒ 10](https://github.com/NazzTazz/Arbestra/issues/10)) : tranche C des trajets de village et tranche 2 des trajets entre villages, ensemble (accord de Tristan, 26 décembre).
 3. **C1, registre des ressources** ([nᵒ 18](https://github.com/NazzTazz/Arbestra/issues/18)).
-4. **L'[équilibrage économique](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md)**, en livraisons rapprochées : jardins ÷10 et guichet ([nᵒ 17](https://github.com/NazzTazz/Arbestra/issues/17)), puis repas automatiques ([nᵒ 19](https://github.com/NazzTazz/Arbestra/issues/19)) et Oracle à réserves ([nᵒ 20](https://github.com/NazzTazz/Arbestra/issues/20)) ensemble.
+4. **L'[équilibrage économique](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md)**, en livraisons rapprochées : jardins ÷10 et guichet ([nᵒ 17](https://github.com/NazzTazz/Arbestra/issues/17)), puis repas automatiques ([nᵒ 19](https://github.com/NazzTazz/Arbestra/issues/19)) et Oracle à réserves ([nᵒ 20](https://github.com/NazzTazz/Arbestra/issues/20)) ensemble. Développement pendant les deux semaines d'observation du registre, livraison ensuite (décidé par Tristan le 26 décembre).
 
 **À intercaler** : les places ([nᵒ 37](https://github.com/NazzTazz/Arbestra/issues/37)). Les points 1 à 3 ne se voient presque pas en jeu ; les places donnent quelque chose à montrer pendant ce temps.
 

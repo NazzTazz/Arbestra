@@ -127,7 +127,7 @@ Coût mesuré avec 1 062 cases occupées : au plus 0,5 s, pour un chargement qui
 
 `hierarchical-route.ts`, la recherche au huitième de case à travers le monde, la réparation d'un ancien chemin, le second essai `preferShortest`, les tables `navigation_chunk_crossings` et `navigation_chunk_meshes`. Jusqu'à 900 lignes hors tests, dont quelques fonctions encore utiles à garder.
 
-La [tranche C](https://github.com/NazzTazz/Arbestra/issues/10) des trajets de village reste indépendante : elle peut supprimer `village-search.ts`.
+La tranche C des trajets de village peut supprimer `village-search.ts` : les deux suppressions se font dans le même ticket ([nᵒ 10](https://github.com/NazzTazz/Arbestra/issues/10)).
 
 ### 5.6 Le voyage, indépendant de son motif (C4)
 
@@ -153,7 +153,7 @@ Aujourd'hui, `trade_journeys` exige une annonce, et une expédition vit dans `sc
 | Tranche | Contenu | Quand |
 |---|---|---|
 | **1. Calcul** | Grille livrée, masque, recherche unique, « aucun chemin » dit clairement, expéditions en diagonale ; décisions 30 et 31 | **Étape 1** (décision 32), avant la prochaine mesure sous charge |
-| **2. Suppression** | §5.5, après une semaine sans retour en arrière | À la suite |
+| **2. Suppression** | §5.5 | Après la prochaine alpha, avec la tranche C des trajets de village ([nᵒ 10](https://github.com/NazzTazz/Arbestra/issues/10) ; accord de Tristan, 26 décembre) |
 | **3. Voyage (C4)** | Table `journeys`, marché déplacé | Étape 3, comme prévu |
 
 **Critères de la tranche 1** :
