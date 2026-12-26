@@ -40,6 +40,15 @@ it('spaces the complete checks when no mesh is missing', () => {
   expect(readiness.check(2000)).toBe(true);
 });
 
+it('asks for the shaders once while meshes are still being made, and answers after', () => {
+  const complete = vi.spyOn(scene, 'isReady').mockReturnValue(true),
+    readiness = new SceneReadiness(scene);
+  for (let now = 0; now < 1000; now += 16) expect(readiness.check(now, false)).toBe(false);
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(readiness.check(1016)).toBe(true);
+  expect(complete).toHaveBeenCalledTimes(2);
+});
+
 it('does not wait for a mesh removed meanwhile', () => {
   const box = MeshBuilder.CreateBox('box', {}, scene);
   vi.spyOn(box, 'isReady').mockReturnValue(false);

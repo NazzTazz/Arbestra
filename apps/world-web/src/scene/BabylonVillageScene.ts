@@ -1845,10 +1845,10 @@ export class BabylonVillageScene {
           }
           if (progress.phase !== 'render' || progress.error) return;
           // One hidden frame asks for the shaders; the next one is drawn when all are there, and reveals.
-          // The curbs and stone of the road cells are laid meanwhile.
+          // The curbs and stone of the road cells are laid while they compile, not before.
           if (this.#initialReadiness) {
-            if (this.#roadCellSurfaces && !this.#roadCellSurfaces.advance()) return;
-            if (!this.#initialReadiness.check(now)) return;
+            const laid = this.#roadCellSurfaces?.advance() ?? true;
+            if (!this.#initialReadiness.check(now, laid)) return;
           }
         } else this.#loadOverview(now);
         if (this.#space && this.#state) {

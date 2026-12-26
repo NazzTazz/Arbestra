@@ -104,12 +104,49 @@ export interface RoadCellSurfacesOptions {
   links?: ReadonlyMap<string, number>;
 }
 const NO_LINKS: ReadonlyMap<string, number> = new Map();
-interface Baked {
-  positions: number[];
-  normals: number[];
-  uvs: number[];
-  indices: number[];
+interface Part {
+  positions: ArrayLike<number>;
+  normals: ArrayLike<number>;
+  uvs: ArrayLike<number>;
+  /** From the part's own first vertex. */
+  indices: ArrayLike<number>;
 }
+/** The parts of one mesh, joined once in arrays of the final size: growing them value by value was half the cost. */
+class Baked {
+  readonly #parts: Part[] = [];
+  add(part: Part) {
+    this.#parts.push(part);
+  }
+  data(): VertexData {
+    let vertices = 0,
+      count = 0;
+    for (const part of this.#parts) {
+      vertices += part.positions.length / 3;
+      count += part.indices.length;
+    }
+    const positions = new Float32Array(vertices * 3),
+      normals = new Float32Array(vertices * 3),
+      uvs = new Float32Array(vertices * 2),
+      indices = new Uint32Array(count);
+    let base = 0,
+      at = 0;
+    for (const part of this.#parts) {
+      positions.set(part.positions, base * 3);
+      normals.set(part.normals, base * 3);
+      uvs.set(part.uvs, base * 2);
+      for (let i = 0; i < part.indices.length; i++) indices[at++] = part.indices[i]! + base;
+      base += part.positions.length / 3;
+    }
+    const data = new VertexData();
+    Object.assign(data, { positions, normals, uvs, indices });
+    return data;
+  }
+}
+const bakedOf = (into: Map<Code, Baked>, code: Code) => {
+  let baked = into.get(code);
+  if (!baked) into.set(code, (baked = new Baked()));
+  return baked;
+};
 
 type Point = readonly [number, number];
 /** One convex face of a stone joint, lying in a single triangle of the terrain. */
@@ -658,29 +695,29 @@ export class RoadCellSurfaces {
       ['border', tile.curb],
     ] as const) {
       if (!mesh) continue;
-      const target = into.get(code) ?? { positions: [], normals: [], uvs: [], indices: [] };
-      into.set(code, target);
-      const base = target.positions.length / 3,
-        p = mesh.positions;
-      for (let i = 0; i < p.length; i += 3) {
-        let ground = centre;
-        if (followTerrain) {
-          // The corners of a box share their (x, z): one read per distinct position, whichever face they belong to.
-          const gx = wrap(cell.cellX + p[i]! / CELL_UNITS, space.width),
-            gy = wrap(cell.cellY + p[i + 2]! / CELL_UNITS, space.height),
+      const p = mesh.positions,
+        positions = new Float32Array(p.length),
+        { x, z, of } = mesh.points,
+        heights = new Float64Array(x.length).fill(centre);
+      // The corners of a box share their (x, z): one height per distinct point, whichever face they belong to.
+      if (followTerrain)
+        for (let i = 0; i < heights.length; i++) {
+          const gx = wrap(cell.cellX + x[i]! / CELL_UNITS, space.width),
+            gy = wrap(cell.cellY + z[i]! / CELL_UNITS, space.height),
             key = Math.round(gx * FINE) * FINE_ROW + Math.round(gy * FINE);
           let known = sector.vertices.get(key);
           if (known === undefined) {
             known = read(gx, gy) ?? centre;
             sector.vertices.set(key, known);
           }
-          ground = known;
+          heights[i] = known;
         }
-        target.positions.push(origin.x + p[i]!, p[i + 1]! + ground + clearance, origin.z + p[i + 2]!);
+      for (let v = 0, i = 0; v < of.length; v++, i += 3) {
+        positions[i] = origin.x + p[i]!;
+        positions[i + 1] = p[i + 1]! + heights[of[v]!]! + clearance;
+        positions[i + 2] = origin.z + p[i + 2]!;
       }
-      for (const v of mesh.normals) target.normals.push(v);
-      for (const v of mesh.uvs) target.uvs.push(v);
-      for (const index of mesh.indices) target.indices.push(index + base);
+      bakedOf(into, code).add({ positions, normals: mesh.normals, uvs: mesh.uvs, indices: mesh.indices });
     }
   }
   /**
@@ -702,8 +739,8 @@ export class RoadCellSurfaces {
       followTerrain
         ? (read(wrap(joint.x + u, space.width), wrap(joint.y + v, space.height)) ?? upper)
         : upper + (lower - upper) * Math.min(1, Math.max(0, (u * joint.sx + v) / 2));
-    const target = into.get(joint.surface) ?? { positions: [], normals: [], uvs: [], indices: [] };
-    into.set(joint.surface, target);
+    const target = { positions: [] as number[], normals: [] as number[], uvs: [] as number[], indices: [] as number[] };
+    bakedOf(into, joint.surface).add(target);
     for (const { polygon, free } of jointPieces(joint.sx, followTerrain)) {
       const heights = polygon.map(([u, v]) => ground(u, v)),
         base = target.positions.length / 3;
@@ -830,11 +867,7 @@ export class RoadCellSurfaces {
         else this.#bakeTile(sector, job.cell, baked, job.kind);
         this.stats.jobs++;
       }
-      for (const [code, arrays] of baked) {
-        const data = new VertexData();
-        Object.assign(data, arrays);
-        sector.meshes.push(this.#mesh(code, data, sector));
-      }
+      for (const [code, parts] of baked) sector.meshes.push(this.#mesh(code, parts.data(), sector));
       if (!sector.jobs.length) this.#install(sector);
       if (performance.now() - started >= budget) return;
     }

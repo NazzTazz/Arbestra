@@ -245,7 +245,8 @@ describe('stone road cells follow the ground too', () => {
       let matched = 0;
       for (let i = 0; i < t.length; i += 3) {
         const key = [centre.x - t[i + 2]!, t[i + 1]! + 1 + STONE_CLEARANCE, centre.z + t[i]!]
-          .map((v) => Math.round(v * 1e4))
+          // In the precision of the mesh: a value halfway between two roundings must fall on the same side.
+          .map((v) => Math.round(Math.fround(v) * 1e4))
           .join();
         if (found.has(key)) matched++;
       }
