@@ -1,6 +1,6 @@
 # Feuille de route 2027
 
-24 décembre 2026. Statut : **ordre des quatre étapes validé par Tristan ; les règles de jeu marquées « proposé » restent à trancher dans la spec de leur tranche.** Rien n'est codé, sauf mention contraire.
+24 décembre 2026, étape 1 revue le 26 décembre. Statut : **ordre des quatre étapes validé par Tristan ; les règles de jeu marquées « proposé » restent à trancher dans la spec de leur tranche.** Rien n'est codé, sauf mention contraire.
 
 Ce document donne le cap et les connexions entre les étapes. L'avancement se suit dans les [jalons GitHub](https://github.com/NazzTazz/Arbestra/milestones), l'état des environnements dans la [reprise](../SESSION-HANDOFF.md). Il remplace l'ordre de la [feuille de route du 4 novembre](ROADMAP.md), dont les dépendances et les questions ouvertes restent utiles.
 
@@ -50,11 +50,20 @@ Précisions :
 
 **Pour le joueur** : les missions partent sans attendre, les carottes ont une vraie utilité et les prix vivent.
 
-1. [Trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) : tranches A et B validées le 24 décembre, dans `main` ; reste la tranche C, la suppression de l'ancien code. Préalable à la prochaine alpha.
-2. Jardins ÷10 et guichet de l'Oracle : tranche A de l'[équilibrage économique](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md).
-3. **C1, registre des ressources.**
-4. Repas automatiques et Oracle à réserves : tranche B de la même spec.
-5. **Calcul des trajets entre villages** : tranche 1 de [sa spec](SPEC-TRAJETS-ENTRE-VILLAGES-2026-12-25.md), avancée de l'étape 3 par Tristan le 25 décembre, codée le même jour, recette à faire. Indépendant des autres points ; à faire avant la prochaine mesure sous charge.
+**D'abord, la prochaine alpha**, avec le moins possible. Elle emporte ce qui est déjà dans `main`, dont les [trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) (tranches A et B) et le calcul des [trajets entre villages](SPEC-TRAJETS-ENTRE-VILLAGES-2026-12-25.md) (tranche 1, avancée de l'étape 3). La liste est dans [nᵒ 16](https://github.com/NazzTazz/Arbestra/issues/16).
+
+**Décidé par Tristan le 26 décembre : deux chantiers passent après cette alpha.**
+- **La tranche C des trajets de village** ([nᵒ 10](https://github.com/NazzTazz/Arbestra/issues/10)), pour garder un retour en arrière facile. Elle n'est donc plus un préalable.
+- **Les jardins ÷10 et le guichet** ([nᵒ 17](https://github.com/NazzTazz/Arbestra/issues/17)). Sans l'Oracle à réserves, le surplus de carottes des grands villages ne se vendrait plus, et les joueurs qui reviennent ne doivent pas être accueillis par une baisse de production.
+
+**Ensuite, dans cet ordre** (proposé le 26 décembre) :
+
+1. **Tenir la charge** : la mémoire de l'API ([nᵒ 58](https://github.com/NazzTazz/Arbestra/issues/58)), puis les devis de trajet entre villages, encore lents ([nᵒ 64](https://github.com/NazzTazz/Arbestra/issues/64)).
+2. **Supprimer l'ancien code des trajets** : tranche C ([nᵒ 10](https://github.com/NazzTazz/Arbestra/issues/10)).
+3. **C1, registre des ressources** ([nᵒ 18](https://github.com/NazzTazz/Arbestra/issues/18)).
+4. **L'[équilibrage économique](SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md)**, en livraisons rapprochées : jardins ÷10 et guichet ([nᵒ 17](https://github.com/NazzTazz/Arbestra/issues/17)), puis repas automatiques ([nᵒ 19](https://github.com/NazzTazz/Arbestra/issues/19)) et Oracle à réserves ([nᵒ 20](https://github.com/NazzTazz/Arbestra/issues/20)) ensemble.
+
+**À intercaler** : les places ([nᵒ 37](https://github.com/NazzTazz/Arbestra/issues/37)). Les points 1 à 3 ne se voient presque pas en jeu ; les places donnent quelque chose à montrer pendant ce temps.
 
 **Étape finie quand** : l'écart entre journal et stocks est nul sur l'alpha pendant deux semaines, et aucune activité ne se rembourse d'elle-même à l'infini.
 
@@ -131,9 +140,10 @@ Pour que les deux pistes ne se gênent pas :
 
 ## 6. À intercaler
 
-- Sortir le worker du processus de l'API : chantier structurant, à placer selon le test de charge, au plus tard avant l'étape 4.
-- Migrations de nettoyage de la V2, voirie S5 et S6.
-- Un parcours navigateur minimal en CI ([audit du 22 novembre](AUDIT-GLOBAL-2026-11-22.md), §3.C) : utile dès l'étape 1, puisque la 3D bouge en parallèle.
+- Sortir le worker du processus de l'API ([nᵒ 27](https://github.com/NazzTazz/Arbestra/issues/27)) : chantier structurant, à placer une fois connu le résultat de [nᵒ 58](https://github.com/NazzTazz/Arbestra/issues/58), au plus tard avant l'étape 4.
+- Migrations de nettoyage de la V2.
+- Voirie S5 et S6, les places ([nᵒ 37](https://github.com/NazzTazz/Arbestra/issues/37)) : pendant l'étape 1.
+- Un parcours navigateur minimal en CI ([audit du 22 novembre](AUDIT-GLOBAL-2026-11-22.md), §3.C) : les parcours se jouent sur GitHub depuis le 25 décembre, sans être encore obligatoires ([nᵒ 32](https://github.com/NazzTazz/Arbestra/issues/32)).
 
 **Non placé** : [transport attelé](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md) et entretien des chevaux. Naturel après C4, donc à partir de l'étape 3.
 

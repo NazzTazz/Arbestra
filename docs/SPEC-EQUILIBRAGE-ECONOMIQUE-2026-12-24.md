@@ -1,6 +1,6 @@
 # Équilibrage économique : jardins, repas automatiques, Oracle à réserves
 
-24 décembre 2026, base relue : `1e677a5` (`main`). Statut : **direction et réglages du §2.1 validés par Tristan le 24 décembre ; points du §2.2 proposés ; rien n'est codé.**
+24 décembre 2026, base relue : `1e677a5` (`main`). Statut : **direction et réglages du §2.1 validés par Tristan le 24 décembre ; points du §2.2 proposés ; rien n'est codé.** Le 26 décembre, Tristan a décidé que la tranche A passe **après** la prochaine alpha (§6).
 
 Cette spec remplace, une fois livrée, le tarif fixe de la [spec du marché Oracle](SPEC-MARCHE-ORACLE.md), qui ne reste valable qu'au guichet (E10), et la reprise automatique des annonces de la [spec du marché entre joueurs](SPEC-MARCHE-JOUEURS.md). Le reste de ces deux specs est conservé.
 
@@ -307,6 +307,8 @@ En régime durable, inonder le marché rapporte environ 800 bois par jour **quel
 | Plus tard | Entretien des chevaux, 20 carottes par jour | B et transport attelé |
 
 Avec E1 et le guichet, les carottes ne donnent plus que 280 bois par jour et par village. **Les autres échanges restent au tarif fixe, sans limite, jusqu'à la tranche B** : ne pas laisser un long délai entre les deux.
+
+**Quand** (Tristan, 26 décembre) : après la prochaine alpha. Sans la tranche B, le surplus de carottes au-delà de 11 parcelles ne se vendrait plus à l'Oracle, et les joueurs qui reviennent ne doivent pas être accueillis par une baisse de production. Ordre proposé : le registre des ressources, puis A et B rapprochées ([feuille de route](ROADMAP-2027.md), §4). Jusque-là, les stocks de carottes continuent de grossir : le relevé et la simulation à refaire avant la livraison en tiendront compte.
 
 **Avant l'alpha** : relevé fait le 24 décembre (§1.1) et simulation rejouée (§5.2) ; refaire les deux juste avant la livraison, car les stocks auront bougé. Annoncer le changement aux joueurs dans les nouveautés.
 
