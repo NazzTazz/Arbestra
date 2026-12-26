@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ScienceCommand, ScienceState, ExpeditionReceipt } from '@arbestra/contracts';
+import { MISSION_CEILING_SECONDS } from './cartographer';
 
 const names = { mathematics: 'Mathématiques', geography: 'Géographie', astronomy: 'Astronomie' };
 const statuses = {
@@ -49,7 +50,7 @@ export function SciencePanel({
   const [workers, setWorkers] = useState(1);
   const [x, setX] = useState((place ?? hall).cellX),
     [y, setY] = useState((place ?? hall).cellY),
-    [budget, setBudget] = useState(place ? Math.ceil(place.budgetSeconds / 60) : 10);
+    [budget, setBudget] = useState(Math.ceil((place?.budgetSeconds ?? MISSION_CEILING_SECONDS) / 60));
   const campus = campuses.find((u) => u.buildingId === chosen) ?? campuses[0];
   return (
     <section className="science-panel" role="dialog" aria-label="Arbre des connaissances">

@@ -37,13 +37,22 @@ export function countdown(ms: number): string {
 }
 
 /**
- * Longest mission allowed: 10 minutes, or the minute on the spot plus 4 s per cell as the crow flies
+ * A real way is often much longer than the crow flies: with 10 minutes, up to one mission in four stopped
+ * short on the RC1 map. The longest one measured there takes 24 minutes.
+ */
+export const MISSION_CEILING_SECONDS = 1800;
+
+/**
+ * Longest mission allowed: 30 minutes, or the minute on the spot plus 4 s per cell as the crow flies
  * when that is longer. Only a ceiling: the mission lasts its real way there and back, plus that minute.
  * With too low a ceiling, the cartographer would stop on the way and the place would stay unknown.
  */
 export function missionBudgetSeconds(state: View, target: Cell): number {
   const hall = { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY };
-  return Math.min(86_400, Math.max(600, Math.ceil(60 + (4 * villageTripMs(hall, target, state.world)) / 1000)));
+  return Math.min(
+    86_400,
+    Math.max(MISSION_CEILING_SECONDS, Math.ceil(60 + (4 * villageTripMs(hall, target, state.world)) / 1000)),
+  );
 }
 
 export type CartographerOffer =

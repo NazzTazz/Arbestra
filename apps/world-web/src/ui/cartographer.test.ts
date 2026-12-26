@@ -90,13 +90,13 @@ describe('what the sheet of a resource offers', () => {
   it('sends an exploration to unknown lands, with Geography 2 and a free cartographer', () => {
     expect(offer(view(2))).toEqual({
       kind: 'ready',
-      command: { action: 'explore', target, budgetSeconds: 600 },
+      command: { action: 'explore', target, budgetSeconds: 1800 },
     });
   });
   it('sends a survey to a known place too far away, from Geography 1', () => {
     expect(offer(view(1), false)).toEqual({
       kind: 'ready',
-      command: { action: 'survey', target, budgetSeconds: 600 },
+      command: { action: 'survey', target, budgetSeconds: 1800 },
     });
   });
   it('asks for Geography 2 before unknown lands, even with Geography 1 or without any science', () => {
@@ -162,14 +162,16 @@ describe('what the sheet of a resource offers', () => {
   });
 });
 
-it('gives a mission 10 minutes, or 60 s and 4 s per cell when it is further, across the seam of the world', () => {
+it('gives a mission up to 30 minutes, or 60 s and 4 s per cell when it is further, across the seam of the world', () => {
   const state = view(2);
-  expect(missionBudgetSeconds(state, { cellX: 145, cellY: 10 })).toBe(600);
-  expect(missionBudgetSeconds(state, { cellX: 210, cellY: 10 })).toBe(860);
-  // 20 cells to the west, not 492 to the east.
-  expect(missionBudgetSeconds(state, { cellX: 502, cellY: 10 })).toBe(600);
+  // Enough for a detour of four times the distance, as measured on the RC1 map.
+  expect(missionBudgetSeconds(state, { cellX: 110, cellY: 10 })).toBe(1800);
+  const wide = { ...state, world: { ...state.world, widthCells: 2048, heightCells: 1024 } };
+  expect(missionBudgetSeconds(wide, { cellX: 610, cellY: 10 })).toBe(2460);
+  // 20 cells to the west, not 2028 to the east.
+  expect(missionBudgetSeconds(wide, { cellX: 2038, cellY: 10 })).toBe(1800);
   // The furthest place of the world stays under the server's ceiling, in whole seconds.
-  const furthest = missionBudgetSeconds(state, { cellX: 266, cellY: 138 });
+  const furthest = missionBudgetSeconds(wide, { cellX: 1034, cellY: 522 });
   expect(Number.isInteger(furthest) && furthest < 86_400).toBe(true);
 });
 
