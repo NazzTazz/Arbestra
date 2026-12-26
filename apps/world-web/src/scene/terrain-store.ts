@@ -32,6 +32,8 @@ interface Entry {
   mutableSignature: string | null;
   /** Changes whenever what chunk() returns for this entry may have changed (featureVersion). */
   featureVersion: number;
+  /** Trees and rocks of a stale first answer, whose features were dropped; until the next good answer. */
+  geometry?: Map<string, NonNullable<NaturalFeature['rc1']>>;
 }
 export type TerrainFetch = (
   chunks: Array<{ chunkX: number; chunkY: number }>,
@@ -545,12 +547,17 @@ export class TerrainStore {
                 chunk.features.some((f) => f.deposit && (this.revisions.get(f.id)?.revision ?? 0) > f.deposit.revision);
               if (stale) {
                 if (!e.chunk && fullChunk) {
+                  // The snapshot's features replace these, but only these know where the trees stand.
+                  e.geometry = new Map(
+                    fullChunk.features.flatMap((f) => (f.rc1 ? [[terrainFeatureKey(f), f.rc1]] : [])),
+                  );
                   this.#publishGround(e, { ...fullChunk, features: [], occupiedCells: [] });
                   this.changed.add(ticket.key);
                 }
                 e.freshAt = -Infinity;
                 continue;
               }
+              delete e.geometry;
               for (const f of chunk.features) if (f.deposit) this.revisions.set(f.id, f.deposit);
               const signature = mutableSignature(chunk),
                 mutated = !e.chunk || signature !== (e.mutableSignature ?? mutableSignature(e.chunk));
@@ -608,7 +615,8 @@ export class TerrainStore {
     if (entry!.freshAt === -Infinity)
       for (const f of this.#features.values())
         if (this.key(f.cellX, f.cellY) === key) {
-          const rc1 = f.rc1 ?? features.get(terrainFeatureKey(f))?.rc1;
+          const id = terrainFeatureKey(f),
+            rc1 = f.rc1 ?? features.get(id)?.rc1 ?? entry!.geometry?.get(id);
           features.set(terrainFeatureKey(f), rc1 ? { ...f, rc1 } : f);
         }
     const occupied = new Map(chunk.occupiedCells.map((c) => [`${c.cellX}:${c.cellY}`, c]));

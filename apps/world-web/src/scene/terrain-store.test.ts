@@ -319,6 +319,36 @@ describe('terrain cache authority and lifecycle', () => {
     expect(h.store.chunk('0:0')!.features).toEqual([]);
     expect(h.store.naturalFeatures()).toEqual([]);
   });
+  it('keeps the trees of a grove in place when a cartographer comes back and the first answer is stale', async () => {
+    const grove = {
+        id: 'grove',
+        type: 'woodland',
+        cellX: 1,
+        cellY: 1,
+        variantSeed: 0,
+        deposit: { ...deposit(1), featureId: 'grove', resourceCode: 'wood' },
+      } as NaturalFeature,
+      rc1 = { trees: [{ x: 3, y: 4, index: 7 }], rocks: [] } as unknown as NonNullable<NaturalFeature['rc1']>,
+      initial = state();
+    // The village's own state carries no tree geometry: only the chunks do.
+    initial.region.features = [grove];
+    const h = harness(initial),
+      drawn = () => h.store.chunk('0:0')!.features.map((f) => f.rc1);
+    h.demand();
+    h.advance(100);
+    await h.settle(0, { ...chunk(), features: [{ ...grove, rc1 }] });
+    expect(drawn()).toEqual([rc1]);
+    h.store.geographyChanged();
+    h.advance(100);
+    expect(h.requests).toHaveLength(2);
+    h.store.invalidate('0:0');
+    await h.settle(1, { ...chunk(), features: [{ ...grove, rc1 }] });
+    // Without its geometry, the grove would be laid out anew around its cell, and its halos stay there.
+    expect(drawn()).toEqual([rc1]);
+    h.advance(100);
+    await h.settle(2, { ...chunk(), features: [{ ...grove, rc1 }] });
+    expect(drawn()).toEqual([rc1]);
+  });
   it('can begin the initial fixed-camera transfer without waiting for motion coalescing', async () => {
     const h = harness();
     h.store.demandChunks([{ key: '0:0', chunkX: 0, chunkY: 0, visible: true, distance: 0 }], true);
