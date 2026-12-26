@@ -12,6 +12,32 @@ import type { Release } from './releases.js';
  */
 export const RELEASE_NOTES: readonly Release[] = [
   {
+    id: 'alpha-2026.12.27.1',
+    date: '2026-12-27',
+    items: [
+      {
+        title: 'Vos bâtisseurs se montrent enfin',
+        text: 'Maisons, scierie, tailleur de pierre, université, marché : tout se monte sous vos yeux, pièce par pièce, avec son équipe. L’un d’eux signe son travail à la peinture. Je mène l’enquête.',
+      },
+      {
+        title: 'La scierie prend le vent',
+        text: 'Une fosse, puis une halle, puis un moulin dont les ailes suivent la force du vent. Avant que vous ne demandiez : oui, le vent, c’est moi.',
+      },
+      {
+        title: 'Envoyez un cartographe',
+        text: 'Une ressource mystérieuse au loin ? Touchez-la et envoyez un cartographe, si votre université sait en former. Quand il s’arrête en chemin, il l’avoue.',
+      },
+      {
+        title: 'Chacun part de chez soi',
+        text: 'Pour les récoltes, vos habitants quittent leur maison et non plus tous l’hôtel de ville. L’embouteillage du matin ne manque à personne.',
+      },
+      {
+        title: 'Des convois qui coupent au plus court',
+        text: 'Vers les autres villages, on marche désormais en diagonale. Et s’il n’existe aucun chemin, je vous le dis, au lieu de vous faire réessayer jusqu’au soir.',
+      },
+    ],
+  },
+  {
     id: 'alpha-2026.11.05.1',
     date: '2026-11-05',
     items: [

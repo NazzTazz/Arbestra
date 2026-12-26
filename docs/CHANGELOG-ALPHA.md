@@ -2,7 +2,21 @@
 
 Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de la plus récente à la plus ancienne. Chaque version couvre les commits depuis le tag alpha précédent ; la première (alpha-2026.10.16.1) regroupe l'historique antérieur, soit le socle de l'alpha.
 
-Mis à jour le 5 novembre 2026.
+Mis à jour le 26 décembre 2026.
+
+## alpha-2026.12.27.1 — à venir (nom et date à confirmer au tag)
+
+- **Chantiers animés** : maisons, scierie, tailleur de pierre, université et marché de l'hôtel de ville se construisent pièce par pièce, avec leurs bâtisseurs et leurs réserves. Une amélioration ne démonte que ce qui change.
+- **Nouvelle scierie** : trois niveaux bien distincts (fosse de sciage, halle, moulin à vent) ; les ailes du moulin suivent la force du vent.
+- **Envoyer un cartographe** : depuis la fiche d'une ressource inconnue ou hors de portée. Une ressource connue mais trop loin demande Géographie 1, une ressource en terres inconnues Géographie 2. Le jeu annonce le départ et le retour, et dit quand le cartographe n'est pas allé jusqu'au bout. Une mission peut durer 30 minutes (10 auparavant).
+- **Missions du village** : la durée du trajet dépend de la distance à vol d'oiseau, une seconde par case ; les habitants partent des maisons et déposent à l'hôtel de ville.
+- **Convois et expéditions** : trajets en diagonale, passage par un jardin en dernier recours, réponse claire quand il n'existe aucun chemin.
+- **Routes** : le pinceau pose des routes en biais, raccordées par les coins.
+- **Fluidité** : rendu allégé des grands villages, des arbres et des feux ; l'image est moins fine pendant les mouvements de caméra.
+- **Après une coupure** : le village se remet à jour seul quand la connexion s'est tue, par exemple au réveil d'un portable.
+- **Corrigé** : hôtel de ville noir ou blanc vu de loin, feux restés sans bâtiment, cercles des arbres regroupés au retour d'un cartographe.
+- **Connu** : sur une machine modeste, le chargement d'un grand village reste long (25 à 30 s mesurées) ; c'est la première tranche prévue après cette version.
+- *Technique :* présentation du village lue et envoyée par calques, grille du sol pour les trajets entre villages, tâches de fond indépendantes les unes des autres ; migrations 082 à 087.
 
 ## alpha-2026.11.05.1 — 5 novembre 2026
 
