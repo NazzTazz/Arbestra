@@ -143,6 +143,7 @@ import { CameraMotion } from './camera-motion';
 import { cellKey, cellsAlongSegment, type AreaPreview, type Cell } from './construction-selection';
 import { gardenTileStage } from './tile-appearance';
 import { GardenPlots } from './garden-plots';
+import { SceneReadiness } from './scene-readiness';
 import { siteSignature } from './site-signature';
 import { VillageCellIndex } from './village-cell-index';
 import { buildingUnderRay } from './building-pointer';
@@ -1843,6 +1844,8 @@ export class BabylonVillageScene {
             return;
           }
           if (progress.phase !== 'render' || progress.error) return;
+          // One hidden frame asks for the shaders; the next one is drawn when all are there, and reveals.
+          if (this.#initialReadiness && !this.#initialReadiness.check(now)) return;
         } else this.#loadOverview(now);
         if (this.#space && this.#state) {
           const blend = Math.max(0, Math.min(1, (this.#camera.radius - 110) / 50));
@@ -1980,7 +1983,7 @@ export class BabylonVillageScene {
         frame?.mark('clouds');
         if (
           !this.#initialLoad.ready &&
-          this.#scene.isReady() &&
+          this.#initialFrameDrawn() &&
           this.#observeInitialLoad(true).phase === 'ready' &&
           this.#initialRoutesStale &&
           this.#state
@@ -2132,6 +2135,15 @@ export class BabylonVillageScene {
         console.error('Initial village preparation failed', error);
       }
     });
+  }
+
+  /** The readiness checks behind the loading cover, from its first hidden frame. */
+  #initialReadiness: SceneReadiness | null = null;
+  /** After a frame behind the cover: whether it was drawn with everything ready. */
+  #initialFrameDrawn(): boolean {
+    if (this.#initialReadiness) return true;
+    this.#initialReadiness = new SceneReadiness(this.#scene);
+    return false;
   }
 
   #observeInitialLoad(rendered: boolean): InitialLoadProgress {
@@ -2405,6 +2417,14 @@ export class BabylonVillageScene {
       for (const site of state.cells) {
         if (site.footprint && !site.building && site.footprint.buildingType !== 'garden') continue;
         const key = site.building?.id ?? site.id;
+        // The plates of free sites exist from the first time construction shows them (#12).
+        if (
+          !site.building &&
+          !site.footprint &&
+          !(this.#constructionMode && site.canBuild) &&
+          !this.#buildingCache.has(key)
+        )
+          continue;
         const signature = siteSignature(state, site, site.building ? this.#cells().footprint(site.building.id) : [], {
           murets: plans.get(key)?.murets,
           gardenStage: this.#gardenStages.get(site.id),

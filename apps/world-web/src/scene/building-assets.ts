@@ -9,6 +9,7 @@ import { decodeBuildingAsset } from './building-asset-format';
 import type { Scene } from '@babylonjs/core/scene';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import { attachFrostedGlass } from './frosted-glass';
+import { cloneLightly } from './mesh-copy';
 import { attachSails } from './windmill-sails';
 import manifestJson from './building-assets-manifest.json';
 import { coordinateBuildingLod } from './building-lod';
@@ -89,6 +90,8 @@ export async function bakedContainer(scene: Scene, key: string): Promise<AssetCo
             if (!container.geometries.includes(geometry)) container.geometries.push(geometry);
             scene.removeGeometry(geometry);
           }
+        for (const mesh of container.meshes)
+          if (mesh instanceof Mesh && mesh.getTotalVertices() === 0) cloneLightly(mesh);
         return container;
       } catch (error) {
         for (const geometry of geometries) geometry?.dispose();
