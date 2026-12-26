@@ -9,6 +9,7 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { hashSessionToken } from '../../security/sessions.js';
 import { buildApp } from '../../app.js';
 import { operationsFor } from '../operations/telemetry.js';
+import { spatialTransaction } from '../worlds/spatial-locks.js';
 
 // R3 (docs/VERROUS-2026-11-04.md §11): an HTTP command that waits for a
 // village or a zone held beyond its lock delay answers 503 ECONOMY_BUSY with
@@ -179,6 +180,51 @@ it('answers 503 ECONOMY_BUSY when a harvest intent waits at COMMIT for a held V2
       .where('taskType', '=', 'harvest.intent')
       .execute(),
   ).toHaveLength(1);
+}, 60_000);
+
+it('answers 503 ECONOMY_BUSY when PostgreSQL cancels the command to break a deadlock', async () => {
+  // Same transaction as every command, on two locks taken in opposite orders.
+  const zone = (name: string) => sql`select pg_advisory_xact_lock(hashtextextended(${`${worldId}:${name}`}, 0))`;
+  let release!: () => void, held!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve)),
+    holding = new Promise<void>((resolve) => (held = resolve));
+  const other = db.transaction().execute(async (tx) => {
+    await zone('second').execute(tx);
+    held();
+    await bounded(released);
+    await zone('first').execute(tx);
+  });
+  void other.catch(() => undefined);
+  let wrote = false;
+  try {
+    await bounded(holding);
+    const command = spatialTransaction(db, async (tx) => {
+      const { pid, patience } = (
+        await sql<{ pid: number; patience: number }>`select pg_backend_pid() as pid,
+          extract(epoch from current_setting('deadlock_timeout')::interval)::float8 as patience`.execute(tx)
+      ).rows[0]!;
+      await zone('first').execute(tx);
+      wrote =
+        (await tx.updateTable('worlds').set({ name: 'Perdu' }).where('id', '=', worldId).executeTakeFirst())
+          .numUpdatedRows === 1n;
+      release();
+      expect((await waitingOn(pid)).waitEvent).toBe('advisory');
+      // A session looks for a cycle once, deadlock_timeout after it started to wait: once the other
+      // has looked, the cycle closed here is found, and cancelled, on the side of the command.
+      await sql`select pg_sleep(${patience + 0.3})`.execute(tx);
+      await zone('second').execute(tx);
+    });
+    await expect(bounded(command)).rejects.toMatchObject({ statusCode: 503, code: 'ECONOMY_BUSY' });
+    // The other transaction goes on: only the command was cancelled.
+    await bounded(other);
+  } finally {
+    release();
+    await Promise.allSettled([other]);
+  }
+  expect(wrote).toBe(true);
+  expect(
+    (await db.selectFrom('worlds').select('name').where('id', '=', worldId).executeTakeFirstOrThrow()).name,
+  ).not.toBe('Perdu');
 }, 60_000);
 
 beforeAll(async () => {

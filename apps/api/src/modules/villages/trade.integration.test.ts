@@ -20,6 +20,7 @@ import { beginVillageEconomy } from './reconcile-economy.js';
 import { spawnSpatialState } from '../onboarding/spawn-state.js';
 import { publishPrivateEffects } from './sync-v2-effects.js';
 import { commandPlayerMarket } from './legacy-commands.fixture.js';
+import { JourneyJournal } from '../admin/journey-journal.js';
 
 const url = testDatabaseUrl(),
   db = createDatabase(url);
@@ -661,6 +662,57 @@ it('serializes two entire acceptances behind an observed village lock', async ()
   expect(rejected?.status === 'rejected' ? rejected.reason.code : null).toBe('TRADE_CLOSED');
   expect(await amount(visitor, 'stone')).toBe(1750);
   expect(await db.selectFrom('tradeJourneys').selectAll().where('offerId', '=', o.id).execute()).toHaveLength(1);
+});
+
+it('accepts an offer while the journey journal writes rows of the same two villages, in the other order', async () => {
+  await commandPlayerMarket(db, ids.account, slug, ids.village, publication());
+  const o = await offer(),
+    plan = await prepared(),
+    [first, second] = [ids.village, visitor].sort() as [string, string],
+    journal = new JourneyJournal(db, true);
+  // An acceptance locks its villages by ascending id; the journal gets its rows as they come.
+  for (const villageId of [second, first])
+    journal.record({
+      id: randomUUID(),
+      worldId: ids.world,
+      villageId,
+      accountId: ids.account,
+      type: 'population.gesture',
+      occurredAt: new Date().toISOString(),
+      commandId: randomUUID(),
+      outcome: 'accepted',
+      attempts: 1,
+    });
+  let flushed: Promise<void> | undefined;
+  const accepted = db.transaction().execute(async (tx) => {
+    const { pid, patience } = (
+      await sql<{ pid: number; patience: number }>`select pg_backend_pid() as pid,
+        extract(epoch from current_setting('deadlock_timeout')::interval)::float8 as patience`.execute(tx)
+    ).rows[0]!;
+    // The first lock of beginTradePair, alone, so that the journal comes in between its two.
+    await tx.selectFrom('villages').select('id').where('id', '=', first).forUpdate().execute();
+    flushed = journal.flush();
+    const waiting = async () =>
+      (
+        await sql<{ n: number }>`select count(*)::integer as n from pg_stat_activity
+          where ${pid} = any(pg_blocking_pids(pid)) and query like '%player_journey_events%'`.execute(db)
+      ).rows[0]!.n;
+    for (let n = 0; n < 200 && !(await waiting()); n++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await waiting(), 'the journal waits for the first village').toBe(1);
+    // A session looks for a cycle once, deadlock_timeout after it started to wait. The journal has
+    // looked and found none: a cycle closed from here on cancels the command, as on staging.
+    await sql`select pg_sleep(${patience + 0.3})`.execute(tx);
+    const at = await beginTradePair(tx, ids.world, [visitor, ids.village]);
+    await acceptTrade(tx, { worldId: ids.world, villageId: visitor, through: at }, o.id, plan);
+  });
+  const refusal = await accepted.then(
+    () => null,
+    (error: { code?: string }) => error.code ?? String(error),
+  );
+  await flushed;
+  expect(refusal, 'an acceptance is never cancelled by the journal (40P01)').toBeNull();
+  expect(await db.selectFrom('tradeJourneys').selectAll().where('offerId', '=', o.id).execute()).toHaveLength(1);
+  expect(journal.status()).toMatchObject({ written: 2, buffered: 0, lost: 0, lastErrorAt: null });
 });
 
 it('rolls back an admitted convoy after proving its debit, assignment, deliveries and announcement changes', async () => {
