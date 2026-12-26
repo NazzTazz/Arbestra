@@ -1,6 +1,7 @@
 import type { Building, BuildingTypeDefinition, DepositDetails, VillageState } from '@arbestra/contracts';
 import type { GroveTreeRow } from '../scene/BabylonVillageScene';
 import { woodQueueCounts } from '../scene/wood-queue';
+import type { CartographerOffer } from './cartographer';
 
 const TREE_STATES: Record<GroveTreeRow['state'], string> = {
   standing: 'debout',
@@ -186,27 +187,77 @@ export function BuildingPanel({
   );
 }
 
+/** Sends a cartographer in one click, or says what is missing and where to find it. */
+function CartographerLine({
+  offer,
+  invitation,
+  pending,
+  onSend,
+  onUniversity,
+}: {
+  offer: CartographerOffer;
+  invitation: string;
+  pending: boolean;
+  onSend: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
+  onUniversity: () => void;
+}) {
+  if (offer.kind === 'ready')
+    return (
+      <>
+        <p>{invitation}</p>
+        <button type="button" disabled={pending} onClick={() => onSend(offer.command)}>
+          Envoyer un cartographe
+        </button>
+      </>
+    );
+  return (
+    <>
+      <p>{offer.message}</p>
+      {offer.kind === 'missing' && offer.university && (
+        <button type="button" onClick={onUniversity}>
+          Ouvrir l’Université
+        </button>
+      )}
+    </>
+  );
+}
+
 export function DepositPanel({
   details,
   trees = null,
   unmapped = false,
+  cartographer = null,
   loading,
   pending,
   onPrepare,
+  onSend = () => {},
+  onUniversity = () => {},
 }: {
   details: DepositDetails | null;
   /** The grove's trees as drawn, with what the village's queue does with them. */
   trees?: GroveTreeRow[] | null;
   unmapped?: boolean;
+  /** What a cartographer can do for a resource that is unknown or too far; null when none is needed. */
+  cartographer?: CartographerOffer | null;
   loading: boolean;
   pending: boolean;
   onPrepare: (family: 'wood' | 'stone', woodMode?: 'cut' | 'clear') => void;
+  onSend?: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
+  onUniversity?: () => void;
 }) {
   if (unmapped)
     return (
       <div className="building-details">
         <strong>Ressource non relevée</strong>
-        <p>Relevé géographique nécessaire.</p>
+        {cartographer && (
+          <CartographerLine
+            offer={cartographer}
+            invitation="Un cartographe peut aller la reconnaître."
+            pending={pending}
+            onSend={onSend}
+            onUniversity={onUniversity}
+          />
+        )}
       </div>
     );
   if (loading && !details)
@@ -225,6 +276,22 @@ export function DepositPanel({
     );
   const wood = details.deposit.resourceCode === 'wood';
   const access = details.eligibility.inRange && !details.eligibility.protected && details.eligibility.onBoundary;
+  // Too far: nothing can be prepared here before the survey, so the sheet says only that.
+  if (cartographer)
+    return (
+      <div className="building-details">
+        <span>Ressource naturelle</span>
+        <strong>{wood ? 'Bosquet' : 'Gisement de pierre'}</strong>
+        <p>{format(details.deposit.availableAmount)} disponibles</p>
+        <CartographerLine
+          offer={cartographer}
+          invitation="C’est trop loin. Un cartographe peut relever ce lieu, pour que tes habitants y travaillent."
+          pending={pending}
+          onSend={onSend}
+          onUniversity={onUniversity}
+        />
+      </div>
+    );
   return (
     <div className="building-details">
       <span>Ressource naturelle</span>

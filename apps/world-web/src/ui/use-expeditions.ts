@@ -168,15 +168,17 @@ export function useExpeditions(
   }, [entries, enabled, receipts, send]);
   return {
     entries,
-    submit: (command: Extract<ScienceCommand, { action: 'survey' | 'explore' }>) => {
+    /** False when nothing is sent: four departures at most are prepared at once. */
+    submit: (command: Extract<ScienceCommand, { action: 'survey' | 'explore' }>): boolean => {
       if (
         !active.current ||
         [...records.current.values()].filter(
           (e) => e.uncertain || e.receipt?.status === 'pending' || (!e.receipt && e.intent && !e.message),
         ).length >= 4
       )
-        return;
+        return false;
       void send({ ...command, commandId: randomUUID() });
+      return true;
     },
   };
 }

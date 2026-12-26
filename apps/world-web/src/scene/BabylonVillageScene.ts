@@ -1372,6 +1372,16 @@ export class BabylonVillageScene {
         configurable: true,
         value: (cell: Cell) => this.focusCell(cell),
       });
+      // Where to press for a cell outside the village, whose `cellScreens` lists only its own.
+      Object.defineProperty(canvas, 'arbestraProjectCell', {
+        configurable: true,
+        value: (cell: Cell) => {
+          const p = this.#space?.project(cell);
+          return p
+            ? this.#projectPoint(new Vector3(p.x, this.#store?.ground(cell.cellX, cell.cellY)?.height ?? 0, p.z))
+            : null;
+        },
+      });
       // Captures of a place seen from above (browser checks of roads and paths).
       Object.defineProperty(canvas, 'arbestraApplyPose', {
         configurable: true,

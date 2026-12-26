@@ -130,6 +130,15 @@ L'équipe réserve les moyens temporels et énergétiques de revenir. La règle 
 
 Le cycle de référence est : former → affecter → partir physiquement → observer → revenir → intégrer les rapports au patrimoine commun. La représentation visuelle n'est jamais la preuve serveur d'un relevé. Le suivi en direct de l'expédition et l'instant exact de divulgation des observations doivent respecter le contrat de transmission à finaliser en section 15.
 
+### Envoi depuis la fiche d'une ressource (26 décembre 2026, à valider)
+
+Le joueur n'a plus à deviner qu'il faut passer par l'Université (ticket [#63](https://github.com/NazzTazz/Arbestra/issues/63)) : la fiche d'une ressource inconnue ou hors de portée porte un bouton « Envoyer un cartographe ».
+
+- **Décision de Tristan** : Géographie 2 reste nécessaire pour les terres inconnues. Géographie 1 suffit pour une ressource connue mais hors de portée.
+- **Aucun budget à saisir** : 30 minutes (accord de Tristan, 26 décembre ; 10 à l'origine, trop court dès que le chemin fait un grand détour), ou 60 s + 4 s par case à vol d'oiseau si c'est plus long. Ce n'est qu'un plafond : la mission dure son trajet réel, aller et retour, plus 60 s sur place.
+- **S'il manque quelque chose**, la fiche le dit : le niveau de Géographie ou le cartographe à former, avec un accès à l'Université ; ou des cartographes déjà en mission ou au repos.
+- **Le départ, le refus et le retour** s'annoncent en notification, quel que soit le panneau ouvert. La fiche restée ouverte se relit au retour. Une mission arrêtée avant son but le dit au retour : la ressource reste inconnue, ou hors de portée (demande de Tristan, 26 décembre).
+
 ### Exploitation distante
 
 Géographie 1 ouvre l'exploitation au-delà de la portée locale actuelle de huit cases : un gisement doit être repéré puis son accès reconnu. On ne remplace pas huit par un nouveau rayon arbitraire. Les limites opérationnelles dépendent de la route et des moyens, à préciser lors du raccordement aux chantiers.
