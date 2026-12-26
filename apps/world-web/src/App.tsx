@@ -171,6 +171,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
   /** Last resource inspected: the University offers it as the place to survey. */
   const [surveyPlace, setSurveyPlace] = useState<Cell | null>(null);
+  /** Departures known so far: a return says whether the cartographer went all the way. */
+  const departuresRef = useRef<ReturnType<typeof useExpeditions>['entries']>([]);
   const [populationFocus, setPopulationFocus] = useState<string | null>(null);
   const [representativeId, setRepresentativeId] = useState<string | null>(null);
   const [representative, setRepresentative] = useState<RepresentativeInfo | null>(null);
@@ -304,7 +306,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               pushNotification('Construction terminée');
           }
         }
-        for (const news of returnNews(previous, snapshot.state)) pushNotification(news.message, news.tone);
+        for (const news of returnNews(previous, snapshot.state, departuresRef.current))
+          pushNotification(news.message, news.tone);
         showResourceChanges(previous, snapshot.state);
         // Same pair as the "+N": the column rises with the credited amounts.
         const deliveries = completedMarketTransactions(previous, snapshot.state);
@@ -344,6 +347,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     !needsLogin && initialReady,
     villageV2.expeditionReceipts,
   );
+  departuresRef.current = expeditions.entries;
   // The answer to a departure is said wherever the player is, not only in the University.
   const waitingDepartures = useRef(new Set<string>());
   useEffect(() => {

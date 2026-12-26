@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { createDatabase } from '../../apps/api/src/database/connection';
 import { resetE2eState } from '../../apps/api/src/database/reset-e2e';
@@ -159,11 +159,8 @@ test.afterEach(async () => {
   );
 });
 
-test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitable', async ({
-  page,
-  isMobile,
-}, testInfo) => {
-  await prepare();
+/** Opens the sheet of the deposit as a player does: one press on its place. */
+async function openSheet(page: Page, isMobile: boolean) {
   const canvas = await openVillage(page);
   await chooseMode(page, 'Exploitation', isMobile);
   // The camera takes no order while it still lands on the village.
@@ -227,6 +224,15 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
 
   const sheet = page.locator('.building-details');
   await expect(sheet).toContainText('Ressource non relevée');
+  return sheet;
+}
+
+test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitable', async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  await prepare();
+  const sheet = await openSheet(page, isMobile);
   await page.screenshot({ path: testInfo.outputPath('cartographer-sheet.png') });
   await sheet.getByRole('button', { name: 'Envoyer un cartographe' }).click();
   await expect(page.getByText(/Cartographe parti · retour dans \d+ min/).first()).toBeVisible({ timeout: 60_000 });
@@ -239,4 +245,31 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
   await expect(sheet).toContainText(/1\s000 disponibles/, { timeout: 30_000 });
   await expect(sheet.getByRole('button', { name: 'Préparer l’extraction' })).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath('cartographer-back.png') });
+});
+
+test('une mission trop courte dit au retour que la ressource reste inconnue', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Seul le message change ; le toucher est couvert par le parcours complet.');
+  await prepare();
+  // 110 s: a minute on the spot and 25 cells each way, out of the 40 needed.
+  await page.route(
+    (url) => url.pathname.endsWith('/science'),
+    async (route) => {
+      const intent = route.request().postDataJSON() as { budgetSeconds?: number } | null;
+      if (!intent?.budgetSeconds) return route.continue();
+      await route.continue({ postData: JSON.stringify({ ...intent, budgetSeconds: 110 }) });
+    },
+  );
+  const sheet = await openSheet(page, isMobile);
+  await sheet.getByRole('button', { name: 'Envoyer un cartographe' }).click();
+  await expect(page.getByText('Cartographe parti, mais le chemin est trop long').first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(sheet).toContainText('Un cartographe est en route · retour dans');
+
+  await hastenReturn();
+  await expect(page.getByText('il n’est pas allé jusqu’au bout, la ressource reste inconnue').first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByText('lieu relevé')).toHaveCount(0);
+  await expect(sheet).toContainText('Ressource non relevée');
 });

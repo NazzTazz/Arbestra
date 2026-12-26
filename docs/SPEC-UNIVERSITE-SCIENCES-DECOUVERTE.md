@@ -137,7 +137,7 @@ Le joueur n'a plus à deviner qu'il faut passer par l'Université (ticket [#63](
 - **Décision de Tristan** : Géographie 2 reste nécessaire pour les terres inconnues. Géographie 1 suffit pour une ressource connue mais hors de portée.
 - **Aucun budget à saisir** : 10 minutes, ou 60 s + 4 s par case à vol d'oiseau si c'est plus long. Ce n'est qu'un plafond : la mission dure son trajet réel, aller et retour, plus 60 s sur place.
 - **S'il manque quelque chose**, la fiche le dit : le niveau de Géographie ou le cartographe à former, avec un accès à l'Université ; ou des cartographes déjà en mission ou au repos.
-- **Le départ, le refus et le retour** s'annoncent en notification, quel que soit le panneau ouvert. La fiche restée ouverte se relit au retour.
+- **Le départ, le refus et le retour** s'annoncent en notification, quel que soit le panneau ouvert. La fiche restée ouverte se relit au retour. Une mission arrêtée avant son but le dit au retour : la ressource reste inconnue, ou hors de portée (demande de Tristan, 26 décembre).
 
 ### Exploitation distante
 

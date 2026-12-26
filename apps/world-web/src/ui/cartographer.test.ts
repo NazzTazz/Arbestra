@@ -72,6 +72,17 @@ const receipt = (over: object = {}) =>
     status: 'pending',
     ...over,
   }) as ExpeditionReceipt;
+const admitted = (effectiveTarget = target) =>
+  receipt({
+    status: 'admitted',
+    version: 2,
+    activityId: 'a1',
+    startedAt: at(0),
+    completesAt: at(230),
+    effectiveTarget,
+  });
+/** Where a mission too short for its way stops: the server gives it that place as its target. */
+const halfway = { cellX: 30, cellY: 10 };
 const offer = (state: VillageState, unknown = true, departures: Departure[] = []) =>
   cartographerOffer(state, target, unknown, departures, NOW);
 
@@ -141,6 +152,10 @@ describe('what the sheet of a resource offers', () => {
       kind: 'engaged',
       message: 'Un cartographe est en route · retour dans 4 min.',
     });
+    // Too short to get there, the mission is still the one sent to this place.
+    expect(
+      offer(view(2, [cohort()], [activity({ target: halfway })]), true, [{ receipt: admitted(halfway) }]),
+    ).toMatchObject({ kind: 'engaged', message: 'Un cartographe est en route · retour dans 4 min.' });
     // Refused: the player may try again.
     const refused = receipt({ status: 'rejected', code: 'X', message: 'Non.' });
     expect(offer(view(2), true, [{ receipt: refused }]).kind).toBe('ready');
@@ -163,15 +178,6 @@ it('counts down without ever announcing less than what is left', () => {
 });
 
 describe('what is announced wherever the player is', () => {
-  const admitted = (effectiveTarget = target) =>
-    receipt({
-      status: 'admitted',
-      version: 2,
-      activityId: 'a1',
-      startedAt: at(0),
-      completesAt: at(230),
-      effectiveTarget,
-    });
   it('announces a departure once, when its answer arrives', () => {
     const waiting = new Set<string>();
     expect(departureNews(waiting, [{ intent: { commandId: 'e1', target } }], NOW)).toEqual([]);
@@ -182,7 +188,7 @@ describe('what is announced wherever the player is', () => {
     expect(departureNews(waiting, [{ receipt: admitted() }], NOW)).toEqual([]);
   });
   it('warns when the way is too long for the mission', () => {
-    expect(departureNews(new Set(['e1']), [{ receipt: admitted({ cellX: 30, cellY: 10 }) }], NOW)).toEqual([
+    expect(departureNews(new Set(['e1']), [{ receipt: admitted(halfway) }], NOW)).toEqual([
       { message: 'Cartographe parti, mais le chemin est trop long : il s’arrêtera avant le but.', tone: 'warning' },
     ]);
   });
@@ -208,15 +214,36 @@ describe('what is announced wherever the player is', () => {
   it('announces a return, and a recalled mission that surveyed nothing', () => {
     const before = view(2, [], [activity(), activity({ id: 'a2', target: null }), activity({ id: 'a3' })]),
       after = view(2, [], [activity({ id: 'a3' })]);
-    expect(returnNews(before, after).map((n) => n.message)).toEqual([
-      'Cartographe rentré · lieu relevé',
-      'Cartographe rentré, sans relevé',
+    const departures = [{ receipt: admitted() }];
+    expect(returnNews(before, after, departures)).toEqual([
+      { message: 'Cartographe rentré · lieu relevé', tone: 'default' },
+      { message: 'Cartographe rentré, sans relevé', tone: 'default' },
     ]);
-    expect(returnNews(after, after)).toEqual([]);
-    expect(returnNews(null, after)).toEqual([]);
+    expect(returnNews(after, after, departures)).toEqual([]);
+    expect(returnNews(null, after, departures)).toEqual([]);
     // Neither research, nor training, nor another village's mission.
     const others = [activity({ kind: 'research' }), activity({ kind: 'training' }), activity({ villageId: 'v2' })];
-    expect(returnNews(view(2, [], others), after)).toEqual([]);
+    expect(returnNews(view(2, [], others), after, departures)).toEqual([]);
+  });
+  it('does not call surveyed a place the mission was too short to reach', () => {
+    const back = view(2),
+      cut = (kind: 'exploration' | 'survey', departures: Departure[]) =>
+        returnNews(view(2, [], [activity({ kind, target: halfway })]), back, departures);
+    expect(cut('exploration', [{ receipt: admitted(halfway) }])).toEqual([
+      {
+        message: 'Cartographe rentré · il n’est pas allé jusqu’au bout, la ressource reste inconnue',
+        tone: 'warning',
+      },
+    ]);
+    // A survey starts from a known place: that one stays out of reach.
+    expect(cut('survey', [{ receipt: admitted(halfway) }])).toEqual([
+      {
+        message: 'Cartographe rentré · il n’est pas allé jusqu’au bout, la ressource reste hors de portée',
+        tone: 'warning',
+      },
+    ]);
+    // Without its receipt (a day old, or beyond the last 32), nothing says whether it got there.
+    expect(cut('exploration', [])).toEqual([{ message: 'Cartographe rentré', tone: 'default' }]);
   });
 });
 

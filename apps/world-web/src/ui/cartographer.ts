@@ -18,6 +18,15 @@ export type Departure = {
 const same = (a: Cell, b: Cell) => a.cellX === b.cellX && a.cellY === b.cellY;
 const abroad = (kind: string) => kind === 'survey' || kind === 'exploration';
 
+/**
+ * The admission of a mission. It alone tells the place asked for from the one reached: a mission too
+ * short for its way has the place where it stops as its target.
+ */
+const admission = (activityId: string, departures: readonly Departure[]) =>
+  departures.map((d) => d.receipt).find((r) => r?.status === 'admitted' && r.activityId === activityId) as
+    | Extract<ExpeditionReceipt, { status: 'admitted' }>
+    | undefined;
+
 /** The server found no way to the place. */
 const NO_WAY = ['DESTINATION_UNREACHABLE', 'SURVEY_ROUTE_UNAVAILABLE'];
 
@@ -58,7 +67,9 @@ export function cartographerOffer(
 ): CartographerOffer {
   const { science, village } = state,
     activities = science?.activities.filter((a) => a.villageId === village.id) ?? [];
-  const travelling = activities.find((a) => abroad(a.kind) && a.target && same(a.target, target));
+  const travelling = activities.find(
+    (a) => abroad(a.kind) && a.target && same(admission(a.id, departures)?.requestedTarget ?? a.target, target),
+  );
   if (travelling)
     return {
       kind: 'engaged',
@@ -158,15 +169,24 @@ export function departureNews(waiting: Set<string>, departures: readonly Departu
 }
 
 /** Cartographers of this village back between two states of the same village. */
-export function returnNews(previous: View | null, next: View): ExpeditionNews[] {
+export function returnNews(previous: View | null, next: View, departures: readonly Departure[]): ExpeditionNews[] {
   if (!previous?.science || !next.science) return [];
   if (previous.world.id !== next.world.id || previous.village.id !== next.village.id) return [];
   const out = new Set(next.science.activities.map((a) => a.id));
   return previous.science.activities
     .filter((a) => a.villageId === next.village.id && abroad(a.kind) && !out.has(a.id))
-    .map((a) => ({
+    .map((a) => {
       // A recalled mission surveys nothing: it has no target any more.
-      message: a.target ? 'Cartographe rentré · lieu relevé' : 'Cartographe rentré, sans relevé',
-      tone: 'default' as const,
-    }));
+      if (!a.target) return { message: 'Cartographe rentré, sans relevé', tone: 'default' };
+      const sent = admission(a.id, departures);
+      // The village only receives the last receipts: without it, nothing says whether it got there.
+      if (!sent) return { message: 'Cartographe rentré', tone: 'default' };
+      if (same(sent.effectiveTarget, sent.requestedTarget))
+        return { message: 'Cartographe rentré · lieu relevé', tone: 'default' };
+      const still = a.kind === 'exploration' ? 'inconnue' : 'hors de portée';
+      return {
+        message: `Cartographe rentré · il n’est pas allé jusqu’au bout, la ressource reste ${still}`,
+        tone: 'warning',
+      };
+    });
 }
