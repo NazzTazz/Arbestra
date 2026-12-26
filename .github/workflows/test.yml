@@ -69,6 +69,13 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1             -c "create role arbestra login password 'arbestra' nosuperuser createdb"             -c "create database arbestra_test owner arbestra"
+      - name: Database swap of the deployment script
+        if: matrix.shard == 1
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: python3 ops/deploy/test_deploy.py
       - name: Migrate and seed the test database
         run: pnpm --filter @arbestra/api db:migrate:test && pnpm --filter @arbestra/api db:reset-e2e
       - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
