@@ -4,6 +4,104 @@
 
 Ce document donne le cap et les connexions entre les étapes. L'avancement se suit dans les [jalons GitHub](https://github.com/NazzTazz/Arbestra/milestones), l'état des environnements dans la [reprise](../SESSION-HANDOFF.md). Il remplace l'ordre de la [feuille de route du 4 novembre](ROADMAP.md), dont les dépendances et les questions ouvertes restent utiles.
 
+## Frise
+
+**Les largeurs sont indicatives** : la frise montre l'ordre et ce qui avance en même temps, pas un calendrier. Le numéro devant un chantier est celui de son ticket ; les liens sont dans la liste qui suit. L'avancement, lui, se lit dans les tickets.
+
+```mermaid
+gantt
+    title Arbestra 2027
+    dateFormat YYYY-MM-DD
+    axisFormat T%q
+    tickInterval 3month
+    todayMarker off
+
+    section Alpha
+    ★ 63 · Envoyer un cartographe                 :a1, 2026-12-15, 14d
+    12 · Mesurer l'écran de chargement          :a2, 2026-12-15, 14d
+    13, 14, 15, 50 · Recettes de Tristan        :a3, 2026-12-15, 24d
+    16 · Livraison de l'alpha                   :milestone, a4, 2027-01-08, 0d
+
+    section 1 · Économie saine
+    58 · Mémoire de l'API                       :b1, 2027-01-08, 18d
+    64 · Devis de trajet                        :b2, after b1, 12d
+    10 · Supprimer l'ancien code des trajets    :b3, after b2, 10d
+    18 · Registre des ressources                :b5, after b3, 14d
+    Observation du registre sur l'alpha         :b6, after b5, 14d
+    17, 19, 20 · Développement de l'équilibrage :b7, after b5, 14d
+    ★ 17 · Livraison des jardins et du guichet :b8, after b7, 6d
+    ★ 19, 20 · Livraison des repas et de l'Oracle :b9, after b8, 8d
+    ★ 37 · Places, buissons et fontaines :b4, 2027-01-12, 45d
+
+    section 2 · Déléguer
+    22 · Décider la taille du monde             :milestone, c0, 2027-04-01, 0d
+    23 · Affectation unique des habitants       :c1, 2027-04-01, 20d
+    ★ 23 · Tableau de bord :c2, after c1, 16d
+    ★ 23 · Qualifications et intendant :c3, after c2, 28d
+    ★ 23 · Carte du monde :c4, after c3, 26d
+
+    section 3 · Se relier
+    ★ 24 · Brouillard de renseignement :d1, 2027-07-01, 22d
+    24 · Liens entre joueurs et karma           :d2, after d1, 20d
+    26 · Voyages indépendants de leur motif     :d3, after d2, 22d
+    ★ 24 · Jumelage de deux villages :d4, after d3, 26d
+
+    section 4 · S'allier
+    ★ 25 · Alliances :e1, 2027-10-01, 30d
+    ★ 25 · Entrepôt commun :e2, after e1, 30d
+    ★ 25 · Convois attaquables et escortes :e3, after e2, 30d
+
+    section En parallèle
+    27 · Worker hors de l'API, avant l'étape 4  :f1, after b1, 2027-10-01
+    ★ 3D, modèles, villageois :f2, 2026-12-15, 2027-12-31
+```
+
+★ : ce que le joueur voit arriver. Losange : une livraison ou une décision.
+
+### Les tickets, dans l'ordre
+
+| Étape | Chantier | Ticket |
+|---|---|---|
+| **Prochaine alpha** | ★ Envoyer un cartographe depuis la fiche d'une ressource | [63](https://github.com/NazzTazz/Arbestra/issues/63) |
+|  | Mesurer l'écran de chargement sur la machine lente | [12](https://github.com/NazzTazz/Arbestra/issues/12) |
+|  | Recettes de Tristan : coupure réseau, rendu en mouvement, routes en biais, trajets entre villages | [13](https://github.com/NazzTazz/Arbestra/issues/13), [14](https://github.com/NazzTazz/Arbestra/issues/14), [15](https://github.com/NazzTazz/Arbestra/issues/15), [50](https://github.com/NazzTazz/Arbestra/issues/50) |
+|  | Livraison | [16](https://github.com/NazzTazz/Arbestra/issues/16) |
+| **1. Une économie saine** | Mémoire de l'API | [58](https://github.com/NazzTazz/Arbestra/issues/58) |
+|  | Devis de trajet entre villages | [64](https://github.com/NazzTazz/Arbestra/issues/64) |
+|  | Supprimer l'ancien code des trajets | [10](https://github.com/NazzTazz/Arbestra/issues/10) |
+|  | Registre des ressources (C1), puis deux semaines d'observation | [18](https://github.com/NazzTazz/Arbestra/issues/18) |
+|  | ★ Jardins ÷10 et guichet, développés pendant l'observation | [17](https://github.com/NazzTazz/Arbestra/issues/17) |
+|  | ★ Repas automatiques et Oracle à réserves, livrés ensemble | [19](https://github.com/NazzTazz/Arbestra/issues/19), [20](https://github.com/NazzTazz/Arbestra/issues/20) |
+|  | ★ Places, buissons et fontaines, à intercaler | [37](https://github.com/NazzTazz/Arbestra/issues/37) |
+|  | Refuser la durée de construction forcée en production, à intercaler | [21](https://github.com/NazzTazz/Arbestra/issues/21) |
+| **2. Déléguer** | Décision : taille du monde et nombre de joueurs | [22](https://github.com/NazzTazz/Arbestra/issues/22) |
+|  | Affectation unique des habitants (C2) | [23](https://github.com/NazzTazz/Arbestra/issues/23) |
+|  | ★ Tableau de bord | [23](https://github.com/NazzTazz/Arbestra/issues/23) |
+|  | ★ Qualifications (C3) et intendant | [23](https://github.com/NazzTazz/Arbestra/issues/23) |
+|  | ★ Carte du monde | [23](https://github.com/NazzTazz/Arbestra/issues/23) |
+| **3. Se relier** | ★ Brouillard de renseignement | [24](https://github.com/NazzTazz/Arbestra/issues/24) |
+|  | Liens entre joueurs (C5) et karma enregistré | [24](https://github.com/NazzTazz/Arbestra/issues/24) |
+|  | Voyages indépendants de leur motif (C4) | [26](https://github.com/NazzTazz/Arbestra/issues/26) |
+|  | ★ Jumelage de deux villages | [24](https://github.com/NazzTazz/Arbestra/issues/24) |
+| **4. S'allier** | ★ Alliances | [25](https://github.com/NazzTazz/Arbestra/issues/25) |
+|  | ★ Entrepôt commun | [25](https://github.com/NazzTazz/Arbestra/issues/25) |
+|  | ★ Convois attaquables et escortes | [25](https://github.com/NazzTazz/Arbestra/issues/25) |
+
+Les étapes 2 à 4 n'ont qu'un ticket d'ensemble : ceux des tranches s'ouvrent quand leur spec commence.
+
+**Placé par une condition, pas par l'ordre**
+- Sortir le worker de l'API : après le résultat de [58](https://github.com/NazzTazz/Arbestra/issues/58), avant l'étape 4 : [27](https://github.com/NazzTazz/Arbestra/issues/27).
+- Paginer le trafic et la carte : avant d'agrandir le monde ([22](https://github.com/NazzTazz/Arbestra/issues/22)) : [30](https://github.com/NazzTazz/Arbestra/issues/30).
+- Présentation par secteurs : seulement si le gain vaut le chantier : [60](https://github.com/NazzTazz/Arbestra/issues/60).
+
+**Au fil de l'eau, sans place dans l'ordre**
+- Mobile : [4](https://github.com/NazzTazz/Arbestra/issues/4), [5](https://github.com/NazzTazz/Arbestra/issues/5), [6](https://github.com/NazzTazz/Arbestra/issues/6).
+- Fluidité et mesures : [7](https://github.com/NazzTazz/Arbestra/issues/7), [28](https://github.com/NazzTazz/Arbestra/issues/28), [34](https://github.com/NazzTazz/Arbestra/issues/34), [35](https://github.com/NazzTazz/Arbestra/issues/35), [36](https://github.com/NazzTazz/Arbestra/issues/36), [42](https://github.com/NazzTazz/Arbestra/issues/42), [46](https://github.com/NazzTazz/Arbestra/issues/46).
+- Jeu et interface : [40](https://github.com/NazzTazz/Arbestra/issues/40), [41](https://github.com/NazzTazz/Arbestra/issues/41), [43](https://github.com/NazzTazz/Arbestra/issues/43).
+- Tests : [32](https://github.com/NazzTazz/Arbestra/issues/32), [33](https://github.com/NazzTazz/Arbestra/issues/33), [55](https://github.com/NazzTazz/Arbestra/issues/55).
+- Nettoyage : [29](https://github.com/NazzTazz/Arbestra/issues/29), [31](https://github.com/NazzTazz/Arbestra/issues/31), [39](https://github.com/NazzTazz/Arbestra/issues/39), [53](https://github.com/NazzTazz/Arbestra/issues/53).
+- Observation des parcours : [38](https://github.com/NazzTazz/Arbestra/issues/38). Installation : [8](https://github.com/NazzTazz/Arbestra/issues/8).
+
 ## 1. Cap
 
 **Chacun doit pouvoir trouver son plaisir : avec ou sans combat, avec ou sans commerce, avec ou sans construction de ville.**
