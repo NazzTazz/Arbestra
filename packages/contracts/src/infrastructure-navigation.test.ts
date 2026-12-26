@@ -666,11 +666,11 @@ it('reuses fine passages for an identical repaint and invalidates changed naviga
   }
   sample.mockClear();
   s.infrastructure!.roads.push({ ...s.infrastructure!.roads[0]!, id: 'wider', width: 8 });
-  const accesses = vi.spyOn(buildingAccessModule, 'buildingAccesses');
+  const accesses = vi.spyOn(buildingAccessModule, 'allBuildingAccesses');
   let wider: TravelRoute[];
   try {
     wider = buildTravelNetwork(s, [], ground);
-    expect(accesses.mock.calls.length).toBeGreaterThan(1);
+    expect(accesses).toHaveBeenCalled();
   } finally {
     accesses.mockRestore();
   }

@@ -26,14 +26,35 @@ export interface BuildingAccessState {
 export function buildingAccesses(state: BuildingAccessState, buildingId: string): BuildingAccess[] {
   const anchor = state.cells.find((c) => c.building?.id === buildingId);
   if (!anchor?.building) return [];
-  const b = anchor.building,
-    cells = state.cells.filter((c) => c.footprint?.buildingId === buildingId);
-  const xs = (cells.length ? cells : [anchor]).map((c) =>
-    wrappedDistance(c.cellX, anchor.cellX, state.world.widthCells),
+  return accessesOf(
+    state.world,
+    anchor,
+    anchor.building,
+    state.cells.filter((c) => c.footprint?.buildingId === buildingId),
   );
-  const ys = (cells.length ? cells : [anchor]).map((c) =>
-    wrappedDistance(c.cellY, anchor.cellY, state.world.heightCells),
+}
+/** `buildingAccesses` of every building, in cell order: the cells are read twice, not twice per building. */
+export function allBuildingAccesses(state: BuildingAccessState): BuildingAccess[] {
+  const footprints = new Map<string, AccessCell[]>();
+  for (const cell of state.cells) {
+    if (!cell.footprint) continue;
+    const cells = footprints.get(cell.footprint.buildingId);
+    if (cells) cells.push(cell);
+    else footprints.set(cell.footprint.buildingId, [cell]);
+  }
+  return state.cells.flatMap((c) =>
+    c.building ? accessesOf(state.world, c, c.building, footprints.get(c.building.id) ?? []) : [],
   );
+}
+type AccessCell = BuildingAccessState['cells'][number];
+function accessesOf(
+  world: BuildingAccessState['world'],
+  anchor: AccessCell,
+  b: NonNullable<AccessCell['building']>,
+  cells: readonly AccessCell[],
+): BuildingAccess[] {
+  const xs = (cells.length ? cells : [anchor]).map((c) => wrappedDistance(c.cellX, anchor.cellX, world.widthCells));
+  const ys = (cells.length ? cells : [anchor]).map((c) => wrappedDistance(c.cellY, anchor.cellY, world.heightCells));
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2,
     cy = (Math.min(...ys) + Math.max(...ys)) / 2;
   const halfX = (Math.max(...xs) - Math.min(...xs) + 1) / 2,
@@ -41,8 +62,8 @@ export function buildingAccesses(state: BuildingAccessState, buildingId: string)
   const turn = b.quarterTurns ?? b.visualLayout?.quarterTurns ?? 0;
   const rotate = (x: number, y: number) => rotateSpawnPoint({ x, y }, turn);
   const at = (x: number, y: number): TravelCell => ({
-    cellX: wrapCoordinate(anchor.cellX + cx + x, state.world.widthCells),
-    cellY: wrapCoordinate(anchor.cellY + cy + y, state.world.heightCells),
+    cellX: wrapCoordinate(anchor.cellX + cx + x, world.widthCells),
+    cellY: wrapCoordinate(anchor.cellY + cy + y, world.heightCells),
   });
   const definitions = b.accesses?.length
     ? b.accesses

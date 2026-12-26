@@ -7,7 +7,12 @@ export type TravelGround = SpawnAccessField & {
   woodedCells?: readonly TravelCell[];
 };
 import type { VillageState } from './villages.js';
-import { buildingAccesses, type BuildingAccess, type BuildingAccessState } from './building-access.js';
+import {
+  allBuildingAccesses,
+  buildingAccesses,
+  type BuildingAccess,
+  type BuildingAccessState,
+} from './building-access.js';
 import {
   infrastructurePlanSurface,
   infrastructureBlockedPixels,
@@ -481,11 +486,7 @@ function passageInspector(ground: TravelGround | undefined, world: TravelNetwork
 }
 function navigationGeometry(state: TravelNetworkState) {
   const surface = infrastructurePlanSurface(state.infrastructure!, state.world);
-  const curbPixels = infrastructureBlockedPixels(
-    state.infrastructure!,
-    state.world,
-    state.cells.flatMap((c) => (c.building ? buildingAccesses(state, c.building.id) : [])),
-  );
+  const curbPixels = infrastructureBlockedPixels(state.infrastructure!, state.world, allBuildingAccesses(state));
   return { surface, curbPixels };
 }
 /**
