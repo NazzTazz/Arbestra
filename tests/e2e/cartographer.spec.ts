@@ -166,17 +166,28 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
   await prepare();
   const canvas = await openVillage(page);
   await chooseMode(page, 'Exploitation', isMobile);
+  // The camera takes no order while it still lands on the village.
+  await expect(canvas).toHaveAttribute('data-world-interaction-ready', 'true', { timeout: 40_000 });
   await page
     .getByRole('region', { name: 'Récolte', exact: true })
     .getByRole('button', { name: 'Pierre brute', exact: true })
     .click();
-  // Choosing the tool moves the camera to the nearest known stone: only then go to ours.
-  await page.waitForTimeout(1_500);
-  await canvas.evaluate(
-    (element, target) =>
-      (element as unknown as { arbestraFocusCell: (c: typeof target) => void }).arbestraFocusCell(target),
-    cell,
-  );
+  // Choosing the tool moves the camera to the nearest known stone: ask again until it is over ours.
+  await expect
+    .poll(
+      async () => {
+        const [x, y] = ((await canvas.getAttribute('data-view-target')) ?? '').split(',').map(Number);
+        if (Math.abs(x! - cell.cellX) <= 2 && Math.abs(y! - cell.cellY) <= 2) return 'there';
+        await canvas.evaluate(
+          (element, target) =>
+            (element as unknown as { arbestraFocusCell: (c: typeof target) => void }).arbestraFocusCell(target),
+          cell,
+        );
+        return `${x},${y}`;
+      },
+      { timeout: 40_000, intervals: [2_000] },
+    )
+    .toBe('there');
   const onScreen = () =>
     canvas.evaluate((element, id) => {
       const feature = (
@@ -188,14 +199,16 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
     }, featureId);
   const settled = async () => {
     let previous = '';
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < 120; i++) {
       const point = await onScreen(),
         key = point ? `${Math.round(point.x)}:${Math.round(point.y)}` : '';
       if (point && key === previous) return point;
       previous = key;
       await page.waitForTimeout(500);
     }
-    throw new Error('the deposit never settled on screen');
+    throw new Error(
+      `the deposit never settled on screen: camera at ${await canvas.getAttribute('data-view-target')}, streaming ${await canvas.getAttribute('data-terrain-streaming')}`,
+    );
   };
   await settled();
   if (isMobile) {
