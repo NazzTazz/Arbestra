@@ -176,11 +176,15 @@ it('shows every trade porter on both legs after reload and removes them at the a
     expect(f.view.figures.every((p) => p.root.isEnabled())).toBe(true);
     expect(f.view.figures[0]!.root.position.z).toBeGreaterThan(f.view.figures[1]!.root.position.z);
     expect(f.view.figures[0]!.root.position.z).toBeCloseTo(4, 0);
+    // A porter is not a scout: the sheet names the convoy, never raw route coordinates.
+    const porter = () => f.view.representativeInfo('trade:0');
+    expect(porter()).toMatchObject({ mode: 'Convoi du marché', destination: 'Village voisin' });
     f.view.dispose();
     f.view.sync(state, epoch + 14000);
     f.view.animate(epoch + 14000, true);
     f.view.animate(epoch + 14016, true);
     expect(f.view.metrics.layouts[0]?.phases).toEqual(['inbound', 'inbound']);
+    expect(porter()).toMatchObject({ mode: 'Convoi du marché', destination: 'Hôtel de ville' });
     expect(f.view.figures[0]!.root.position.z).toBeCloseTo(6, 0);
     for (let t = 14032; t <= 20100; t += 32) f.view.animate(epoch + t, true);
     expect(f.view.figures).toHaveLength(0);

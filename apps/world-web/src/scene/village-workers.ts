@@ -2694,7 +2694,9 @@ export class VillageWorkers {
               ? building?.type === 'town-hall'
                 ? 'Hôtel de ville'
                 : 'Maison'
-              : `${m.resource === 'garden' ? 'Jardin' : m.resource === 'wood' ? 'Bosquet' : m.resource === 'stone' ? 'Gisement de pierre' : 'Relevé'} · ${target.cellX}, ${target.cellY}`;
+              : m.resource === 'trade'
+                ? 'Village voisin'
+                : `${m.resource === 'garden' ? 'Jardin' : m.resource === 'wood' ? 'Bosquet' : m.resource === 'stone' ? 'Gisement de pierre' : 'Relevé'} · ${target.cellX}, ${target.cellY}`;
         return {
           id,
           cohortId: p.cohortId,
@@ -2714,7 +2716,9 @@ export class VillageWorkers {
                 ? 'Chantier'
                 : m.resource === 'garden'
                   ? 'Mission de récolte'
-                  : 'Mission de reconnaissance',
+                  : m.resource === 'trade'
+                    ? 'Convoi du marché'
+                    : 'Mission de reconnaissance',
         };
       }
     return null;
