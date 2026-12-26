@@ -19,6 +19,7 @@ Autres règles :
 - **Habitants** : le geste ne choisit pas d'effectif. Le **panneau Chantier** consomme la file avec ses habitants.
 - **Contexte** : les gestes ne s'appliquent **qu'en mode Exploitation**.
 - **Plus de confirmation** : la sécurité, c'est l'annulation.
+- **Une seule ressource, inconnue ou hors de portée** (26 décembre, proposé avec le ticket [#63](https://github.com/NazzTazz/Arbestra/issues/63), à valider) : la toucher ouvre sa fiche, qui propose un cartographe. Jusque-là, une pierre inconnue ne répondait pas, et la fiche ne s'ouvrait qu'avec Maj + clic, impossible au doigt. Un geste qui désigne plusieurs ressources n'ouvre rien.
 
 ## 2. Geste existant, étendu (pas de nouvel interpréteur)
 

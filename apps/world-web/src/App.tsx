@@ -4,6 +4,7 @@ import { clientTime, setStatisticsEnabled, statisticsEnabled, subscribeStatistic
 import { devToolsEnabled } from './dev/dev-tools';
 import { registerMeasureHost } from './dev/measure-runner';
 import { useExpeditions } from './ui/use-expeditions';
+import { cartographerOffer, departureNews, missionBudgetSeconds, returnNews } from './ui/cartographer';
 import { useHarvestTool } from './ui/use-harvest-tool';
 import { automaticRouteDrawer, reconcileVillageSnapshot } from '@arbestra/contracts';
 import { HarvestFeedbackLayer } from './ui/HarvestFeedback';
@@ -168,6 +169,10 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
+  /** Last resource inspected: the University offers it as the place to survey. */
+  const [surveyPlace, setSurveyPlace] = useState<Cell | null>(null);
+  /** Departures known so far: a return says whether the cartographer went all the way. */
+  const departuresRef = useRef<ReturnType<typeof useExpeditions>['entries']>([]);
   const [populationFocus, setPopulationFocus] = useState<string | null>(null);
   const [representativeId, setRepresentativeId] = useState<string | null>(null);
   const [representative, setRepresentative] = useState<RepresentativeInfo | null>(null);
@@ -301,6 +306,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               pushNotification('Construction terminée');
           }
         }
+        for (const news of returnNews(previous, snapshot.state, departuresRef.current))
+          pushNotification(news.message, news.tone);
         showResourceChanges(previous, snapshot.state);
         // Same pair as the "+N": the column rises with the credited amounts.
         const deliveries = completedMarketTransactions(previous, snapshot.state);
@@ -340,6 +347,18 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     !needsLogin && initialReady,
     villageV2.expeditionReceipts,
   );
+  departuresRef.current = expeditions.entries;
+  // The answer to a departure is said wherever the player is, not only in the University.
+  const waitingDepartures = useRef(new Set<string>());
+  useEffect(() => {
+    const now = Date.now() + offsetRef.current;
+    for (const news of departureNews(waitingDepartures.current, expeditions.entries, now))
+      pushNotification(news.message, news.tone);
+  }, [expeditions.entries, pushNotification]);
+  function sendCartographer(command: Parameters<typeof expeditions.submit>[0]) {
+    if (!expeditions.submit(command))
+      pushNotification('Quatre départs se préparent déjà. Réessaie dans un instant.', 'warning');
+  }
   // Road cells are V2-native: the tool waits for the V2 village session.
   const roadCellsApi = useMemo(
     () => (villageV2.villageReady ? { command: villageV2.roadCells, preview: villageV2.previewRoadCells } : null),
@@ -504,6 +523,9 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       !showDev &&
       !uncertainRequest.current,
     onAccepted: () => markOracleProgress(),
+    onFarResource: (id) => {
+      if (modeRef.current === 'exploitation') inspectFeature(id);
+    },
   });
   // The wood tool (docs/SPEC-GRAMMAIRE-GESTUELLE.md): its mode shows while it is in use.
   const woodToolActive =
@@ -767,6 +789,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       state?.region.features.find((f) => f.id === selectedFeatureId))
     : undefined;
   const depositUnmapped = inspectedFeature?.deposit === null;
+  /** A survey may bring the resource within reach: its open sheet is read again. */
+  const surveyedPlaces = state?.science?.surveyedPlaces;
   const loadDeposit = useCallback(async (featureId: string) => {
     if (!stateRef.current) return;
     const request = ++depositRequest.current;
@@ -790,7 +814,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     setDepositDetails(null);
     setDepositLoading(false);
     if (selectedFeatureId && !depositUnmapped) void loadDeposit(selectedFeatureId);
-  }, [selectedFeatureId, depositUnmapped, loadDeposit]);
+  }, [selectedFeatureId, depositUnmapped, surveyedPlaces, loadDeposit]);
 
   const selectedSite = useMemo(
     () => state?.cells.find((cell) => cell.id === selectedSiteId) ?? null,
@@ -868,6 +892,16 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   ).map((cost) => ({ ...cost, amount: cost.amount * (spatial ? (area?.count ?? 0) : 1) }));
   const serverNow = now + serverOffsetMs;
   const displayedWood = state ? projectedWood(state.village, state.serverTime, serverNow) : 0;
+  const tooFar =
+    depositDetails !== null &&
+    depositDetails.deposit.state !== 'depleted' &&
+    !depositDetails.eligibility.inRange &&
+    !depositDetails.eligibility.protected &&
+    depositDetails.eligibility.onBoundary;
+  const depositCartographer =
+    state && inspectedFeature && (depositUnmapped || tooFar)
+      ? cartographerOffer(state, inspectedFeature, depositUnmapped, expeditions.entries, serverNow)
+      : null;
   const affordable = costs.every(
     (cost) =>
       cost.amount <=
@@ -905,6 +939,15 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     setShowJournal(false);
     setShowGardens(false);
     setMenuAnchor(null);
+  }
+  /** Opens the sheet of a resource, at the pointer or on the resource itself. */
+  function inspectFeature(id: string, anchor?: ScreenAnchor) {
+    closePanels();
+    setError(null);
+    setSelectedFeatureId(id);
+    const feature = terrainRef.current?.naturalFeatures().find((f) => f.id === id);
+    if (feature) setSurveyPlace({ cellX: feature.cellX, cellY: feature.cellY });
+    setMenuAnchor(anchor ?? (feature && terrainRef.current?.projectCell(feature)) ?? null);
   }
   function clearPreview() {
     terrainRef.current?.cancelGesture();
@@ -1123,7 +1166,9 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       const current = stateRef.current;
       const target = selectedSiteId
         ? current?.cells.find((c) => c.id === selectedSiteId)
-        : current?.region.features.find((f) => f.id === selectedFeatureId);
+        : // Unknown lands are not in the village's region: their resource keeps the cell it was inspected at.
+          (current?.region.features.find((f) => f.id === selectedFeatureId) ??
+          (selectedFeatureId ? surveyPlace : null));
       const focused = populationFocus
         ? (current?.village.population.cohorts?.find((c) => c.id === populationFocus)?.assignmentId ?? populationFocus)
         : null;
@@ -1137,7 +1182,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       else closePanels();
     }, 100);
     return () => window.clearInterval(timer);
-  }, [selectedSiteId, selectedFeatureId, populationFocus, representativeId]);
+  }, [selectedSiteId, selectedFeatureId, surveyPlace, populationFocus, representativeId]);
 
   useEffect(() => {
     if (!representativeId) return;
@@ -2005,12 +2050,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               setMenuAnchor(anchor);
             }}
             onFeatureSelected={(id, anchor) => {
-              if (modeRef.current === 'exploitation') {
-                closePanels();
-                setError(null);
-                setSelectedFeatureId(id);
-                setMenuAnchor(anchor);
-              }
+              if (modeRef.current === 'exploitation') inspectFeature(id, anchor);
             }}
             onCameraMoved={() => {}}
             onViewChanged={changeView}
@@ -2169,11 +2209,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             <SciencePanel
               key={selectedBuilding?.type === 'university' ? selectedBuilding.id : 'knowledge'}
               expeditions={expeditions.entries}
-              target={
-                selectedFeatureId && depositDetails
-                  ? depositDetails.deposit
-                  : { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY }
-              }
+              hall={{ cellX: state.village.anchorCellX, cellY: state.village.anchorCellY }}
+              place={surveyPlace && { ...surveyPlace, budgetSeconds: missionBudgetSeconds(state, surveyPlace) }}
               science={state.science}
               villageId={state.village.id}
               buildingId={selectedBuilding?.type === 'university' ? selectedBuilding.id : null}
@@ -2184,7 +2221,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               onCommand={(command) => {
                 if (!['population', 'exploration'].includes(modeRef.current) || arrivalActive) return;
                 if (command.action === 'survey' || command.action === 'explore') {
-                  expeditions.submit(command);
+                  sendCartographer(command);
                   return;
                 }
                 void runAction(async () => {
@@ -2422,6 +2459,12 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               trees={terrainRef.current?.groveTrees(selectedFeatureId) ?? null}
               details={depositDetails}
               unmapped={depositUnmapped}
+              cartographer={depositCartographer}
+              onSend={sendCartographer}
+              onUniversity={() => {
+                chooseMode('exploration');
+                setShowScience(true);
+              }}
               loading={depositLoading}
               pending={pendingAction}
               onPrepare={(family, woodMode) => {
