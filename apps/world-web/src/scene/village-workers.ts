@@ -1,3 +1,4 @@
+import { shareGeometry } from './mesh-copy';
 import { travelDuration, villageTripMs, type VillageWalk, type VillageWalks } from '@arbestra/contracts';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { Mesh as BabylonMesh } from '@babylonjs/core/Meshes/mesh';
@@ -915,8 +916,7 @@ export class VillageWorkers {
       source.isPickable = false;
       this.#pieceSources.set(piece, source);
     }
-    const mesh = source.clone(name, parent)!;
-    mesh.setEnabled(true);
+    const mesh = shareGeometry(source, name, parent);
     mesh.material = material;
     mesh.isPickable = false;
     return mesh;

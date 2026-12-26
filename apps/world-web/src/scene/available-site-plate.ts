@@ -1,5 +1,6 @@
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Geometry } from '@babylonjs/core/Meshes/geometry';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { Scene } from '@babylonjs/core/scene';
 
@@ -20,11 +21,7 @@ export function createAvailableSitePlate(
   material: Material,
   visible: boolean,
 ): Mesh {
-  const marker = MeshBuilder.CreateBox(
-    name,
-    { height: highlighted ? 0.045 : 0.018, width: highlighted ? 2.3 : 2.15, depth: highlighted ? 2.3 : 2.15 },
-    scene,
-  );
+  const marker = plateMesh(scene, name, highlighted);
   marker.material = material;
   // Picking/preview plates belong only to construction. The LOD fade must
   // neither reveal them outside that mode nor replace their base opacity.
@@ -32,6 +29,24 @@ export function createAvailableSitePlate(
   marker.metadata = { baseVisibility: 0 };
   marker.visibility = 0;
   return marker;
+}
+
+/** One box per scene and size: a village has more than a thousand free sites. */
+const boxes = new WeakMap<Scene, Map<boolean, Geometry>>();
+function plateMesh(scene: Scene, name: string, highlighted: boolean): Mesh {
+  let shared = boxes.get(scene);
+  if (!shared) boxes.set(scene, (shared = new Map()));
+  const geometry = shared.get(highlighted);
+  // Babylon frees a geometry with its last mesh.
+  if (geometry && !geometry.isDisposed()) {
+    const mesh = new Mesh(name, scene);
+    geometry.applyToMesh(mesh);
+    return mesh;
+  }
+  const side = highlighted ? 2.3 : 2.15,
+    mesh = MeshBuilder.CreateBox(name, { height: highlighted ? 0.045 : 0.018, width: side, depth: side }, scene);
+  shared.set(highlighted, mesh.geometry!);
+  return mesh;
 }
 
 /**
