@@ -1,4 +1,4 @@
-import { buildApp } from './app.js';
+import { buildApp, taskBellFor } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase } from './database/connection.js';
 import { SCHEDULER_PASSES, startScheduledTaskWorker } from './jobs/scheduled-tasks.js';
@@ -29,7 +29,7 @@ const stopWorker = startScheduledTaskWorker(
   operations ? observeScheduler(operations) : undefined,
   // A task slower than 1 s writes one `scheduler.slow-task` line: its phases,
   // technical identifiers only (modules/operations/scheduler-timing.ts).
-  { onSlowTask: (line) => app.log.info(line, 'Slow scheduled task') },
+  { onSlowTask: (line) => app.log.info(line, 'Slow scheduled task'), bell: taskBellFor(app) },
 );
 
 // The V2 journal keeps 7 days or 10,000 entries per stream (bounded passes).

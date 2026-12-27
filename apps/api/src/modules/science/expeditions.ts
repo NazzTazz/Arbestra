@@ -23,6 +23,7 @@ import {
   type NavigationVersions,
   type RouteCertificate,
 } from '../navigation/route-cache.js';
+import type { WorkBell } from '../villages/sync-v2-wakeups.js';
 type Submission = Selectable<Database['expeditionSubmissions']>;
 const isPending = (row: Submission) => row.receipt.status === 'pending';
 const base = (r: Submission) => ({
@@ -379,7 +380,15 @@ export async function finaliseExpedition(
     }
   });
 }
+/** Between two rings, one look in case a ring was lost. */
+const EXPEDITION_SAFETY_MS = 5_000;
+/** While a submission is being prepared (expiry, lease to take over, compute
+ * pool held by a read), or when nothing can ring. */
+const EXPEDITION_LOOK_MS = 250;
+
 export class ExpeditionCoordinator {
+  private rung = false;
+  private unlisten: (() => void) | undefined;
   private ticking = false;
   private stopped = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -389,6 +398,7 @@ export class ExpeditionCoordinator {
     private db: Kysely<Database>,
     private compute: NavigationExecutor = new NavigationCompute(),
     private onError: (e: unknown) => void = () => {},
+    private bell?: WorkBell,
   ) {}
   private lastTickAt: string | null = null;
   private lastErrorAt: string | null = null;
@@ -402,38 +412,39 @@ export class ExpeditionCoordinator {
   }
   start() {
     this.stopped = false;
+    this.unlisten ??= this.bell?.listen(() => {
+      this.rung = true;
+      if (!this.ticking) this.schedule(0);
+    });
     void this.tick();
     return () => this.close();
+  }
+  private schedule(delayMs: number) {
+    if (this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.tick(), delayMs);
   }
   private async tick() {
     if (this.stopped || this.ticking) return;
     this.ticking = true;
+    // Cleared before the look: a ring during it brings another one.
+    this.rung = false;
+    let pending = true;
     try {
-      await expireExpeditions(this.db);
+      const { rows } = await sql<{ live: boolean }>`select expires_at > statement_timestamp() as live
+        from expedition_submissions where receipt->>'status'='pending' order by live desc limit 1`.execute(this.db);
+      pending = rows.length > 0;
       if (this.compute instanceof NavigationCompute)
-        this.compute.setExpeditionDemand(
-          this.compute.observing &&
-            Boolean(
-              await this.db
-                .selectFrom('expeditionSubmissions')
-                .select('commandId')
-                .where(sql<boolean>`receipt->>'status'='pending'`)
-                .where('expiresAt', '>', sql<Date>`statement_timestamp()`)
-                .limit(1)
-                .executeTakeFirst(),
-            ),
-        );
-      while (this.compute.available && this.flights.size < 2) {
+        this.compute.setExpeditionDemand(this.compute.observing && Boolean(rows[0]?.live));
+      if (pending) await expireExpeditions(this.db);
+      while (pending && this.compute.available && this.flights.size < 2) {
         const claim = await acquireExpedition(this.db);
         if (!claim) break;
         const flight = this.process(claim)
           .catch(this.onError)
           .finally(() => {
             this.flights.delete(flight);
-            if (!this.stopped) {
-              if (this.timer) clearTimeout(this.timer);
-              this.timer = setTimeout(() => void this.tick(), 0);
-            }
+            this.schedule(0);
           });
         this.flights.add(flight);
       }
@@ -443,10 +454,7 @@ export class ExpeditionCoordinator {
       this.onError(error);
     }
     this.ticking = false;
-    if (!this.stopped) {
-      if (this.timer) clearTimeout(this.timer);
-      this.timer = setTimeout(() => void this.tick(), 250);
-    }
+    this.schedule(this.rung ? 0 : pending || !this.bell?.connected ? EXPEDITION_LOOK_MS : EXPEDITION_SAFETY_MS);
   }
   async process(claim: Submission) {
     let prepared: PreparedExpedition | undefined,
@@ -539,6 +547,8 @@ export class ExpeditionCoordinator {
   }
   async close() {
     this.stopped = true;
+    this.unlisten?.();
+    this.unlisten = undefined;
     if (this.timer) clearTimeout(this.timer);
     await this.compute.close();
     await Promise.allSettled([...this.flights]);

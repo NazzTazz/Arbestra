@@ -2,6 +2,7 @@ import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
 
 import type { Database, ScheduledTasksTable } from '../database/schema.js';
 import { isLockTimeout } from '../errors.js';
+import type { WorkBell } from '../modules/villages/sync-v2-wakeups.js';
 import { spatialSavepoint, withSpatialRetry } from '../modules/worlds/spatial-locks.js';
 import { DevTimingTrace, withDevTiming } from '../modules/operations/dev-timing.js';
 import { slowTaskLine, type SlowTaskOutcome, type SlowTaskSink } from '../modules/operations/scheduler-timing.js';
@@ -22,6 +23,9 @@ export const TASK_LOCK_TIMEOUT_MS = 1_500;
 export const TASK_BUSY_RETRY_MS = 1_000;
 /** Concurrent passes of the worker; `SKIP LOCKED` gives each its own task. */
 export const SCHEDULER_PASSES = 3;
+/** Longest sleep of a pass with a bell: a lost ring delays a task by this much
+ * at most. Well under the 30 s after which supervision reports the worker. */
+export const SCHEDULER_SAFETY_MS = 5_000;
 
 export interface ProcessScheduledTaskResult {
   taskId: string;
@@ -219,6 +223,29 @@ function processInTransaction(
 }
 
 /**
+ * Milliseconds before the next open task may be taken (zero or less: now), or
+ * `null` without any. One statement outside any transaction. A task held by
+ * another pass is skipped: that pass finalises or reschedules it, then reads
+ * the next deadline itself. Skipping needs the row lock, released at once; two
+ * passes asking together may hide the row from each other, never from both.
+ */
+export async function nextTaskDelay(db: Kysely<Database>): Promise<number | null> {
+  const row = await db
+    .selectFrom('scheduledTasks')
+    .select(
+      sql<string>`extract(epoch from greatest(due_at, available_at) - statement_timestamp()) * 1000`.as('delayMs'),
+    )
+    .where('completedAt', 'is', null)
+    .orderBy('availableAt')
+    .orderBy('id')
+    .limit(1)
+    .forUpdate()
+    .skipLocked()
+    .executeTakeFirst();
+  return row ? Number(row.delayMs) : null;
+}
+
+/**
  * Runs `passes` independent passes. Each takes its own task (`SKIP LOCKED`)
  * and finalises only that one; two tasks of one village meet on the village
  * row as two commands would. A pass that handled a task looks for the next one
@@ -228,6 +255,9 @@ function processInTransaction(
  * scheduler transactions at once; `db` should own at least `passes`
  * connections. The returned stop wakes sleeping passes, waits for the tasks in
  * progress and starts nothing more.
+ *
+ * With a connected `bell`, an idle pass sleeps until the earliest deadline, or
+ * until the bell announces an earlier one, instead of asking at each interval.
  */
 export function startScheduledTaskWorker(
   db: Kysely<Database>,
@@ -235,30 +265,61 @@ export function startScheduledTaskWorker(
   pollIntervalMs: number,
   onError: (error: unknown) => void,
   observer?: Observer,
-  { passes = SCHEDULER_PASSES, onSlowTask }: { passes?: number; onSlowTask?: SlowTaskSink } = {},
+  {
+    passes = SCHEDULER_PASSES,
+    onSlowTask,
+    bell,
+  }: { passes?: number; onSlowTask?: SlowTaskSink; bell?: WorkBell | undefined } = {},
 ): () => Promise<void> {
   let stopped = false,
-    working = 0;
-  const sleepers = new Set<() => void>();
-  const sleep = () =>
+    working = 0,
+    rings = 0;
+  const sleepers = new Set<{ wake: () => void; wakeBy: (at: number) => void }>();
+  const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
-      const wake = () => {
-        clearTimeout(timer);
-        sleepers.delete(wake);
-        resolve();
+      let deadline = Infinity,
+        timer: ReturnType<typeof setTimeout> | undefined;
+      const sleeper = {
+        wake: () => {
+          clearTimeout(timer);
+          sleepers.delete(sleeper);
+          resolve();
+        },
+        wakeBy: (at: number) => {
+          if (at >= deadline) return;
+          deadline = at;
+          clearTimeout(timer);
+          timer = setTimeout(sleeper.wake, Math.max(0, at - Date.now()));
+          timer.unref();
+        },
       };
-      const timer = setTimeout(wake, pollIntervalMs);
-      timer.unref();
-      sleepers.add(wake);
+      sleepers.add(sleeper);
+      sleeper.wakeBy(Date.now() + ms);
     });
+  const unlisten = bell?.listen((payload) => {
+    rings++;
+    // Without a readable instant (reconnection), look now.
+    const at = payload === undefined || !/^-?\d+$/.test(payload) ? 0 : Number(payload);
+    for (const sleeper of [...sleepers]) sleeper.wakeBy(at);
+  });
 
   const pass = async () => {
     while (!stopped) {
       observe(observer, { kind: 'poll' });
-      let failed = false;
+      let failed = false,
+        rest = pollIntervalMs,
+        heard = rings;
       working++;
       try {
         while (!stopped) {
+          if (bell?.connected) {
+            heard = rings;
+            const delay = await nextTaskDelay(db);
+            if (delay === null || delay > 0) {
+              rest = Math.min(SCHEDULER_SAFETY_MS, Math.ceil(delay ?? SCHEDULER_SAFETY_MS));
+              break;
+            }
+          }
           const result = await processNextScheduledTask(db, handlers, undefined, onSlowTask);
           if (!result) break;
           // The transaction has committed before its outcome is observed.
@@ -278,14 +339,16 @@ export function startScheduledTaskWorker(
       }
       if (stopped) break;
       if (!failed && working === 0) observe(observer, { kind: 'idle' });
-      await sleep();
+      // A ring since that look may announce an earlier task than the one it saw.
+      if (heard === rings || failed) await sleep(rest);
     }
   };
   const running = Array.from({ length: passes }, pass);
 
   return async () => {
     stopped = true;
-    for (const wake of [...sleepers]) wake();
+    unlisten?.();
+    for (const sleeper of [...sleepers]) sleeper.wake();
     await Promise.allSettled(running);
     observe(observer, { kind: 'stopped' });
   };

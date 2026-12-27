@@ -2,6 +2,20 @@ import pg from 'pg';
 
 /** Channel of the wakes queued by game_sync_publish() (migration 080). */
 export const SYNC_V2_WAKE_CHANNEL = 'arbestra_sync_v2';
+/** Rung by each submitted or changed expedition receipt (migration 042). */
+export const EXPEDITIONS_CHANNEL = 'arbestra_expeditions';
+/** Rung by each inserted or moved task, with its instant (migration 089). */
+export const SCHEDULED_TASKS_CHANNEL = 'arbestra_scheduled_tasks';
+type BellChannel = typeof EXPEDITIONS_CHANNEL | typeof SCHEDULED_TASKS_CHANNEL;
+
+/** A worker's bell: it sleeps until rung instead of asking the database.
+ * `connected` false means rings are being lost, and the worker must look by
+ * itself at its short interval. */
+export interface WorkBell {
+  readonly connected: boolean;
+  /** `undefined` payload: the listener has just (re)connected, look now. */
+  listen(ring: (payload: string | undefined) => void): () => void;
+}
 
 /** Streams of one world (`scopes` as "kind:key"), a whole world (`scopes`
  * null), or every stream of the process (`null`: a (re)connection of the
@@ -102,7 +116,8 @@ interface WakeupOptions {
   retryDelay?: () => Promise<void>;
 }
 
-/** One LISTEN connection per process, shared by every SSE stream (spec §8.4:
+/** One LISTEN connection per process, shared by every SSE stream and by the
+ * background workers through `bell()` (spec §8.4:
  * no SQL connection per browser). A notification wakes only the streams
  * indexed under its world and scope keys. A (re)connection wakes every
  * stream: notifications sent while nobody listened are lost, and a read
@@ -119,6 +134,7 @@ export class SyncV2Wakeups implements SyncWakeSource {
   private lastErrorAt: string | null = null;
   private readonly pending = new Set<Subscription>();
   private readonly worlds = new Map<string, Map<string, Set<Subscription>>>();
+  private readonly rings = new Map<string, Set<(payload: string | undefined) => void>>();
 
   constructor(
     private readonly url: string,
@@ -148,6 +164,22 @@ export class SyncV2Wakeups implements SyncWakeSource {
     return subscription;
   }
 
+  /** Work waiting in the database, announced on `channel`. */
+  bell(channel: BellChannel): WorkBell {
+    const connected = () => this.listening;
+    return {
+      get connected() {
+        return connected();
+      },
+      listen: (ring) => {
+        let set = this.rings.get(channel);
+        if (!set) this.rings.set(channel, (set = new Set()));
+        set.add(ring);
+        return () => void set.delete(ring);
+      },
+    };
+  }
+
   /** Never rejects: a failed connection is retried. */
   async start(): Promise<void> {
     if (this.closed || this.client) return;
@@ -158,7 +190,9 @@ export class SyncV2Wakeups implements SyncWakeSource {
     });
     this.client = client;
     client.on('notification', (message) => {
-      if (this.client === client && message.channel === SYNC_V2_WAKE_CHANNEL) this.receive(message.payload);
+      if (this.client !== client) return;
+      if (message.channel === SYNC_V2_WAKE_CHANNEL) this.receive(message.payload);
+      else this.ring(message.channel, message.payload);
     });
     client.on('error', (error) => {
       this.failed(error);
@@ -172,13 +206,16 @@ export class SyncV2Wakeups implements SyncWakeSource {
     try {
       await client.connect();
       const { rows } = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
-      await client.query(`listen ${SYNC_V2_WAKE_CHANNEL}`);
+      await client.query(
+        `listen ${SYNC_V2_WAKE_CHANNEL}; listen ${EXPEDITIONS_CHANNEL}; listen ${SCHEDULED_TASKS_CHANNEL}`,
+      );
       if (this.client !== client) return;
       this.pid = rows[0]!.pid;
       this.listening = true;
       this.lastSuccessAt = new Date().toISOString();
       // Whatever committed while this process did not listen.
       this.dispatch(null);
+      for (const channel of this.rings.keys()) this.ring(channel, undefined);
     } catch (error) {
       this.failed(error);
       // In the background: the caller (buildApp) does not wait for the database.
@@ -198,6 +235,7 @@ export class SyncV2Wakeups implements SyncWakeSource {
     if (this.retry) clearTimeout(this.retry);
     this.pending.clear();
     this.worlds.clear();
+    this.rings.clear();
     const client = this.client;
     this.client = undefined;
     await client?.end().catch(() => {});
@@ -228,6 +266,10 @@ export class SyncV2Wakeups implements SyncWakeSource {
       if (set?.size === 0) world.delete(key);
     }
     if (world.size === 0) this.worlds.delete(watched.worldId);
+  }
+
+  private ring(channel: string, payload: string | undefined) {
+    for (const ring of this.rings.get(channel) ?? []) ring(payload);
   }
 
   private dispatch(wake: SyncWake) {
