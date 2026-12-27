@@ -66,7 +66,8 @@ it('delays a slow failure from the failure time and rolls back its observed writ
         throw failure;
       },
     },
-    100,
+    // Far beyond any pause of the machine: the task must still wait at the last line.
+    60_000,
   );
   expect(observed).toBe(true);
   expect(result).toEqual({ taskId: task.id, outcome: 'retry-scheduled' });
@@ -76,7 +77,7 @@ it('delays a slow failure from the failure time and rolls back its observed writ
   expect(saved.completedAt).toBeNull();
   expect(saved.lastError).toBe(failure.message);
   expect(saved.attempts).toBe(1);
-  expect(saved.availableAt.getTime() - failedAt.getTime()).toBeGreaterThanOrEqual(95);
+  expect(saved.availableAt.getTime() - failedAt.getTime()).toBeGreaterThanOrEqual(59_995);
   expect(await processNextScheduledTask(db, {})).toBeNull();
 });
 
