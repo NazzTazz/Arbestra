@@ -152,7 +152,10 @@ export function spawnSurfacesOverlap(a: SpawnSurface, b: SpawnSurface, width: nu
 }
 
 /** Reusable immutable-field cache; never use it for occupancy or resource authority. */
-export function createSpawnTerrainField(data: GeneratedLandscape) {
+/** `sampleCapacity`: whole geographic samples kept, oldest dropped first. The placement of a kit in the
+ * browser reads the ground every eighth of a cell and needs them all; a server that reads shared
+ * corners (`naturalVertices`) asks for far fewer. */
+export function createSpawnTerrainField(data: GeneratedLandscape, sampleCapacity = 100_000) {
   if (!data.geography || data.altitudeCellRatio !== 0.25) throw Error('RC1 geography required');
   const g = {
     ...data.geography,
@@ -170,7 +173,7 @@ export function createSpawnTerrainField(data: GeneratedLandscape) {
     let result = samples.get(key);
     if (!result) {
       result = sampleWorldGeography(g, x, y);
-      if (sampleKeys.length < 100_000) sampleKeys.push(key);
+      if (sampleKeys.length < sampleCapacity) sampleKeys.push(key);
       else {
         samples.delete(sampleKeys[oldestSample]!);
         sampleKeys[oldestSample] = key;

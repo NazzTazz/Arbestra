@@ -40,9 +40,15 @@ type GroundGeometry = {
   cell: (x: number, y: number) => { code: number; elevation: number };
   patch: (x: number, y: number, size: number) => Rc1Ground;
   terraces: SpawnTerrace[];
-  navigation: TravelGround;
+  /** Built at its first read: routes are searched by the workers, which build their own. */
+  readonly navigation: TravelGround;
   navigationEdits: Rc1NetworkEdits;
 };
+/** Apart from the reader on purpose: it keeps alive its own arguments only. */
+function navigationOnDemand(...inputs: Parameters<typeof rc1NetworkGround>): () => TravelGround {
+  let ground: TravelGround | undefined;
+  return () => (ground ??= rc1NetworkGround(...inputs));
+}
 const geometries = new Map<string, GroundGeometry>();
 const MAX_GEOMETRIES = 4,
   MAX_GEOMETRY_KEY = 131_072;
@@ -241,8 +247,18 @@ export async function readRc1Ground(db: Kysely<Database>, worldId: string) {
         ...(r.stumps?.length ? { removedTrees: r.stumps } : {}),
       })),
     };
-    const navigation = rc1NetworkGround(source.data, source.field, navigationEdits, field);
-    const geometry = { data: source.data, field, cell, patch, terraces, navigation, navigationEdits };
+    const navigation = navigationOnDemand(source.data, source.field, navigationEdits, field);
+    const geometry: GroundGeometry = {
+      data: source.data,
+      field,
+      cell,
+      patch,
+      terraces,
+      get navigation() {
+        return navigation();
+      },
+      navigationEdits,
+    };
     if (key.length <= MAX_GEOMETRY_KEY) {
       geometries.delete(key);
       // Every felled tree or levelled vertex makes a new key for the same world

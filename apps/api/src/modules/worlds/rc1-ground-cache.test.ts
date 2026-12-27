@@ -11,7 +11,9 @@ import type { Database } from '../../database/schema.js';
 import { readRc1Source } from './rc1-source.js';
 import { rc1FeatureGeometry, readRc1Ground } from './rc1-ground.js';
 import { rc1GroundVersion } from './rc1-ground-version.js';
+import * as networkGround from '../navigation/rc1-network-ground.js';
 vi.mock('./rc1-source.js', () => ({ readRc1Source: vi.fn() }));
+vi.mock('../navigation/rc1-network-ground.js', { spy: true });
 vi.mock('./rc1-ground-version.js', () => ({ rc1GroundVersion: vi.fn() }));
 const source = vi.mocked(readRc1Source);
 const artifact = JSON.parse(
@@ -266,6 +268,17 @@ describe('RC1 ground geometry cache without database', () => {
       { cellX: 140, cellY: 20, variantSeed: 2, initialAmount: 1500, removedTrees: [1] },
     ]);
     expect(thinned.navigation.revision).not.toBe(grove.navigation.revision);
+  });
+  it('builds the navigation ground at its first read only, once per geometry', async () => {
+    const f = fixture(),
+      build = vi.mocked(networkGround.rc1NetworkGround);
+    const ground = await readRc1Ground(f.db, 'cache-pure-lazy');
+    ground.cell(1, 1);
+    expect(build).not.toHaveBeenCalled();
+    const navigation = ground.navigation;
+    expect(ground.navigation).toBe(navigation);
+    expect((await readRc1Ground(f.db, 'cache-pure-lazy')).navigation).toBe(navigation);
+    expect(build).toHaveBeenCalledTimes(1);
   });
   it('bounds retained contexts and navigation samples while preserving their answers', async () => {
     const f = fixture(),

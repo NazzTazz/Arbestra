@@ -7,6 +7,9 @@ import { artifactChecksum } from '../world-generator/artifact.js';
 import { RC1_CANONICAL_CHECKSUM } from '../onboarding/spawn-compute-protocol.js';
 
 type Source = { data: GeneratedLandscape; field: ReturnType<typeof createSpawnTerrainField> };
+/** The shared corners answer most reads (`naturalVertices`): whole samples only serve the few points
+ * between them. A hundred thousand of them weighed tens of megabytes. */
+const SAMPLE_CAPACITY = 8_192;
 let canonical: Source | undefined;
 // Transactions and plugin variants share their database's dialect adapter.
 // Different database instances must never share a verified row identity.
@@ -69,7 +72,7 @@ export async function readRc1Source(
       const data = devTimeSync('rc1_parse', () => JSON.parse(row.json) as GeneratedLandscape);
       if (devTimeSync('rc1_checksum', () => artifactChecksum(data)) !== RC1_CANONICAL_CHECKSUM)
         throw new HttpError(409, 'WORLD_NOT_READY', 'Géographie RC1 invalide.');
-      canonical ??= { data, field: devTimeSync('rc1_field', () => createSpawnTerrainField(data)) };
+      canonical ??= { data, field: devTimeSync('rc1_field', () => createSpawnTerrainField(data, SAMPLE_CAPACITY)) };
       versions.set(worldId, row.rowVersion);
       while (versions.size > 32) versions.delete(versions.keys().next().value!);
     }
