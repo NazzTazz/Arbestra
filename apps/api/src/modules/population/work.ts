@@ -11,7 +11,12 @@ type Assignment =
   | { harvestId: null; extractionId: string; scienceActivityId?: null }
   | { harvestId: null; extractionId: null; scienceActivityId: string };
 
-export function energyState(cohort: Cohort): EnergyState {
+export function energyState(
+  cohort: Pick<
+    Cohort,
+    'energy' | 'energyProgress' | 'activity' | 'restingSince' | 'foodUsedSinceRest' | 'energyUpdatedAt'
+  >,
+): EnergyState {
   return {
     energy: cohort.energy,
     progress: cohort.energyProgress,

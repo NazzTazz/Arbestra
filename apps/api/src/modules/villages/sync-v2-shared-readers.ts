@@ -105,46 +105,43 @@ export async function readSharedChanges(
         throw new RangeError('Knowledge coverage requires pagination');
       changes.push({ component, upsert: [{ id: '*', anchors, footprints }], remove: [] });
     } else if (component === 'gameManifest') {
-      const [row, buildingTypes, resources, terrainTypes, featureTypes, factory, source, presentation] =
-        await Promise.all([
-          tx
-            .selectFrom('worlds')
-            .select([
-              'id',
-              'slug',
-              'name',
-              'topology',
-              'widthCells',
-              'heightCells',
-              'chunkSize',
-              'seed',
-              'generationVersion',
-              'terrainModel',
-            ])
-            .where('id', '=', worldId)
-            .executeTakeFirstOrThrow(),
-          catalog(tx),
-          tx
-            .selectFrom('resourceTypes as r')
-            .leftJoin('oracleMarketResources as m', 'm.resourceCode', 'r.code')
-            .select(['r.code', 'r.displayName', 'r.iconKey', 'm.valueUnits'])
-            .orderBy('r.code')
-            .execute(),
-          tx.selectFrom('terrainTypes').select(['code', 'slug', 'buildable']).orderBy('code').execute(),
-          tx.selectFrom('worldFeatureTypes').select(['code', 'blocksConstruction']).orderBy('code').execute(),
-          tx.selectFrom('worldFactorySettings').select('enabled').where('worldId', '=', worldId).executeTakeFirst(),
-          tx
-            .selectFrom('worldGenerationCandidates')
-            .select('checksum')
-            .where('worldId', '=', worldId)
-            .executeTakeFirst(),
-          tx
-            .selectFrom('worldAtlasPresentations')
-            .select(['title', 'slogan'])
-            .where('worldId', '=', worldId)
-            .executeTakeFirst(),
-        ]);
-      const { terrainModel, ...world } = row;
+      // The world's own row and its three optional companions, in one statement.
+      const [row, buildingTypes, resources, terrainTypes, featureTypes] = await Promise.all([
+        tx
+          .selectFrom('worlds as w')
+          .leftJoin('worldFactorySettings as f', 'f.worldId', 'w.id')
+          .leftJoin('worldGenerationCandidates as c', 'c.worldId', 'w.id')
+          .leftJoin('worldAtlasPresentations as p', 'p.worldId', 'w.id')
+          .select([
+            'w.id',
+            'w.slug',
+            'w.name',
+            'w.topology',
+            'w.widthCells',
+            'w.heightCells',
+            'w.chunkSize',
+            'w.seed',
+            'w.generationVersion',
+            'w.terrainModel',
+            'f.enabled as factoryEnabled',
+            'c.checksum',
+            'p.worldId as presentedWorldId',
+            'p.title',
+            'p.slogan',
+          ])
+          .where('w.id', '=', worldId)
+          .executeTakeFirstOrThrow(),
+        catalog(tx),
+        tx
+          .selectFrom('resourceTypes as r')
+          .leftJoin('oracleMarketResources as m', 'm.resourceCode', 'r.code')
+          .select(['r.code', 'r.displayName', 'r.iconKey', 'm.valueUnits'])
+          .orderBy('r.code')
+          .execute(),
+        tx.selectFrom('terrainTypes').select(['code', 'slug', 'buildable']).orderBy('code').execute(),
+        tx.selectFrom('worldFeatureTypes').select(['code', 'blocksConstruction']).orderBy('code').execute(),
+      ]);
+      const { terrainModel, factoryEnabled, checksum, presentedWorldId, title, slogan, ...world } = row;
       changes.push({
         component,
         upsert: [
@@ -156,9 +153,9 @@ export async function readSharedChanges(
             resources,
             terrainTypes,
             featureTypes,
-            factoryEnabled: factory?.enabled ?? false,
-            sourceChecksum: source?.checksum ?? null,
-            presentation: presentation ?? null,
+            factoryEnabled: factoryEnabled ?? false,
+            sourceChecksum: checksum ?? null,
+            presentation: presentedWorldId ? { title: title!, slogan: slogan! } : null,
           },
         ],
         remove: [],

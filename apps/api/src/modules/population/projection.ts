@@ -6,15 +6,47 @@ import { energyState, withoutAssignment } from './work.js';
 import { housingCapacity } from './housing.js';
 import { POPULATION_ARRIVAL_INTERVAL_MS } from './growth.js';
 
-type Cohort = Selectable<PopulationCohortsTable>;
+/** What a projection reads of a cohort. A large village has more than a
+ * thousand of them: the columns no reader uses are left in the database. */
+const COHORT_COLUMNS = [
+  'id',
+  'memberCount',
+  'activity',
+  'energy',
+  'energyProgress',
+  'energyUpdatedAt',
+  'restingSince',
+  'foodUsedSinceRest',
+  'harvestId',
+  'extractionId',
+  'scienceActivityId',
+  'processingLotId',
+  'tradeJourneyId',
+  'cartographer',
+  'restBuildingId',
+  'pendingRelease',
+] as const;
+export type ProjectedCohort = Pick<Selectable<PopulationCohortsTable>, (typeof COHORT_COLUMNS)[number]>;
 type Home = { id: string; buildingType: string; level: number };
+
+/** Members resting in each building, in one pass over the cohorts. */
+export function restingByBuilding(
+  cohorts: readonly Pick<ProjectedCohort, 'restBuildingId' | 'memberCount'>[],
+): Map<string, number> {
+  const resting = new Map<string, number>();
+  for (const { restBuildingId, memberCount } of cohorts)
+    if (restBuildingId) resting.set(restBuildingId, (resting.get(restBuildingId) ?? 0) + memberCount);
+  return resting;
+}
+
 export function projectPopulation(
-  cohorts: Cohort[],
-  homes: Home[],
+  cohorts: readonly ProjectedCohort[],
+  homes: readonly Home[],
   growth: { nextArrivalAt: Date | null } | undefined,
   at: Date,
 ): VillageState['village']['population'] {
   const projected = cohorts.map((cohort) => ({ ...cohort, energy: advanceEnergy(energyState(cohort), at) }));
+  const resting = restingByBuilding(cohorts);
   const capacity = homes.reduce((total, home) => total + housingCapacity(home.buildingType, home.level), 0);
   return {
     pendingRelease: {
@@ -54,7 +86,7 @@ export function projectPopulation(
       .map((home) => ({
         buildingId: home.id,
         capacity: housingCapacity(home.buildingType, home.level),
-        restingCount: projected.filter((c) => c.restBuildingId === home.id).reduce((n, c) => n + c.memberCount, 0),
+        restingCount: resting.get(home.id) ?? 0,
       })),
     restingWithoutHousing: projected
       .filter((c) => c.energy.activity === 'resting' && withoutAssignment(c) && c.restBuildingId === null)
@@ -70,6 +102,22 @@ export function projectPopulation(
   };
 }
 
+/** Every cohort of the village, by id. `limit` bounds a caller that gives up beyond it. */
+export function readVillageCohorts(
+  tx: Transaction<Database>,
+  worldId: string,
+  villageId: string,
+  limit?: number,
+): Promise<ProjectedCohort[]> {
+  const query = tx
+    .selectFrom('populationCohorts')
+    .select(COHORT_COLUMNS)
+    .where('worldId', '=', worldId)
+    .where('villageId', '=', villageId)
+    .orderBy('id');
+  return (limit === undefined ? query : query.limit(limit)).execute();
+}
+
 /** Aggregate reads are only for this explicitly derived summary. Selected
  * cohort entities use the separate reader below and never load buildings. */
 export async function readPopulationProjection(
@@ -77,22 +125,18 @@ export async function readPopulationProjection(
   worldId: string,
   villageId: string,
   at: Date,
+  loaded?: { cohorts: readonly ProjectedCohort[]; homes: readonly Home[] },
 ) {
   const [cohorts, homes, growth] = await Promise.all([
-    tx
-      .selectFrom('populationCohorts')
-      .selectAll()
-      .where('worldId', '=', worldId)
-      .where('villageId', '=', villageId)
-      .orderBy('id')
-      .execute(),
-    tx
-      .selectFrom('buildings')
-      .select(['id', 'buildingType', 'level'])
-      .where('worldId', '=', worldId)
-      .where('villageId', '=', villageId)
-      .where((eb) => eb.or([eb('status', '=', 'completed'), eb('targetLevel', 'is not', null)]))
-      .execute(),
+    loaded?.cohorts ?? readVillageCohorts(tx, worldId, villageId),
+    loaded?.homes ??
+      tx
+        .selectFrom('buildings')
+        .select(['id', 'buildingType', 'level'])
+        .where('worldId', '=', worldId)
+        .where('villageId', '=', villageId)
+        .where((eb) => eb.or([eb('status', '=', 'completed'), eb('targetLevel', 'is not', null)]))
+        .execute(),
     tx
       .selectFrom('villagePopulations')
       .select('nextArrivalAt')
@@ -116,12 +160,17 @@ export async function readCohortProjection(
   if (ids.length > 4096) throw new RangeError('Too many cohort ids');
   const cohorts = await tx
     .selectFrom('populationCohorts')
-    .selectAll()
+    .select(COHORT_COLUMNS)
     .where('worldId', '=', worldId)
     .where('villageId', '=', villageId)
     .where('id', 'in', [...new Set(ids)])
     .orderBy('id')
     .execute();
+  return cohortViews(cohorts, at);
+}
+
+/** The cohort entities of the private stream, from rows already read. */
+export function cohortViews(cohorts: readonly ProjectedCohort[], at: Date) {
   return projectPopulation(cohorts, [], undefined, at).cohorts!.map((view, index) => {
     const clock = energyState(cohorts[index]!);
     return {

@@ -59,16 +59,35 @@ export async function readDesireScopeSnapshot(
   tx: Transaction<Database>,
   context: DesireReadContext,
 ): Promise<SyncV2Change[]> {
-  const { minX, maxX, minY, maxY } = area(context);
-  const rows = await sql<Row>`
-    select cell_x,cell_y,bool_or(direction=0) as east,bool_or(direction=1) as south,
-      bool_or(direction=2) as south_east,bool_or(direction=3) as south_west
-    from world_desire_edges
-    where world_id=${context.worldId} and cell_x>=${minX} and cell_x<${maxX} and cell_y>=${minY} and cell_y<${maxY}
-      and passages>=world_desire_visible_passages()
-    group by cell_x,cell_y order by cell_y,cell_x limit ${MAX_CELLS + 1}`.execute(tx);
-  if (rows.rows.length > MAX_CELLS) throw new RangeError('Desire snapshot requires pagination');
-  return [{ component: 'desirePaths', upsert: rows.rows.map(toCell), remove: [] }];
+  return (await readDesireScopeSnapshots(tx, [context]))[0]!;
+}
+
+/** The same for several chunks of one world, in one statement: a first load
+ * subscribes to every chunk of its window. The answers follow the contexts. */
+export async function readDesireScopeSnapshots(
+  tx: Transaction<Database>,
+  contexts: readonly DesireReadContext[],
+): Promise<SyncV2Change[][]> {
+  if (!contexts.length) return [];
+  const { worldId } = contexts[0]!;
+  if (contexts.some((context) => context.worldId !== worldId)) throw Error('Desire scopes of several worlds');
+  const areas = contexts.map(area);
+  const { rows } = await sql<Row & { chunk: number }>`
+    select c.chunk,e.* from unnest(${areas.map((_, index) => index)}::int[],${areas.map((a) => a.minX)}::int[],
+      ${areas.map((a) => a.maxX)}::int[],${areas.map((a) => a.minY)}::int[],${areas.map((a) => a.maxY)}::int[])
+      as c(chunk,min_x,max_x,min_y,max_y)
+    cross join lateral (
+      select cell_x,cell_y,bool_or(direction=0) as east,bool_or(direction=1) as south,
+        bool_or(direction=2) as south_east,bool_or(direction=3) as south_west
+      from world_desire_edges
+      where world_id=${worldId} and cell_x>=c.min_x and cell_x<c.max_x and cell_y>=c.min_y and cell_y<c.max_y
+        and passages>=world_desire_visible_passages()
+      group by cell_x,cell_y order by cell_y,cell_x limit ${MAX_CELLS + 1}) e
+    order by c.chunk,e.cell_y,e.cell_x`.execute(tx);
+  const cells: Cell[][] = contexts.map(() => []);
+  for (const { chunk, ...row } of rows) cells[chunk]!.push(toCell(row));
+  if (cells.some((upsert) => upsert.length > MAX_CELLS)) throw new RangeError('Desire snapshot requires pagination');
+  return cells.map((upsert) => [{ component: 'desirePaths', upsert, remove: [] }]);
 }
 
 /** The listed cells of the chunk, read as they are now: a cell with no visible

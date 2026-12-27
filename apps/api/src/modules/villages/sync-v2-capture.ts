@@ -18,7 +18,7 @@ import {
 import { readSpatialChanges, readSpatialScopeSnapshot } from './sync-v2-spatial-readers.js';
 import { readSharedChanges, readSharedScopeSnapshot } from './sync-v2-shared-readers.js';
 import { readTrafficChanges, readTrafficScopeSnapshot } from './sync-v2-traffic-readers.js';
-import { desireScopesOfVillage, readDesireChanges, readDesireScopeSnapshot } from './sync-v2-desire-readers.js';
+import { desireScopesOfVillage, readDesireChanges, readDesireScopeSnapshots } from './sync-v2-desire-readers.js';
 
 export type SyncV2SharedInclude = 'knowledge' | 'manifest' | 'traffic' | 'offers' | 'desire';
 interface CaptureOptions {
@@ -187,6 +187,18 @@ export async function captureSyncV2(
       const context = { worldId: village.worldId, villageId, accountId, through };
       const groups: SyncV2Batch['groups'] = [];
       let next: string | null = null;
+      const desireChunk = (key: string) => {
+        const [chunkX, chunkY] = key.split(',').map(Number) as [number, number];
+        const { worldId, widthCells, heightCells, chunkSize } = village;
+        return { worldId, widthCells, heightCells, chunkSize, chunkX, chunkY };
+      };
+      // A first load covers every chunk of the village's window: one read for all.
+      const desireKeys =
+        captured.coverage === 'scope-snapshot'
+          ? captured.streams.filter(({ scope }) => scope.kind === 'desire').map(({ scope }) => scope.key)
+          : [];
+      const read = await readDesireScopeSnapshots(tx, desireKeys.map(desireChunk));
+      const desireSnapshots = new Map(desireKeys.map((key, index) => [key, read[index]!]));
       for (const stream of captured.streams) {
         const snapshot = captured.coverage === 'scope-snapshot';
         let changes: SyncV2Batch['groups'][number]['changes'];
@@ -217,18 +229,9 @@ export async function captureSyncV2(
             ? await readSpatialScopeSnapshot(tx, spatial)
             : await readSpatialChanges(tx, spatial, stream.references);
         } else if (stream.scope.kind === 'desire') {
-          const [chunkX, chunkY] = stream.scope.key.split(',').map(Number) as [number, number];
-          const chunk = {
-            worldId: village.worldId,
-            widthCells: village.widthCells,
-            heightCells: village.heightCells,
-            chunkSize: village.chunkSize,
-            chunkX,
-            chunkY,
-          };
           changes = snapshot
-            ? await readDesireScopeSnapshot(tx, chunk)
-            : await readDesireChanges(tx, chunk, stream.references);
+            ? desireSnapshots.get(stream.scope.key)!
+            : await readDesireChanges(tx, desireChunk(stream.scope.key), stream.references);
         } else if (stream.scope.kind === 'traffic')
           changes = snapshot
             ? await readTrafficScopeSnapshot(tx, context)
