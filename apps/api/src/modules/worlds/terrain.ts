@@ -334,6 +334,22 @@ export async function readTerrainProjection(
         });
     }
   }
+  const chunkOf = (p: { cellX: number; cellY: number }) =>
+    `${Math.floor(p.cellX / size)}:${Math.floor(p.cellY / size)}`;
+  const byChunkOf = <T extends { cellX: number; cellY: number }>(items: readonly T[]) => {
+    const groups = new Map<string, T[]>();
+    for (const item of items) {
+      const key = chunkOf(item),
+        group = groups.get(key);
+      if (group) group.push(item);
+      else groups.set(key, [item]);
+    }
+    return groups;
+  };
+  // Sorted once by chunk: filtered again by each of the sixteen, they cost as many full passes.
+  const chunkFeatures = byChunkOf(features),
+    chunkOccupancies = byChunkOf(occupancies),
+    woods = new Map(features.filter((f) => f.resourceCode === 'wood').map((f) => [f.id, f]));
   return devTimeSync('chunks', () => ({
     world: {
       id: worldId,
@@ -368,20 +384,23 @@ export async function readTerrainProjection(
         p.cellX < originCellX + size &&
         p.cellY >= originCellY &&
         p.cellY < originCellY + size;
-      const woods = features.filter((f) => f.resourceCode === 'wood');
-      const occupiedCells = occupancies
-        .filter(inside)
+      const here = chunkFeatures.get(`${c.chunkX}:${c.chunkY}`) ?? [];
+      const occupiedCells = (chunkOccupancies.get(`${c.chunkX}:${c.chunkY}`) ?? [])
         .filter(known)
         .filter((o) => {
           // Foreign settlements are dated reports, never a live occupancy feed.
           if (!preview && o.buildingId && !ownBuildingIds.has(o.buildingId)) return false;
-          const wood = woods.find((w) => w.id === o.featureId);
+          const wood = o.featureId === null ? undefined : woods.get(o.featureId);
           return !wood || wood.blocksCell;
         })
         .map(({ cellX, cellY }) => ({ cellX, cellY }));
-      for (const wood of woods.filter(inside).filter(known))
-        if (wood.blocksCell && !occupiedCells.some((o) => o.cellX === wood.cellX && o.cellY === wood.cellY))
-          occupiedCells.push({ cellX: wood.cellX, cellY: wood.cellY });
+      const taken = new Set(occupiedCells.map((o) => o.cellY * width + o.cellX));
+      for (const wood of here) {
+        const cell = wood.cellY * width + wood.cellX;
+        if (wood.resourceCode !== 'wood' || !wood.blocksCell || taken.has(cell) || !known(wood)) continue;
+        taken.add(cell);
+        occupiedCells.push({ cellX: wood.cellX, cellY: wood.cellY });
+      }
       return {
         ...c,
         originCellX,
@@ -393,7 +412,7 @@ export async function readTerrainProjection(
         ...(terraces ? { rc1Edits: { terraces: terraces.filter(inside) } } : {}),
         features: [
           ...new Map(
-            features.filter(inside).map((f) => {
+            here.map((f) => {
               const remainingAmount = f.remainingAmount === null ? null : safeAmount(f.remainingAmount);
               const reservedAmount = f.reservedAmount === null ? 0 : safeAmount(f.reservedAmount);
               return [

@@ -195,7 +195,7 @@ export async function readRc1Ground(db: Kysely<Database>, worldId: string) {
           water: number[] = [];
         for (let y = 0; y < stride; y++)
           for (let x = 0; x < stride; x++) {
-            const s = field.sample(originX - 0.5 + x, originY - 0.5 + y);
+            const s = field.physicalSample(originX - 0.5 + x, originY - 0.5 + y);
             heights.push(s.elevation);
             water.push(Math.max(0, s.surface));
           }
@@ -271,8 +271,10 @@ export async function rc1FeatureGeometry(
       .where('worldId', '=', worldId)
       .where('featureId', 'in', ids)
       .execute();
+    // The surface alone: the whole sample also works out the climate and geology under each tree.
+    const surface = field?.geometry;
     const grounded = <T extends { x: number; y: number; elevation: number }>(p: T): T =>
-      field?.geometry ? { ...p, elevation: field.sample(p.x, p.y).elevation } : p;
+      surface ? { ...p, elevation: surface.sample(p.x, p.y) } : p;
     return new Map(
       rows.map((r) => {
         const removed = new Set(r.removedIndices);
