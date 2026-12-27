@@ -5,7 +5,7 @@ import { createDatabase } from '../../apps/api/src/database/connection';
 import { resetE2eState } from '../../apps/api/src/database/reset-e2e';
 import { DEVELOPMENT_IDS } from '../../apps/api/src/database/seed';
 import { testDatabaseUrl } from '../../apps/api/src/database/test-environment';
-import { openVillage } from './world-interactions';
+import { cameraAtRest, openVillage } from './world-interactions';
 
 test.setTimeout(150_000);
 
@@ -147,12 +147,16 @@ test('un geste pierre démarre une extraction sans attendre une inspection', asy
     .getByRole('region', { name: 'Récolte', exact: true })
     .getByRole('button', { name: 'Pierre brute', exact: true })
     .click();
+  // Choosing the tool glides the camera to the nearest stone, ours: wait for its arrival.
+  await expect(canvas).toHaveAttribute('data-view-target', '1024,514', { timeout: 30_000 });
+  await cameraAtRest(canvas);
   if (isMobile) {
     // Reframe the target above the taller worksite card before the actual touch gesture.
     await page.mouse.move(60, 400);
     await page.mouse.down({ button: 'right' });
     await page.mouse.move(60, 130, { steps: 12 });
     await page.mouse.up({ button: 'right' });
+    await cameraAtRest(canvas);
   }
   const hideHint = page.getByRole('button', { name: 'Masquer', exact: true });
   if (await hideHint.isVisible()) await hideHint.click();

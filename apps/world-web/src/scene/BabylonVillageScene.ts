@@ -4889,8 +4889,10 @@ export class BabylonVillageScene {
       this.#torusOverview.showSolarProfile();
     else this.#pendingSolarProfile = true;
   }
+  /** The last frame drawn, but the phase just chosen: a slider reading it back never steps from an older one. */
   public getCosmologyDiagnostics() {
-    return this.#cosmologyMetrics;
+    const chosen = this.#cosmologyPhase;
+    return { ...this.#cosmologyMetrics, phase: chosen ?? this.#cosmologyMetrics.phase, paused: chosen !== null };
   }
   #updateCosmology(serverMs: number, now: number): void {
     if (!this.#state || !this.#space) return;
