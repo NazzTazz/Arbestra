@@ -883,9 +883,9 @@ export class RoadCellSurfaces {
     this.#timer = null;
     this.#slice(Infinity);
   }
-  /** Some sector is not finished. */
-  get pending(): boolean {
-    return this.#hasWork();
+  /** Sectors not finished. */
+  get sectorsLeft(): number {
+    return this.#later.size + this.#building.size;
   }
   /** Nombre de secteurs neufs dont la construction n'a pas commencé. */
   get pendingSectors(): number {

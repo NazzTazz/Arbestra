@@ -79,7 +79,7 @@ import {
 import { WorldLoading } from './ui/WorldLoading';
 import { ReleaseNotesDialog } from './ui/ReleaseNotesDialog';
 import { useReleaseNotes } from './ui/use-release-notes';
-import type { InitialLoadProgress } from './scene/initial-village-load';
+import { LOADING_BAR, type InitialLoadProgress } from './scene/initial-village-load';
 import {
   initialVillageRead,
   initialWorldName,
@@ -1890,7 +1890,15 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     });
   }, []);
 
-  if (loading) return <WorldLoading worldName={worldLabel} message="Lecture du village" lobbyUrl={LOBBY_URL} />;
+  if (loading)
+    return (
+      <WorldLoading
+        worldName={worldLabel}
+        message="Lecture du village"
+        fraction={LOADING_BAR.village}
+        lobbyUrl={LOBBY_URL}
+      />
+    );
   if (needsLogin)
     return (
       <WorldLoading
@@ -2632,6 +2640,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         <WorldLoading
           worldName={state.world.name}
           message="Préparation de la scène"
+          fraction={LOADING_BAR.scene}
           progress={initialProgress?.key === sceneKey ? initialProgress.progress : undefined}
           onRetry={() => location.reload()}
           lobbyUrl={LOBBY_URL}

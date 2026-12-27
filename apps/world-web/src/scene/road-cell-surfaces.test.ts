@@ -383,7 +383,7 @@ describe('road cell sectors', () => {
       try {
         const cells = Array.from({ length: 24 }, (_, i) => cell(2 + i, 2, 'rubble', true));
         surfaces.update(cells, space, relief, options());
-        expect(surfaces.pending).toBe(true);
+        expect(surfaces.sectorsLeft).toBeGreaterThan(0);
         let slices = 0;
         for (let done = false; !done; slices++) {
           expect(slices).toBeLessThan(cells.length);
@@ -392,7 +392,7 @@ describe('road cell sectors', () => {
           expect(surfaces.stats.jobs - before).toBeLessThanOrEqual(6);
         }
         expect(slices).toBeGreaterThan(1);
-        expect(surfaces.pending).toBe(false);
+        expect(surfaces.sectorsLeft).toBe(0);
         expect(surfaces.stats.jobs).toBe(cells.length);
         // Nothing left: asking again costs nothing.
         expect(surfaces.advance()).toBe(true);

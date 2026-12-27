@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from 'react';
-import type { InitialLoadProgress } from '../scene/initial-village-load';
+import { LOADING_BAR, type InitialLoadProgress } from '../scene/initial-village-load';
 
 const labels = {
   terrain: 'Chargement du terrain',
@@ -13,6 +13,7 @@ export function WorldLoading({
   worldName,
   progress,
   message = 'Préparation du monde',
+  fraction = LOADING_BAR.app,
   error,
   detail,
   onRetry,
@@ -21,13 +22,16 @@ export function WorldLoading({
   worldName?: string | undefined;
   progress?: InitialLoadProgress | undefined;
   message?: string;
+  /** Where the bar stands before the scene reports its progress (`LOADING_BAR`). */
+  fraction?: number;
   error?: string | null | undefined;
   /** A second line under the problem, e.g. what the game does about it. */
   detail?: string | undefined;
   onRetry?: (() => void) | undefined;
   lobbyUrl?: string | undefined;
 }) {
-  const problem = error ?? progress?.error;
+  const problem = error ?? progress?.error,
+    done = progress?.fraction ?? fraction;
   return (
     <section className="world-loading" aria-label="Chargement du monde" data-phase={progress?.phase ?? 'village'}>
       <img className="world-loading-art" src="/arbestra-loading.png" alt="" fetchPriority="high" />
@@ -50,10 +54,15 @@ export function WorldLoading({
           )}
         </div>
         {!problem && (
-          <div className="world-loading-pulse" aria-hidden="true">
-            <i />
-            <i />
-            <i />
+          <div
+            className="world-loading-bar"
+            role="progressbar"
+            aria-label="Progression du chargement"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(done * 100)}
+          >
+            <i style={{ transform: `scaleX(${done})` }} />
           </div>
         )}
         {(problem || lobbyUrl) && (

@@ -10,7 +10,7 @@ import {
 } from '@arbestra/contracts';
 import { VillageScene, type TerrainHandle } from './scene/VillageScene';
 import type { SceneTransport } from './scene/scene-transport';
-import type { InitialLoadProgress } from './scene/initial-village-load';
+import { LOADING_BAR, type InitialLoadProgress } from './scene/initial-village-load';
 import { WorldLoading } from './ui/WorldLoading';
 import { Hud } from './ui/Hud';
 import { ObservationError, observationRequest, observationTransport, startObservation } from './api/observation-client';
@@ -237,6 +237,7 @@ export default function ObservationEntry() {
       <WorldLoading
         worldName={lease?.villageName}
         message="Autorisation et lecture du village"
+        fraction={LOADING_BAR.village}
         error={readError}
         onRetry={() => location.reload()}
       />
@@ -389,6 +390,7 @@ export default function ObservationEntry() {
         <WorldLoading
           worldName={state.world.name}
           progress={progress ?? undefined}
+          fraction={LOADING_BAR.scene}
           error={readError}
           onRetry={() => location.reload()}
         />

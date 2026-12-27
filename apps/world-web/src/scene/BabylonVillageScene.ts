@@ -2156,10 +2156,11 @@ export class BabylonVillageScene {
       ground: this.#renderer?.groundProgress ?? { completed: 0, total: 0 },
       detailsPending: this.#renderer?.queued ?? 0,
       terrainFailed: this.#store?.degraded ?? false,
-      buildingsPending: this.#buildingJobs.length > 0 || assets.includes('loading'),
+      buildingsLeft: this.#buildingJobs.length + assets.filter((state) => state === 'loading').length,
       buildingsFailed: assets.includes('error'),
       routesPrepared: this.#initialRoutesReady,
-      roadCellsPending: this.#roadCellSurfaces?.pending ?? false,
+      roadSectorsLeft: this.#roadCellSurfaces?.sectorsLeft ?? 0,
+      meshesReady: this.#initialReadiness?.done ?? 0,
       rendered,
     });
     if (this.#initialFailure) progress.error = this.#initialFailure;
