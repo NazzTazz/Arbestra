@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
+import { loadingBar } from '../scene/loading-bar';
 import { LOADING_BAR } from '../scene/initial-village-load';
 import { WorldLoading } from './WorldLoading';
 
@@ -37,6 +38,7 @@ it('shows the progress the scene reports, else where the page stands, as the pag
       .exec(renderToStaticMarkup(createElement(WorldLoading, props)))!
       .slice(1);
   expect(bar({ fraction: LOADING_BAR.village })).toEqual(['12', '0.12']);
+  loadingBar.set(0.48);
   expect(
     bar({
       fraction: LOADING_BAR.scene,

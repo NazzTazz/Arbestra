@@ -22,6 +22,7 @@ import {
   type TerrainStatus,
   type TerrainViewMode,
 } from './BabylonVillageScene';
+import { loadingBar } from './loading-bar';
 import type { ScreenAnchor } from '../ui/WorldContextMenu';
 import type { AreaPreview, Cell } from './construction-selection';
 import type { HarvestMode } from './halo-marker';
@@ -223,6 +224,7 @@ export function VillageScene({
     const canvas = canvasRef.current;
     if (!canvas) return;
     setArrival(null);
+    let reported = '';
     const scene = new BabylonVillageScene(
       canvas,
       (siteId, anchor, inspect) => selectionHandlerRef.current(siteId, anchor, inspect),
@@ -242,7 +244,14 @@ export function VillageScene({
         callbacks.current.onArrivalActive?.(value !== null);
       },
       () => callbacks.current.onEyesFound?.(),
-      (progress) => callbacks.current.onInitialLoad?.(progress),
+      (progress) => {
+        loadingBar.set(progress.fraction);
+        // The bar alone moved: nothing else on the page depends on it.
+        const key = JSON.stringify({ ...progress, fraction: null });
+        if (key === reported) return;
+        reported = key;
+        callbacks.current.onInitialLoad?.(progress);
+      },
       transport,
     );
     sceneRef.current = scene;

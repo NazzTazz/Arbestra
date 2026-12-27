@@ -36,7 +36,7 @@ it('keeps the village covered until real terrain, buildings, roads and a frame a
 it('moves the bar with the work done only, never back, and full at the reveal', () => {
   const load = new InitialVillageLoad(),
     at = (change: Partial<InitialLoadEvidence>) => load.observe({ ...complete(), rendered: false, ...change }).fraction,
-    waiting = { routesPrepared: false, meshesReady: 0 };
+    waiting = { routesPrepared: false, meshesReady: null };
   const steps = [
     at({ ...waiting, ground: { completed: 0, total: 0 }, buildingsLeft: 10 }),
     at({ ...waiting, ground: { completed: 0, total: 40 }, buildingsLeft: 10 }),
@@ -45,6 +45,7 @@ it('moves the bar with the work done only, never back, and full at the reveal', 
     // More ground asked for, or a building added: the bar waits instead of going back.
     at({ ...waiting, ground: { completed: 20, total: 80 }, buildingsLeft: 12 }),
     at({ ...waiting, ground: { completed: 80, total: 80 } }),
+    at({ roadSectorsLeft: 10, meshesReady: null }),
     at({ roadSectorsLeft: 10, meshesReady: 0 }),
     at({ roadSectorsLeft: 5, meshesReady: 0.2 }),
     at({ roadSectorsLeft: 0, meshesReady: 0.9 }),

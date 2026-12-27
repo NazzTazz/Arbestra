@@ -1,4 +1,5 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ReactNode, useSyncExternalStore } from 'react';
+import { loadingBar } from '../scene/loading-bar';
 import { LOADING_BAR, type InitialLoadProgress } from '../scene/initial-village-load';
 
 const labels = {
@@ -9,6 +10,24 @@ const labels = {
   render: 'Préparation de la première image',
   ready: 'Bienvenue',
 };
+/** `fraction` null: the scene reports its own progress. */
+function LoadingBar({ fraction }: { fraction: number | null }) {
+  const reported = useSyncExternalStore(loadingBar.subscribe, loadingBar.get, loadingBar.get),
+    done = fraction ?? reported;
+  return (
+    <div
+      className="world-loading-bar"
+      role="progressbar"
+      aria-label="Progression du chargement"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(done * 100)}
+    >
+      <i style={{ transform: `scaleX(${done})` }} />
+    </div>
+  );
+}
+
 export function WorldLoading({
   worldName,
   progress,
@@ -30,8 +49,7 @@ export function WorldLoading({
   onRetry?: (() => void) | undefined;
   lobbyUrl?: string | undefined;
 }) {
-  const problem = error ?? progress?.error,
-    done = progress?.fraction ?? fraction;
+  const problem = error ?? progress?.error;
   return (
     <section className="world-loading" aria-label="Chargement du monde" data-phase={progress?.phase ?? 'village'}>
       <img className="world-loading-art" src="/arbestra-loading.png" alt="" fetchPriority="high" />
@@ -53,18 +71,7 @@ export function WorldLoading({
             </p>
           )}
         </div>
-        {!problem && (
-          <div
-            className="world-loading-bar"
-            role="progressbar"
-            aria-label="Progression du chargement"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(done * 100)}
-          >
-            <i style={{ transform: `scaleX(${done})` }} />
-          </div>
-        )}
+        {!problem && <LoadingBar fraction={progress ? null : fraction} />}
         {(problem || lobbyUrl) && (
           <div className="world-loading-actions">
             {problem && onRetry && (

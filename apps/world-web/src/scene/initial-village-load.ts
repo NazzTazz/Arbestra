@@ -17,8 +17,8 @@ export interface InitialLoadEvidence {
   routesPrepared: boolean;
   /** Road sectors still without their curbs or stone: they used to appear up to 6 s after the reveal (#12). */
   roadSectorsLeft: number;
-  /** Share of the scene's meshes found ready to draw (`SceneReadiness.done`). */
-  meshesReady: number;
+  /** Share of the scene's meshes found ready to draw (`SceneReadiness.done`), null before the first hidden frame. */
+  meshesReady: number | null;
   rendered: boolean;
 }
 
@@ -61,7 +61,7 @@ export class InitialVillageLoad {
       phase === 'ready'
         ? 1
         : phase === 'render'
-          ? render + (1 - render) * (roads * 0.5 + e.meshesReady * 0.45)
+          ? render + (1 - render) * (e.meshesReady === null ? 0 : 0.15 + roads * 0.6 + e.meshesReady * 0.2)
           : phase === 'routes'
             ? routes
             : ground +

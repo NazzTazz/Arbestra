@@ -2160,7 +2160,7 @@ export class BabylonVillageScene {
       buildingsFailed: assets.includes('error'),
       routesPrepared: this.#initialRoutesReady,
       roadSectorsLeft: this.#roadCellSurfaces?.sectorsLeft ?? 0,
-      meshesReady: this.#initialReadiness?.done ?? 0,
+      meshesReady: this.#initialReadiness?.done ?? null,
       rendered,
     });
     if (this.#initialFailure) progress.error = this.#initialFailure;
