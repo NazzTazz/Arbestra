@@ -865,3 +865,38 @@ Avant la campagne suivante :
 - **jouer deux fois la même version, depuis le même état**, pour connaître la marge d'erreur : redémarrer l'API avant chaque passage, puis attendre cinq minutes ;
 - lancer les bots depuis une machine au repos ;
 - **prévenir les testeurs**, qui jouent aussi sur staging.
+
+## 19. Le palier de 40 bots, 27 décembre 2026 (C9)
+
+`staging-2026.12.27.5` (commit `1b17c0a`), premier palier à 22 h 48 UTC. Mêmes bots, mêmes réglages et même PC qu'en C8, cinq minutes après un redémarrage de l'API. La campagne s'arrête à 40 bots. Staging tournait sur une copie de `arbestra_staging_old_20261226`, migrée jusqu'à 088 ; sa base normale a été remise ensuite.
+
+| C8 → C9 | 10 bots | 20 bots | 30 bots | 40 bots |
+|---|---|---|---|---|
+| Commandes traitées | 187 → 190 | 359 → 372 | 536 → 563 | 613 → **730** |
+| Commandes en erreur | 0 → 0 | 0 → 0 | 0 → 0 | 6 → **0** |
+| Commandes, bots, médiane | 108 → 122 ms | 126 → 115 ms | 217 → 139 ms | 1,39 s → **267 ms** |
+| Commandes, bots, p95 | 430 → 379 ms | 690 → 405 ms | 1,37 s → 694 ms | 6,75 → **1,23 s** |
+| Présentation, serveur, médiane | 78 → 83 ms | 83 → 81 ms | 121 → 90 ms | 753 → **124 ms** |
+| Présentation, serveur, p95 | 232 → 270 ms | 268 → 165 ms | 566 → 308 ms | 4,31 s → **511 ms** |
+| Gestes, serveur, p95 | 381 → 337 ms | 644 → 320 ms | 1,29 s → 582 ms | 5,92 → **1,05 s** |
+| Devis de trajet, médiane (nombre) | 1,28 (6) → 1,82 s (7) | 2,75 (7) → 1,71 s (9) | 3,04 (16) → 2,14 s (17) | 7,52 (18) → 2,92 s (25) |
+| Retard du scheduler, max | 0,9 → 0,8 s | 2,0 → 1,0 s | 6,8 → 4,4 s | 43,0 → **3,7 s** |
+| Attente de connexion PostgreSQL p95 (pire type) | 1 → 5 ms | 83 → 31 ms | 674 → 173 ms | 8,29 s → **249 ms** |
+| API, ramasse-miettes et compilation | 6 → 5 % | 10 → 7 % | 22 → 14 % | 41 → **16 %** |
+| Machine entière, CPU moyen | 34 → 33 % | 50 → 44 % | 70 → 62 % | 90 → 80 % |
+| PostgreSQL pour staging | 23 → 18 % | 38 → 32 % | 51 → 46 % | 61 → 68 % |
+| Mémoire de l'API, max | 673 → 592 Mo | 669 → 664 Mo | 668 → 646 Mo | 666 → 664 Mo |
+
+**Lecture.**
+- **40 bots deviennent jouables** : c'est à peu près ce que donnait le palier de 30 bots deux jours plus tôt. Le serveur traite 19 % de commandes en plus et garde une petite réserve.
+- **À 10 bots, rien ne bouge** au-delà du hasard : le gain apparaît quand la mémoire manque.
+- **La mémoire maximale ne baisse pas à partir de 20 bots** : Node occupe la place qu'on lui laisse. Le progrès se lit dans le ramasse-miettes.
+- **PostgreSQL devient le premier poste** à 40 bots, 68 % d'un cœur.
+- Aucune erreur dans le journal de l'API, aucun redémarrage. Alpha : 107 contrôles sur 107 réussis, 0,26 s au plus.
+
+**Limites.**
+- **Le gain n'appartient pas à la seule mémoire.** Depuis C8 sont arrivés aussi les lectures du terrain et de la présentation des grands villages (#88 à #90) et le marquage des alentours à chaque amélioration (#97). Leur part n'est pas séparée.
+- Un seul passage. La marge d'erreur reste inconnue, mais les écarts à 40 bots (commandes au p95 divisées par 5) la dépassent nettement.
+- Les villages sortaient de 36 heures de sommeil ; les échéances en retard étaient résorbées avant le redémarrage.
+- La boucle des bots a pris jusqu'à 0,3 s de retard, sous le seuil d'une demi-seconde du §18.4.
+- 50 bots non joués.
