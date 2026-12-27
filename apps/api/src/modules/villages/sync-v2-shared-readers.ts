@@ -91,12 +91,7 @@ export async function readSharedChanges(
           .where('o.worldId', '=', worldId)
           .where('v.ownerAccountId', '=', accountId)
           .where('o.pendingExpansionId', 'is', null)
-          .where((eb) =>
-            eb.or([
-              eb('b.status', '=', 'completed'),
-              eb.and([eb('b.buildingType', '=', 'town-hall'), eb('b.targetLevel', 'is not', null)]),
-            ]),
-          )
+          .where((eb) => eb.or([eb('b.status', '=', 'completed'), eb('b.targetLevel', 'is not', null)]))
           .orderBy('o.cellX')
           .orderBy('o.cellY')
           .execute(),

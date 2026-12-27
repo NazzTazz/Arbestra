@@ -50,12 +50,7 @@ export async function knownGeography(
         .where('o.worldId', '=', worldId)
         .where('v.ownerAccountId', '=', accountId)
         .where('o.pendingExpansionId', 'is', null)
-        .where((eb) =>
-          eb.or([
-            eb('b.status', '=', 'completed'),
-            eb.and([eb('b.buildingType', '=', 'town-hall'), eb('b.targetLevel', 'is not', null)]),
-          ]),
-        )
+        .where((eb) => eb.or([eb('b.status', '=', 'completed'), eb('b.targetLevel', 'is not', null)]))
         .execute(),
     ]);
     const cells = new Set(places.map((p) => `${p.cellX}:${p.cellY}`));
