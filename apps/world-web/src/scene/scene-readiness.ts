@@ -13,7 +13,12 @@ const COMPLETE_CHECK_MS = 150;
 export class SceneReadiness {
   #waiting: AbstractMesh[] = [];
   #completeAt = -Infinity;
+  #asked = 0;
   constructor(private readonly scene: Scene) {}
+  /** Share of the meshes found ready since the shaders were asked for. */
+  get done(): number {
+    return this.#asked ? 1 - this.#waiting.length / this.#asked : 0;
+  }
   /** `complete`: false while meshes are still being made. The shaders are asked for, the answer waits. */
   check(now: number, complete = true): boolean {
     if (this.#waiting.length) {
@@ -23,6 +28,7 @@ export class SceneReadiness {
     this.#completeAt = now;
     if (this.scene.isReady()) return complete;
     this.#waiting = [...this.scene.meshes];
+    this.#asked = this.#waiting.length;
     return false;
   }
   /** Drops the meshes that are ready; false at the first one that is not. */
