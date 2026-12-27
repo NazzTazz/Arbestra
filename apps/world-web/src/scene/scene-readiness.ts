@@ -14,12 +14,14 @@ export class SceneReadiness {
   #waiting: AbstractMesh[] = [];
   #completeAt = -Infinity;
   constructor(private readonly scene: Scene) {}
-  check(now: number): boolean {
+  /** `complete`: false while meshes are still being made. The shaders are asked for, the answer waits. */
+  check(now: number, complete = true): boolean {
     if (this.#waiting.length) {
       if (!this.#advance()) return false;
     } else if (now - this.#completeAt < COMPLETE_CHECK_MS) return false;
+    if (!complete && this.#completeAt > -Infinity) return false;
     this.#completeAt = now;
-    if (this.scene.isReady()) return true;
+    if (this.scene.isReady()) return complete;
     this.#waiting = [...this.scene.meshes];
     return false;
   }

@@ -146,6 +146,33 @@ export interface TileMesh {
   normals: number[];
   uvs: number[];
   indices: number[];
+  /**
+   * The distinct (x, z) of the vertices, and for each vertex the one it stands on. A tile has about 3 000 vertices
+   * over 250 points: laying it on the ground asks one height per point (#12).
+   */
+  points: { x: number[]; z: number[]; of: Uint32Array };
+}
+/** Exact positions: nothing is rounded here, so the laid tile is the same to the last bit. */
+function groundPoints(positions: readonly number[]): TileMesh['points'] {
+  const x: number[] = [],
+    z: number[] = [],
+    of = new Uint32Array(positions.length / 3),
+    columns = new Map<number, Map<number, number>>();
+  for (let i = 0; i < of.length; i++) {
+    const px = positions[i * 3]!,
+      pz = positions[i * 3 + 2]!;
+    let column = columns.get(px);
+    if (!column) columns.set(px, (column = new Map()));
+    let point = column.get(pz);
+    if (point === undefined) {
+      point = x.length;
+      column.set(pz, point);
+      x.push(px);
+      z.push(pz);
+    }
+    of[i] = point;
+  }
+  return { x, z, of };
 }
 const COS = [1, 0, -1, 0],
   SIN = [0, 1, 0, -1];
@@ -222,7 +249,7 @@ export function turnAndCut(data: VertexData, quarterTurns: number): TileMesh {
     for (const polygon of [above, below])
       for (let k = 1; k + 1 < polygon.length; k++) indices.push(polygon[0]!, polygon[k]!, polygon[k + 1]!);
   }
-  return { positions, normals, uvs, indices };
+  return { positions, normals, uvs, indices, points: groundPoints(positions) };
 }
 const turned = new Map<string, { pavement: TileMesh | null; curb: TileMesh | null }>();
 /** The tile of a shape and style, turned and cut (see `turnAndCut`), built once per page on first use. */
