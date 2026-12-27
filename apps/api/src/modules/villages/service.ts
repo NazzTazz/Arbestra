@@ -864,12 +864,19 @@ export function villageCells(
   const { widthCells, heightCells } = village;
   const at = (cellX: number, cellY: number) =>
     normalizeCell(cellY, heightCells) * widthCells + normalizeCell(cellX, widthCells);
-  const available = new Set<number>();
+  // In order of discovery. A flag per world cell: neighbouring buildings offer the same cells many times.
+  const available: number[] = [],
+    offered = new Uint8Array(widthCells * heightCells);
   for (const row of occupancyRows) {
     if (row.pendingExpansionId !== null) continue;
     if (row.status !== 'completed' && !(row.buildingType === 'town-hall' && row.targetLevel !== null)) continue;
     for (let dy = -BUILD_RADIUS; dy <= BUILD_RADIUS; dy += 1)
-      for (let dx = -BUILD_RADIUS; dx <= BUILD_RADIUS; dx += 1) available.add(at(row.cellX + dx, row.cellY + dy));
+      for (let dx = -BUILD_RADIUS; dx <= BUILD_RADIUS; dx += 1) {
+        const cell = at(row.cellX + dx, row.cellY + dy);
+        if (offered[cell]) continue;
+        offered[cell] = 1;
+        available.push(cell);
+      }
   }
   const occupied = new Map(occupancyRows.map((row) => [at(row.cellX, row.cellY), row]));
   const blocked = new Set(

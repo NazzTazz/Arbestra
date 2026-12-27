@@ -54,11 +54,12 @@ export function vertexSurface(
   natural: (x: number, y: number) => number,
   edits: readonly TerrainVertex[],
 ) {
-  const values = new Map(edits.map((v) => [vertexKey(v), v.height]));
+  // Read several times per cell of a window: a number is a much cheaper key than a text.
+  const values = new Map(edits.map((v) => [v.vertexY * world.widthCells + v.vertexX, v.height]));
   const height = (x: number, y: number) => {
     x = wrap(x, world.widthCells);
     y = wrap(y, world.heightCells);
-    const key = `${x}:${y}`,
+    const key = y * world.widthCells + x,
       prior = values.get(key);
     if (prior !== undefined) return prior;
     const value = terrainHeightPrecision(natural(x - 0.5, y - 0.5));

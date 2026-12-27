@@ -16,6 +16,16 @@ describe('shared terrain vertices', () => {
     expect(s.sample(0, 0)).toBe(1);
     expect(s.sample(511.25, 255.25)).toBe(s.sample(-0.75, -0.75));
   });
+  it('asks the natural ground once per shared corner and never mixes two corners', () => {
+    let asked = 0;
+    const s = vertexSurface(world, (x, y) => (asked++, x + y / 1000), [{ vertexX: 3, vertexY: 1, height: 9 }]);
+    for (let pass = 0; pass < 2; pass++) for (let y = 0; y < 4; y++) for (let x = -2; x < 6; x++) s.sample(x, y);
+    // 9 × 5 corners, one of them edited.
+    expect(asked).toBe(44);
+    expect(s.height(3, 1)).toBe(9);
+    expect(s.height(1, 3)).toBeCloseTo(0.5025, 6);
+    expect(s.height(-1, 0)).toBe(s.height(511, 256));
+  });
   it('integrates positive and mixed cut/fill exactly', () => {
     expect(absoluteTriangleVolume([3, 3, 3])).toBe(1.5);
     expect(absoluteTriangleVolume([-1, 1, 1])).toBeCloseTo(0.25);
