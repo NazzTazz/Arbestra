@@ -1,4 +1,4 @@
-# Reprise — état au 26 décembre 2026
+# Reprise — état au 27 décembre 2026
 
 Ce fichier décrit les environnements et les repères durables. **Le travail à faire, à valider et à trancher est dans les tickets GitHub.** Le détail d'avant ce passage est [archivé](docs/HANDOFF-ARCHIVE-2026-12-25.md).
 
@@ -13,16 +13,16 @@ Ce fichier décrit les environnements et les repères durables. **Le travail à 
 | Qu'est-ce qui est livré aux joueurs ? | [Changelog des versions alpha](docs/CHANGELOG-ALPHA.md) |
 | Comment travailler ici ? | [AGENTS.md](AGENTS.md), « Tickets et pull requests » |
 
-## Point de reprise (26 décembre, après la livraison de l'alpha)
+## Point de reprise (27 décembre, après la livraison de l'alpha)
 
-- **Alpha `2026.12.26.1` livrée** le 26 décembre ([nᵒ 16](https://github.com/NazzTazz/Arbestra/issues/16)). Reste un passage de Tristan dans le navigateur, sur l'alpha elle-même.
-- **À reprendre en premier** : la fluidité, en une tranche. Chargement d'un grand village ([nᵒ 12](https://github.com/NazzTazz/Arbestra/issues/12)) et gels de la mise à jour de la scène ([nᵒ 74](https://github.com/NazzTazz/Arbestra/issues/74), profil et correction proposée).
+- **Alpha `2026.12.27.1` livrée** le 27 décembre : chargement plus court et barre de chargement ([nᵒ 12](https://github.com/NazzTazz/Arbestra/issues/12)), gels de la scène ([nᵒ 74](https://github.com/NazzTazz/Arbestra/issues/74)).
+- **À reprendre en premier** : les requêtes de démarrage ([nᵒ 12](https://github.com/NazzTazz/Arbestra/issues/12)) : 69 requêtes SQL à la première lecture du village, coût d'une connexion neuve.
 - **Ensuite** : l'ordre de la [feuille de route](docs/ROADMAP-2027.md), §4.
 
 ## Environnements
 
-- **Alpha** : `alpha-2026.12.26.1` (commit `174827e`, migrations jusqu'à 087). La base d'avant la livraison est gardée sur le VPS sous `arbestra_alpha_old_20261226151819` : à supprimer à la main, avec l'accord de Tristan. Y revenir ferait perdre ce que les joueurs ont fait depuis.
-- **Staging** : `staging-2026.12.26.2`, même commit que l'alpha ; base **copiée de l'alpha le 26 décembre** (monde renommé « Copie Alpha », sessions vidées : il faut se reconnecter, avec son compte de l'alpha). Bases gardées sur le VPS : `arbestra_staging_old_20261226` (celle d'avant l'essai, avec le village Debug garni et les mondes `charge-1` à `charge-5`), `arbestra_staging_old_20261226150932` (la copie avant migrations) et `arbestra_staging_old_20261210` (village Test forgé à 4 509 cohortes). Campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
+- **Alpha** : `alpha-2026.12.27.1` (commit `3c6a97f`, migrations jusqu'à 087). La base d'avant la livraison du 26 décembre est gardée sur le VPS sous `arbestra_alpha_old_20261226151819` : à supprimer à la main, avec l'accord de Tristan. Y revenir ferait perdre ce que les joueurs ont fait depuis.
+- **Staging** : `staging-2026.12.27.1` (commit `d31c5c3`, l'alpha sans les textes de l'Oracle) ; base **copiée de l'alpha le 26 décembre** (monde renommé « Copie Alpha », sessions vidées : il faut se reconnecter, avec son compte de l'alpha). Bases gardées sur le VPS : `arbestra_staging_old_20261226` (celle d'avant l'essai, avec le village Debug garni et les mondes `charge-1` à `charge-5`), `arbestra_staging_old_20261226150932` (la copie avant migrations) et `arbestra_staging_old_20261210` (village Test forgé à 4 509 cohortes). Campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
 - **Déploiement** : le VPS exécute depuis le 26 décembre le script qui migre une copie puis inverse les bases ([procédure](docs/DEPLOIEMENT-VPS.md#migrations--copie-puis-inversion-des-bases)). L'ancien script est gardé dans `/root/arbestra-deploy.avant-20261226`.
 - **Dev local** : API lancée avec `JOURNEY_ENABLED=1` (journal des parcours actif) ; pour une recette, script `dev:recette` de l'API (sans surveillance de fichiers, donc sans redémarrage intempestif) ; migrations du dépôt jusqu'à 087 (prochain numéro libre : 088) ; `rc1-dev` converti en sommets partagés le 31 octobre comme l'alpha (sauvegarde préalable dans `../arbestra-backups/`).
 - **Poste de secours (PC de Marie, à partir du 9 novembre)** : installation par `scripts/dev-setup-windows.ps1` ([guide](docs/GUIDE-DEVELOPPEUR.md) §9) ; base dev du 9 novembre dans `../arbestra-backups/dev-2026-11-09-pc-marie.dump` (39 Mo, hors dépôt, à copier à la main ; option `-Dump`) ; études herbe et scierie poussées sur `etude/tuiles-herbe` et `etude/scierie-factory`.
