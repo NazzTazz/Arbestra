@@ -53,6 +53,8 @@ export function vertexSurface(
   world: SpatialDimensions,
   natural: (x: number, y: number) => number,
   edits: readonly TerrainVertex[],
+  /** False when `natural` already remembers its answers: the surface then keeps its edits only. */
+  remember = true,
 ) {
   // Read several times per cell of a window: a number is a much cheaper key than a text.
   const values = new Map(edits.map((v) => [v.vertexY * world.widthCells + v.vertexX, v.height]));
@@ -63,7 +65,7 @@ export function vertexSurface(
       prior = values.get(key);
     if (prior !== undefined) return prior;
     const value = terrainHeightPrecision(natural(x - 0.5, y - 0.5));
-    values.set(key, value);
+    if (remember) values.set(key, value);
     return value;
   };
   const sample = (x: number, y: number) => {

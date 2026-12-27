@@ -62,6 +62,7 @@ export * from './dev-timing.js';
 export * from './observation.js';
 export * from './observation-camera.js';
 export * from './terrain-vertices.js';
+export * from './natural-vertices.js';
 export * from './terrain-conversion.js';
 export * from './command-receipts.js';
 export * from './sse-reader.js';

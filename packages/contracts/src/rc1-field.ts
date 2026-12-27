@@ -1,3 +1,4 @@
+import { naturalVertices } from './natural-vertices.js';
 import { vertexSurface, type TerrainVertex } from './terrain-vertices.js';
 import { createSpawnTerrainField, spawnDelta, SPAWN_TERRACE_TOLERANCE, type SpawnSurface } from './spawn-map.js';
 import { terraceHeight, type SpawnTerrace } from './spawn-installation.js';
@@ -19,20 +20,12 @@ export function editedRc1Field(
       bucket.push(t);
       trees.set(key, bucket);
     }
-  const geometry = vertices
-    ? vertexSurface(
-        { widthCells: data.width, heightCells: data.height },
-        (x, y) => base.sample(x, y).elevation,
-        vertices,
-      )
-    : undefined;
-  const water = vertices
-    ? vertexSurface(
-        { widthCells: data.width, heightCells: data.height },
-        (x, y) => Math.max(0, base.sample(x, y).surface),
-        [],
-      )
-    : undefined;
+  const world = { widthCells: data.width, heightCells: data.height };
+  // The natural corners belong to the substrate: a surface kept for each village window and each
+  // version of a world holds its edits alone.
+  const natural = vertices ? naturalVertices(base, world) : undefined;
+  const geometry = natural ? vertexSurface(world, natural.land, vertices!, false) : undefined;
+  const water = natural ? vertexSurface(world, natural.water, [], false) : undefined;
   const sample = (x: number, y: number) => {
     const value = base.sample(x, y);
     if (geometry) return { ...value, elevation: geometry.sample(x, y), surface: water!.sample(x, y) };
