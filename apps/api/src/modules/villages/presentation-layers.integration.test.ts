@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { CamelCasePlugin, Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { spawnDelta, type GeneratedLandscape } from '@arbestra/contracts';
@@ -11,6 +11,7 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { RC1_CANONICAL_CHECKSUM } from '../onboarding/spawn-compute-protocol.js';
 import { rc1CellIsFree, readRc1Ground } from '../worlds/rc1-ground.js';
 import { readRc1Source } from '../worlds/rc1-source.js';
+import { warmRc1Sources } from '../worlds/rc1-warmup.js';
 import { readRc1WindowGround } from '../worlds/rc1-window-ground.js';
 import { VillagePresentationReader, villagePresentation } from './presentation.js';
 import { state, withVillageProjection } from './service.js';
@@ -206,6 +207,26 @@ const reference = async () =>
 const content = (presentation: Awaited<ReturnType<typeof reference>>) => ({ ...presentation, observedAt: undefined });
 const cellAt = (presentation: Awaited<ReturnType<typeof reference>>, x: number, y: number) =>
   presentation.cells.find((cell) => cell.cellX === x && cell.cellY === y);
+
+it('prepares the geography before the first request, which no longer reads the artifact', async () => {
+  const statements: string[] = [];
+  const query = pg.Client.prototype.query as (...args: unknown[]) => unknown;
+  const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+    statements.push(typeof args[0] === 'string' ? args[0] : (args[0] as { text: string }).text);
+    return query.apply(this, args);
+  } as never);
+  const artifactReads = () => statements.filter((text) => text.includes('artifact::text')).length;
+  try {
+    expect(await warmRc1Sources(db)).toBeGreaterThan(0);
+    expect(artifactReads()).toBeGreaterThan(0);
+    statements.length = 0;
+    await readRc1Source(db, worldId);
+    expect(statements.length).toBeGreaterThan(0);
+    expect(artifactReads()).toBe(0);
+  } finally {
+    spy.mockRestore();
+  }
+});
 
 it('gives what the whole village state gives, whatever moved near or far since its last read', async () => {
   const reader = new VillagePresentationReader(db);

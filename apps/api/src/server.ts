@@ -6,6 +6,7 @@ import { scheduledTaskHandlers } from './jobs/task-handlers.js';
 import { startSyncJournalRetention } from './modules/villages/sync-v2-retention.js';
 import { startJourneyRetention } from './modules/admin/journey-journal.js';
 import { operationsFor } from './modules/operations/telemetry.js';
+import { warmRc1Sources } from './modules/worlds/rc1-warmup.js';
 import { observeScheduler } from './modules/operations/scheduler-observer.js';
 
 const config = loadConfig();
@@ -53,6 +54,9 @@ const shutdown = async () => {
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+// Before listening, so that no player waits for it. A failure only leaves it to the first request.
+await warmRc1Sources(db).catch(() => app.log.warn({ code: 'RC1_WARMUP_FAILED' }, 'World geography not prepared'));
 
 try {
   await app.listen({ host: config.host, port: config.port });

@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Selectable } from 'kysely';
 import type { Database } from '../../database/schema.js';
 import { woodlandTreeStatesSql, type RawWoodlandTreeState } from '../deposits/woodland.js';
 
@@ -8,6 +8,22 @@ export interface FeatureArea {
   minY: number;
   maxY: number;
 }
+const DEPOSIT_COLUMNS = [
+  'initialAmount',
+  'remainingAmount',
+  'reservedAmount',
+  'revision',
+  'updatedAt',
+  'resourceCode',
+  'cleared',
+  'blocksCell',
+  'cutAmount',
+] as const;
+type Deposit = Selectable<Database['resourceDeposits']>;
+/** A feature in its cell, with its deposit when it has one. */
+type FeatureLocation = { worldId: string; featureId: string; cellX: number; cellY: number } & {
+  [K in (typeof DEPOSIT_COLUMNS)[number]]: Deposit[K] | null;
+};
 /** Restrict the economic view before projecting stock. A deposit's canonical
  * location wins over any surviving occupancy, including outside the window.
  * `withTrees` adds the touched trees of each uncleared wood case (one indexed
@@ -42,19 +58,28 @@ export function naturalFeaturesQuery(
             .$if(featureIds !== undefined, (q) => q.where('featureId', 'in', featureIds!))
             .$if(excludeWoodlands, (q) => q.where('resourceCode', '!=', 'wood')),
       )
+      // Each deposit keeps its own columns: joined back by identity, the planner may scan the whole
+      // list again for every feature.
       .with('featureLocations', (eb) =>
         eb
-          .selectFrom('worldCellOccupancies')
-          .select(['worldId', 'featureId', 'cellX', 'cellY'])
-          .where('worldId', '=', worldId)
-          .where('featureId', 'is not', null)
-          .$if(featureIds !== undefined, (q) => q.where('featureId', 'in', featureIds!))
-          .where(inside('cellX', 'cellY'))
-          // Reading only identifiers lets PostgreSQL prune all economic projections.
-          .where(
-            sql<boolean>`not exists(select 1 from resource_deposits rd where rd.world_id=world_cell_occupancies.world_id and rd.feature_id=world_cell_occupancies.feature_id)`,
-          )
-          .union(eb.selectFrom('projectedDeposits').select(['worldId', 'featureId', 'cellX', 'cellY'])),
+          .selectFrom('projectedDeposits')
+          .select(['worldId', 'featureId', 'cellX', 'cellY', ...DEPOSIT_COLUMNS])
+          .$castTo<FeatureLocation>()
+          .unionAll(
+            eb
+              .selectFrom('worldCellOccupancies')
+              .select(['worldId', 'featureId', 'cellX', 'cellY'])
+              .select(DEPOSIT_COLUMNS.map((column) => sql<null>`null`.as(column)))
+              .where('worldId', '=', worldId)
+              .where('featureId', 'is not', null)
+              .$if(featureIds !== undefined, (q) => q.where('featureId', 'in', featureIds!))
+              .where(inside('cellX', 'cellY'))
+              // Reading only identifiers lets PostgreSQL prune all economic projections.
+              .where(
+                sql<boolean>`not exists(select 1 from resource_deposits rd where rd.world_id=world_cell_occupancies.world_id and rd.feature_id=world_cell_occupancies.feature_id)`,
+              )
+              .$castTo<FeatureLocation>(),
+          ),
       )
       .selectFrom('featureLocations')
       // A new world's statistics may estimate a single row. Keep both identity
@@ -70,11 +95,6 @@ export function naturalFeaturesQuery(
             .as('worldFeatures'),
         (j) => j.onTrue(),
       )
-      .leftJoin('projectedDeposits as resourceDeposits', (j) =>
-        j
-          .onRef('resourceDeposits.worldId', '=', 'worldFeatures.worldId')
-          .onRef('resourceDeposits.featureId', '=', 'worldFeatures.id'),
-      )
       .select([
         'worldFeatures.id',
         'worldFeatures.featureTypeCode',
@@ -82,22 +102,22 @@ export function naturalFeaturesQuery(
         'worldFeatures.state as featureState',
         'featureLocations.cellX',
         'featureLocations.cellY',
-        'resourceDeposits.initialAmount',
-        'resourceDeposits.remainingAmount',
-        'resourceDeposits.reservedAmount',
-        'resourceDeposits.revision',
-        'resourceDeposits.updatedAt',
-        'resourceDeposits.resourceCode',
-        'resourceDeposits.cleared',
-        'resourceDeposits.blocksCell',
-        'resourceDeposits.cutAmount',
+        'featureLocations.initialAmount',
+        'featureLocations.remainingAmount',
+        'featureLocations.reservedAmount',
+        'featureLocations.revision',
+        'featureLocations.updatedAt',
+        'featureLocations.resourceCode',
+        'featureLocations.cleared',
+        'featureLocations.blocksCell',
+        'featureLocations.cutAmount',
       ])
       .$if(withTrees, (q) =>
         q.select(
-          sql<RawWoodlandTreeState[] | null>`case when ${sql.ref('resourceDeposits.resourceCode')}='wood'
-            and not ${sql.ref('resourceDeposits.cleared')} then ${woodlandTreeStatesSql(
-              sql.ref('resourceDeposits.worldId'),
-              sql.ref('resourceDeposits.featureId'),
+          sql<RawWoodlandTreeState[] | null>`case when ${sql.ref('featureLocations.resourceCode')}='wood'
+            and not ${sql.ref('featureLocations.cleared')} then ${woodlandTreeStatesSql(
+              sql.ref('featureLocations.worldId'),
+              sql.ref('featureLocations.featureId'),
             )} end`.as('trees'),
         ),
       )

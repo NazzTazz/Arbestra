@@ -207,6 +207,8 @@ it('projects only deposits inside the requested areas and preserves canonical lo
   // Decisive cost boundary: the economic view evaluates three visible deposits,
   // excluding the off-window resource and the second world's deposit.
   expect(find(plan)?.['Actual Rows']).toBe(3);
+  // The list of deposits is read once: joined back to the features, it was scanned again for each.
+  expect(compiled.sql.match(/(from|join) "projected_deposits"/g)).toHaveLength(1);
 });
 it('looks a wood case up by key inside a join, without evaluating the whole deposits view', async () => {
   // Migration 067: each branch of resource_deposits has a single FROM item, so
