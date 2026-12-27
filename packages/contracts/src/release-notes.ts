@@ -12,6 +12,20 @@ import type { Release } from './releases.js';
  */
 export const RELEASE_NOTES: readonly Release[] = [
   {
+    id: 'alpha-2026.12.27.1',
+    date: '2026-12-27',
+    items: [
+      {
+        title: 'Votre village vous fait moins attendre',
+        text: 'Il s’ouvre plus vite, et ses routes sont déjà tracées quand le rideau se lève. Je soignais mes entrées ; on m’a demandé d’abréger.',
+      },
+      {
+        title: 'Une barre qui dit la vérité',
+        text: 'Finis les trois petits points : une barre bleue avance avec le travail accompli. Et elle ne s’endort pas à 99 %, elle.',
+      },
+    ],
+  },
+  {
     id: 'alpha-2026.12.26.1',
     date: '2026-12-26',
     items: [
