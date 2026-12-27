@@ -181,3 +181,21 @@ export async function selectRectangle(
     await page.mouse.up();
   }
 }
+
+/** Waits until the camera glide is over: a position read on screen during it is already wrong when clicked. */
+export async function cameraAtRest(canvas: Locator) {
+  await canvas.evaluate(
+    (element) =>
+      new Promise<void>((resolve) => {
+        let last = element.dataset.camera,
+          still = 0;
+        const check = () => {
+          still = element.dataset.camera === last ? still + 1 : 0;
+          last = element.dataset.camera;
+          if (still >= 10) resolve();
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      }),
+  );
+}

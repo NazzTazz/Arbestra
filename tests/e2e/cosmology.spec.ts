@@ -17,6 +17,19 @@ test('cosmological pause, rotating torus picking and local return preserve navig
   page.on('response', (r) => {
     if (r.url().endsWith('/terrain/overview')) geography.push(r.url());
   });
+  // Holds the scene's frames back on demand, as a busy machine does.
+  await page.addInitScript(() => {
+    const target = window as unknown as { holdFrames: boolean };
+    const request = window.requestAnimationFrame.bind(window);
+    target.holdFrames = false;
+    window.requestAnimationFrame = (callback) =>
+      request(function deliver(at): void {
+        if (target.holdFrames) request(deliver);
+        else callback(at);
+      });
+  });
+  const holdFrames = (held: boolean) =>
+    page.evaluate((value) => void ((window as unknown as { holdFrames: boolean }).holdFrames = value), held);
   const canvas = await openVillage(page);
   page.on('request', (r) => {
     // V2 reads (stream, catch-up) and the observation status are POSTs without effect.
@@ -54,6 +67,17 @@ test('cosmological pause, rotating torus picking and local return preserve navig
   const chosenPhase = (await phase()).phase;
   expect((await phase()).torusPhase).toBeCloseTo(chosenPhase * 3);
   expect((await phase()).sunPhase).toBeCloseTo(chosenPhase * 2);
+  // The slider keeps the value chosen until a late frame shows it: the next key steps from there.
+  await pressOnSlider('PageUp');
+  await expect.poll(async () => (await phase()).phase).toBeCloseTo(chosenPhase * 2);
+  await holdFrames(true);
+  await slider.press('PageUp');
+  await page.waitForTimeout(700);
+  expect(Number(await slider.inputValue())).toBeCloseTo(0.3);
+  await slider.press('PageDown');
+  await slider.press('PageDown');
+  await holdFrames(false);
+  await expect.poll(async () => (await phase()).phase).toBeCloseTo(chosenPhase);
   await page.getByLabel('Durée de rotation').fill('60');
   await expect.poll(async () => (await phase()).rotationPeriodMs).toBe(60_000);
   await expect(page.getByText('Tore : 60 s · Soleil : 90 s · Cycle combiné : 180 s')).toBeVisible();
