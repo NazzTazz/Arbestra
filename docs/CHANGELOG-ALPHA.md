@@ -2,7 +2,15 @@
 
 Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de la plus récente à la plus ancienne. Chaque version couvre les commits depuis le tag alpha précédent ; la première (alpha-2026.10.16.1) regroupe l'historique antérieur, soit le socle de l'alpha.
 
-Mis à jour le 26 décembre 2026.
+Mis à jour le 27 décembre 2026.
+
+## alpha-2026.12.27.1 — 27 décembre 2026
+
+- **Chargement plus court** : le village s'ouvre plus vite. Sur un portable modeste et un village de 725 habitants, 9 à 10 s mesurées en local, contre 18 à 19 s avant (séries de mesures différentes).
+- **Routes prêtes à l'ouverture** : pavés et bordures sont posés derrière l'écran de chargement, ils n'apparaissent plus après coup.
+- **Barre de chargement** : elle remplace les trois points et suit le travail réellement accompli.
+- **Fluidité** : gels plus courts quand la scène se met à jour, survol plus léger en mode construction et amélioration.
+- *Technique :* client seulement, sans migration.
 
 ## alpha-2026.12.26.1 — 26 décembre 2026
 
