@@ -1,5 +1,7 @@
 # Déploiements natifs OVH : alpha et staging
 
+**27 décembre 2026 — chargement et barre :** `staging-2026.12.27.1` (commit `d31c5c3`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52037609321)), puis `alpha-2026.12.27.1` (commit `3c6a97f`, qui ajoute les textes de l'Oracle et le changelog, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52038500013)). Client seulement, sans migration. Premier essai de l'alpha arrêté avant le serveur par un test sensible au temps ([nᵒ 83](https://github.com/NazzTazz/Arbestra/pull/83)) ; vert à la relance. Version et trois services de l'alpha vérifiés sur le VPS, contrôles publics verts sur les deux. Aucun parcours navigateur authentifié.
+
 **26 décembre 2026 — première livraison par copie et inversion des bases :** commit `174827e`, tags `staging-2026.12.26.2` puis `alpha-2026.12.26.1`. Nouveau script installé sur le VPS, essai réel sur staging depuis une copie de l'alpha, puis alpha. Migrations 082 à 087.
 
 | | [Staging](https://github.com/NazzTazz/Arbestra/actions/runs/51965308687) | [Alpha](https://github.com/NazzTazz/Arbestra/actions/runs/51966402976) |
