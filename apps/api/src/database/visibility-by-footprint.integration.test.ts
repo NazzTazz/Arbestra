@@ -38,7 +38,9 @@ async function fixture<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
       );
       await sql`insert into worlds(id,slug,name,topology,width_cells,height_cells,chunk_size,seed,generation_status)
         values(${world},${'reach-' + world},'Fixture','torus',128,128,32,1,'ready')`.execute(tx);
-      await sql`insert into world_memberships(world_id,account_id,player_name) values(${world},${account},'Fixture')`.execute(tx);
+      await sql`insert into world_memberships(world_id,account_id,player_name) values(${world},${account},'Fixture')`.execute(
+        tx,
+      );
       await sql`insert into villages(id,world_id,owner_account_id,name,anchor_cell_x,anchor_cell_y)
         values(${village},${world},${account},'Fixture',64,64)`.execute(tx);
       await sql`insert into buildings(id,world_id,village_id,building_type,level,status,
