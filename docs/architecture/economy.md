@@ -22,7 +22,7 @@ L'admission bois/pierre classe les cibles restantes par distance euclidienne tor
 
 La préparation d'un ordre mixte partage les chemins entre sa sélection et son estimation d'effectif ; la vérification d'une cohorte initiale réutilise les premiers lots estimés. Ce cache ne vit que pendant cette préparation sans mutation géométrique. Les admissions finales relisent l'état autoritatif sous les verrous habituels. L'estimation utilise la même première cible géographique que l'admission. Voir la [spec des chantiers](../SPEC-CHANTIERS-EXPLOITATION-GISEMENTS.md) et le [handoff](../../SESSION-HANDOFF.md) pour les mesures serveur et les limites restantes.
 
-Décision du 10 octobre 2026 : portée commune bois/pierre portée à **16 cases** depuis les cellules de bâtiments terminés (Chebyshev torique), sans exemption starter ; accès RC1 sec et praticable requis. Le planificateur des mini-gisements et les détails/commandes utilisent `withinDepositRange`. [Preuves et limites RC1](../IMPLEMENTATION-INSTALLATION-RC1.md).
+Décision du 10 octobre 2026 : portée commune bois/pierre portée à **16 cases** depuis les cellules des bâtiments en place (Chebyshev torique), améliorations comprises (décision du 27 décembre 2026) ; un premier chantier ne compte qu’une fois terminé, sans exemption starter ; accès RC1 sec et praticable requis. Le planificateur des mini-gisements et les détails/commandes utilisent `withinDepositRange`. [Preuves et limites RC1](../IMPLEMENTATION-INSTALLATION-RC1.md).
 
 ## Nivellement préalable (047)
 

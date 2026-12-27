@@ -87,8 +87,8 @@ La migration conserve strictement les bâtiments et extensions existants.
 - normalisation et distance aux jointures du tore ;
 - conflit atomique bâtiment/bâtiment et bâtiment/feature ;
 - réservation atomique d’une empreinte multizone ;
-- rayon de 8 calculé depuis toute l’emprise terminée (extension du 18 octobre 2026) ;
-- chantier non influent mais déjà occupant ;
+- rayon de 8 calculé depuis toute l’emprise des bâtiments en place, améliorations comprises (18 octobre et 27 décembre 2026) ;
+- premier chantier non influent mais déjà occupant ;
 - Jardin niveau 2 toujours jointif et réservé une seule fois.
 
 ## Hors scope

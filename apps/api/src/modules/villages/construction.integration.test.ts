@@ -377,6 +377,32 @@ it('replays exactly once and rejects a reused identity with a different intentio
   expect(await wood()).toBe(1975);
 });
 
+it('builds around a building under upgrade, not around a first construction', async () => {
+  const id = randomUUID();
+  await db
+    .insertInto('buildings')
+    .values({
+      id,
+      worldId,
+      villageId,
+      buildingType: 'dwelling',
+      level: 1,
+      status: 'under-construction',
+      constructionStartedAt: new Date(),
+      constructionCompletesAt: new Date(Date.now() + 3_600_000),
+    })
+    .execute();
+  await db
+    .insertInto('worldCellOccupancies')
+    .values({ worldId, buildingId: id, featureId: null, cellX: 84, cellY: 64, role: 'anchor' })
+    .execute();
+  const refused = await post(payload(90));
+  expect(refused.json().code).toBe('OUTSIDE_VILLAGE_REACH');
+  await db.updateTable('buildings').set({ targetLevel: 2 }).where('id', '=', id).execute();
+  const accepted = await post(payload(90));
+  expect(accepted.statusCode, errors.at(-1)?.message).toBe(201);
+});
+
 it.each(['occupied', 'reach', 'water', 'stock', 'quote', 'foreign'] as const)(
   'rejects %s without debit, reservation, receipt or task',
   async (kind) => {

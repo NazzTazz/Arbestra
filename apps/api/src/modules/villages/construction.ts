@@ -237,12 +237,7 @@ async function inputs(
         .where('o.worldId', '=', wid)
         .where('b.villageId', '=', vid)
         .where('o.pendingExpansionId', 'is', null)
-        .where((eb) =>
-          eb.or([
-            eb('b.status', '=', 'completed'),
-            eb.and([eb('b.buildingType', '=', 'town-hall'), eb('b.targetLevel', 'is not', null)]),
-          ]),
-        )
+        .where((eb) => eb.or([eb('b.status', '=', 'completed'), eb('b.targetLevel', 'is not', null)]))
         .where(near(cells, sql.ref('o.cellX'), sql.ref('o.cellY'), v, 8)),
     ).as('reach'),
     jsonArrayFrom(

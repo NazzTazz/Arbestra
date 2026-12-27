@@ -869,7 +869,8 @@ export function villageCells(
     offered = new Uint8Array(widthCells * heightCells);
   for (const row of occupancyRows) {
     if (row.pendingExpansionId !== null) continue;
-    if (row.status !== 'completed' && !(row.buildingType === 'town-hall' && row.targetLevel !== null)) continue;
+    // Standing: an upgrade takes nothing away, only a first construction does not count yet.
+    if (row.status !== 'completed' && row.targetLevel === null) continue;
     for (let dy = -BUILD_RADIUS; dy <= BUILD_RADIUS; dy += 1)
       for (let dx = -BUILD_RADIUS; dx <= BUILD_RADIUS; dx += 1) {
         const cell = at(row.cellX + dx, row.cellY + dy);
@@ -1453,12 +1454,7 @@ export async function assertBuildableCells(
     .select(['worldCellOccupancies.cellX', 'worldCellOccupancies.cellY', 'worldCellOccupancies.pendingExpansionId'])
     .where('worldCellOccupancies.worldId', '=', village.worldId)
     .where('buildings.villageId', '=', village.villageId)
-    .where((eb) =>
-      eb.or([
-        eb('buildings.status', '=', 'completed'),
-        eb.and([eb('buildings.buildingType', '=', 'town-hall'), eb('buildings.targetLevel', 'is not', null)]),
-      ]),
-    )
+    .where((eb) => eb.or([eb('buildings.status', '=', 'completed'), eb('buildings.targetLevel', 'is not', null)]))
     .execute();
   const sources = footprints.filter((c) => c.pendingExpansionId === null);
   for (const { cellX, cellY } of cells) {
@@ -1510,12 +1506,7 @@ export async function buildableCellRefusals(
     .select(['worldCellOccupancies.cellX', 'worldCellOccupancies.cellY', 'worldCellOccupancies.pendingExpansionId'])
     .where('worldCellOccupancies.worldId', '=', village.worldId)
     .where('buildings.villageId', '=', village.villageId)
-    .where((eb) =>
-      eb.or([
-        eb('buildings.status', '=', 'completed'),
-        eb.and([eb('buildings.buildingType', '=', 'town-hall'), eb('buildings.targetLevel', 'is not', null)]),
-      ]),
-    )
+    .where((eb) => eb.or([eb('buildings.status', '=', 'completed'), eb('buildings.targetLevel', 'is not', null)]))
     .execute();
   const sources = footprints.filter((c) => c.pendingExpansionId === null);
   for (const { cellX, cellY } of cells) {

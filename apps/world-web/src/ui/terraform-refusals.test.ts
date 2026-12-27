@@ -48,6 +48,18 @@ describe('client terraforming rules', () => {
     expect(cellRefused(o, { cellX: 15, cellY: 15 })).toBe(true);
   });
 
+  it('keeps the reach of a building under upgrade, not of a first construction', () => {
+    const reason = (targetLevel: number | null) => {
+      const s = state(),
+        house = s.cells.find((c) => c.footprint)!;
+      house.footprint!.state = 'reserved';
+      house.building = { id: 'h', status: 'under-construction', targetLevel } as never;
+      return cellRefusal(terraformObstacles(s), { cellX: 9, cellY: 12 }, world);
+    };
+    expect(reason(2)).toBe('nature');
+    expect(reason(null)).toBe('reach');
+  });
+
   it('indexes a state once, not per hover', () => {
     const s = state();
     expect(terraformObstacles(s)).toBe(terraformObstacles(s));
