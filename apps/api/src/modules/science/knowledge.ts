@@ -1,8 +1,8 @@
 import { devTime } from '../operations/dev-timing.js';
 import type { Kysely } from 'kysely';
-import { withinDepositRange, type TravelCell } from '@arbestra/contracts';
+import { depositRangeCells, withinDepositRange, type TravelCell } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
-import { wrappedDelta } from '../worlds/coordinates.js';
+import { normalizeCell, wrappedDelta } from '../worlds/coordinates.js';
 import type { FeatureArea } from '../worlds/natural-features.js';
 
 /** Optional canonical areas bound recorded places for point/chunk consultation.
@@ -18,7 +18,7 @@ export async function knownGeography(
   return devTime('knowledge', async () => {
     let recorded = db
       .selectFrom('sciencePlaces')
-      .select(['cellX', 'cellY', 'surveyed', 'terrainCode', 'elevation'])
+      .select(['cellX', 'cellY'])
       .where('worldId', '=', worldId)
       .where('accountId', '=', accountId);
     if (areas)
@@ -66,14 +66,19 @@ export async function knownGeography(
           dy = wrappedDelta(p.cellY, v.anchorCellY, height);
         return dx >= -32 && dx < 32 && dy >= -32 && dy < 32;
       });
+    const world = { widthCells: width, heightCells: height };
+    // One cell is compared with each footprint; whole chunks share a map of the cells in reach.
+    let asked = 0,
+      reached: Uint8Array | undefined;
+    const inReach = (p: TravelCell) => {
+      if (++asked <= 16) return withinDepositRange(footprints, p, world);
+      reached ??= depositRangeCells(footprints, world);
+      return reached[normalizeCell(p.cellY, height) * width + normalizeCell(p.cellX, width)] === 1;
+    };
     return {
-      places,
       villages,
       cells,
-      known: (p: TravelCell) =>
-        cells.has(`${p.cellX}:${p.cellY}`) ||
-        initial(p) ||
-        withinDepositRange(footprints, p, { widthCells: width, heightCells: height }),
+      known: (p: TravelCell) => cells.has(`${p.cellX}:${p.cellY}`) || initial(p) || inReach(p),
     };
   });
 }

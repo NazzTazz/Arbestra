@@ -9,7 +9,7 @@ import {
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { readRc1Source } from './rc1-source.js';
-import { readRc1Ground } from './rc1-ground.js';
+import { rc1FeatureGeometry, readRc1Ground } from './rc1-ground.js';
 import { rc1GroundVersion } from './rc1-ground-version.js';
 vi.mock('./rc1-source.js', () => ({ readRc1Source: vi.fn() }));
 vi.mock('./rc1-ground-version.js', () => ({ rc1GroundVersion: vi.fn() }));
@@ -100,6 +100,16 @@ describe('RC1 ground geometry cache without database', () => {
     const terraces = editedRc1Field(data, base, [{ cellX: 10, cellY: 10, height: 2 }], []);
     expect(terraces.physicalSample(10, 10)).toMatchObject({ elevation: 2 });
     expect(terraces.physicalSample(11, 11)).toEqual(terraces.sample(11, 11));
+  });
+  it('grounds each tree on the shared corners without sampling the climate under it', async () => {
+    const f = fixture(),
+      field = editedRc1Field(f.data, f.field, [], [], [{ vertexX: 0, vertexY: 0, height: 2 }]),
+      expected = f.data.forest!.trees.map((t) => field.sample(t.x, t.y).elevation);
+    f.rows.edits = [{ featureId: 'grove', sourceKey: 'wood:0:0', treeIndices: [0, 1], removedIndices: [] } as never];
+    const sample = vi.spyOn(f.field, 'sample');
+    const geometry = await rc1FeatureGeometry(f.db, 'world', f.data, ['grove'], field);
+    expect(geometry.get('grove')!.trees.map((t) => t.elevation)).toEqual(expected);
+    expect(sample).not.toHaveBeenCalled();
   });
   it('does not memoize intermediate geometry when semantic edits return to their original version during a load', async () => {
     const f = fixture(),
