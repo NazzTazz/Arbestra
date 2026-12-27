@@ -9,7 +9,14 @@ import {
 import type { Database } from '../../database/schema.js';
 import { projectVillageResources, projectGardenPlots } from './economy.js';
 import { readProcessingOrders } from './processing.js';
-import { readCohortProjection, readPopulationProjection } from '../population/projection.js';
+import {
+  cohortViews,
+  readCohortProjection,
+  readPopulationProjection,
+  readVillageCohorts,
+  restingByBuilding,
+  type ProjectedCohort,
+} from '../population/projection.js';
 import { housingCapacity, HOUSING_BUILDING_TYPES } from '../population/housing.js';
 import type { VillageEconomy } from './reconcile-economy.js';
 import { readExtractionPools } from '../deposits/extraction-pools.js';
@@ -64,7 +71,10 @@ export const privateReaderComponents = new Set<SyncV2Change['component']>([
  * receive their keys from the durable journal and never enter this path.
  * Each query yields (component, key) rows; the six singleton references are
  * listed apart (singletonReferences). */
-function privateReferenceQueries(context: VillageEconomy): RawBuilder<SyncEntityReference>[] {
+function privateReferenceQueries(
+  context: VillageEconomy,
+  loaded: ReadonlySet<string> = new Set(),
+): RawBuilder<SyncEntityReference>[] {
   const { worldId, villageId } = context;
   const sources = [
     ['resources', 'village_resources', 'resource_code'],
@@ -73,11 +83,13 @@ function privateReferenceQueries(context: VillageEconomy): RawBuilder<SyncEntity
     ['accomplishments', 'village_accomplishments', 'code'],
     ['scienceContributions', 'science_contributions', 'building_id'],
   ] as const;
-  const queries = sources.map(
-    ([component, table, column]) => sql<SyncEntityReference>`
+  const queries = sources
+    .filter(([component]) => !loaded.has(component))
+    .map(
+      ([component, table, column]) => sql<SyncEntityReference>`
     select ${sql.lit(component)}::text as component, ${sql.id(column)}::text as key from ${sql.id(table)}
     where world_id=${worldId} and village_id=${villageId}`,
-  );
+    );
   // Only running entries, plus the recent history the historical read showed:
   // finished rows (thousands in an old village) would push a component past
   // its bound in the client schema, and the snapshot past its own.
@@ -91,12 +103,15 @@ function privateReferenceQueries(context: VillageEconomy): RawBuilder<SyncEntity
   // Only buildings the restHousing reader turns into a row: housing types that
   // are built or being upgraded. Others never carry a value, and one that
   // becomes housing is touched by the buildings trigger (migration 053).
+  if (!loaded.has('restHousing'))
+    queries.push(
+      running(
+        'restHousing',
+        'buildings',
+        sql`building_type in (${sql.join(HOUSING_BUILDING_TYPES)}) and (status='completed' or target_level is not null)`,
+      ),
+    );
   queries.push(
-    running(
-      'restHousing',
-      'buildings',
-      sql`building_type in (${sql.join(HOUSING_BUILDING_TYPES)}) and (status='completed' or target_level is not null)`,
-    ),
     running('gardenHarvests', 'garden_harvests', sql`status='in-progress'`),
     running('extractions', 'deposit_extractions', sql`status='in-progress'`),
     running('buildingExpansions', 'building_expansions', sql`status='under-construction'`),
@@ -177,6 +192,67 @@ export async function readPrivateScopeReferences(
   return [...rows, ...singletonReferences(context.villageId)];
 }
 
+function readBuildingRows(tx: Transaction<Database>, { worldId, villageId }: VillageEconomy) {
+  return tx
+    .selectFrom('buildings')
+    .select([
+      'id',
+      'buildingType',
+      'level',
+      'targetLevel',
+      'status',
+      'constructionStartedAt',
+      'constructionCompletesAt',
+      'completedAt',
+      'visualLayout',
+      'quarterTurns',
+    ])
+    .select(
+      sql<boolean>`exists(select 1 from building_hidden_supplies s
+          where s.world_id=buildings.world_id and s.village_id=buildings.village_id and s.building_id=buildings.id and s.claimed_at is null)`.as(
+        'hiddenSuppliesAvailable',
+      ),
+    )
+    .where('worldId', '=', worldId)
+    .where('villageId', '=', villageId)
+    .orderBy('id');
+}
+type BuildingRow = Awaited<ReturnType<ReturnType<typeof readBuildingRows>['execute']>>[number];
+/** Finished or being upgraded: the buildings that house residents and count. */
+const isStanding = (row: BuildingRow) => row.status === 'completed' || row.targetLevel !== null;
+
+/** The two tables a first load needs several times (entities, housing,
+ * population summary), read once. They also name their own references, so the
+ * enumeration leaves them out. */
+interface LoadedVillage {
+  cohorts: readonly ProjectedCohort[];
+  buildings: readonly BuildingRow[];
+}
+const LOADED_COMPONENTS = new Set(['cohorts', 'buildings', 'restHousing']);
+/** Null beyond `limit` rows: such a village is read page by page, by keys. */
+async function loadVillage(
+  tx: Transaction<Database>,
+  context: VillageEconomy,
+  limit: number,
+): Promise<LoadedVillage | null> {
+  const cohorts = await readVillageCohorts(tx, context.worldId, context.villageId, limit + 1);
+  if (cohorts.length > limit) return null;
+  const buildings = await readBuildingRows(tx, context)
+    .limit(limit + 1)
+    .execute();
+  return buildings.length > limit ? null : { cohorts, buildings };
+}
+const loadedReferences = ({ cohorts, buildings }: LoadedVillage): SyncEntityReference[] => [
+  ...cohorts.map(({ id }) => ({ component: 'cohorts', key: id })),
+  ...buildings.map(({ id }) => ({ component: 'buildings', key: id })),
+  ...buildings
+    .filter((row) => (HOUSING_BUILDING_TYPES as readonly string[]).includes(row.buildingType) && isStanding(row))
+    .map(({ id }) => ({ component: 'restHousing', key: id })),
+];
+/** The database's order (component, then key, both "C"): these are ASCII. */
+const byReference = (a: SyncEntityReference, b: SyncEntityReference) =>
+  a.component < b.component ? -1 : a.component > b.component ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+
 export interface SyncSnapshotPosition {
   component: string;
   key: string;
@@ -194,8 +270,9 @@ export async function readPrivateScopeSnapshotPage(
 ): Promise<{ changes: SyncV2Change[]; last: SyncSnapshotPosition | null }> {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > SYNC_V2_SNAPSHOT_PAGE_REFERENCES)
     throw new RangeError('Invalid snapshot page size');
+  const loaded = after ? null : await loadVillage(tx, context, limit);
   const queries = [
-    ...privateReferenceQueries(context),
+    ...privateReferenceQueries(context, loaded ? LOADED_COMPONENTS : undefined),
     ...singletonReferences(context.villageId).map(
       (reference) => sql<SyncEntityReference>`select ${reference.component}::text as component,
         ${reference.key}::text as key`,
@@ -211,6 +288,8 @@ export async function readPrivateScopeSnapshotPage(
     await sql<SyncEntityReference>`select component,key from (${sql.join(queries, sql` union all `)}) refs ${position}
     order by component collate "C", key collate "C" limit ${limit + 1}`.execute(tx)
   ).rows;
+  if (loaded) rows.push(...loadedReferences(loaded));
+  if (loaded) rows.sort(byReference);
   const page: SyncEntityReference[] = [];
   let more = false,
     component = '',
@@ -229,12 +308,18 @@ export async function readPrivateScopeSnapshotPage(
     page.push(row);
     count++;
   }
-  const changes = await readRegisteredPrivateChanges(tx, context, page);
+  const changes = await readRegisteredPrivateChanges(tx, context, page, loaded);
   const last = page.at(-1);
   return {
     changes: after ? changes.map((change) => ({ ...change, remove: [] })) : completeRegistry(changes),
     last: more && last ? { component: last.component, key: last.key } : null,
   };
+}
+
+/** The requested keys no row answers, in one pass: a first load names thousands. */
+function absent<T>(ids: readonly string[], rows: readonly T[], key: (row: T) => string): string[] {
+  const present = new Set(rows.map(key));
+  return ids.filter((id) => !present.has(id));
 }
 
 /** Called inside the same read-only MVCC capture as the journal/counters.
@@ -244,6 +329,8 @@ export async function readRegisteredPrivateChanges(
   tx: Transaction<Database>,
   context: VillageEconomy,
   references: readonly SyncEntityReference[],
+  /** Rows a first load already holds, in this same capture. */
+  loaded: LoadedVillage | null = null,
 ): Promise<SyncV2Change[]> {
   const selections = new Map<SyncV2Change['component'], Set<string>>();
   if (references.length > 4096) throw new RangeError('Synchronization selection too large');
@@ -266,72 +353,73 @@ export async function readRegisteredPrivateChanges(
       changes.push({
         component,
         upsert: rows.map((row) => ({ ...row, productionUpdatedAt: row.productionUpdatedAt?.toISOString() ?? null })),
-        remove: ids.filter((id) => !rows.some((row) => row.code === id)),
+        remove: absent(ids, rows, (row) => row.code),
       });
     } else if (component === 'processingOrders') {
       // A completion is an authoritative terminal order, not a deletion.
       // Presentation may retain its recent history without confusing a lost
       // entity with a successfully finished command.
       const rows = await readProcessingOrders(tx, context, ids, true);
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.id === id)) });
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
     } else if (component === 'cohorts') {
-      const rows = await readCohortProjection(tx, worldId, villageId, through, ids);
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.id === id)) });
+      const rows = loaded
+        ? cohortViews(
+            loaded.cohorts.filter((row) => selected.has(row.id)),
+            through,
+          )
+        : await readCohortProjection(tx, worldId, villageId, through, ids);
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
     } else if (component === 'populationSummary') {
       if (ids.length !== 1 || ids[0] !== '*') throw Error('Invalid population summary key');
       const {
         cohorts: _cohorts,
         restHousing: _housing,
         ...summary
-      } = await readPopulationProjection(tx, worldId, villageId, through);
+      } = await readPopulationProjection(
+        tx,
+        worldId,
+        villageId,
+        through,
+        loaded ? { cohorts: loaded.cohorts, homes: loaded.buildings.filter(isStanding) } : undefined,
+      );
       void _cohorts;
       void _housing;
       changes.push({ component, upsert: [{ id: '*', ...summary }], remove: [] });
     } else if (component === 'restHousing') {
       if (ids.length > 4096) throw new RangeError('Too many housing ids');
-      const [homes, cohorts] = await Promise.all([
-        tx
-          .selectFrom('buildings')
-          .select(['id', 'buildingType', 'level'])
-          .where('worldId', '=', worldId)
-          .where('villageId', '=', villageId)
-          .where('id', 'in', ids)
-          .where((eb) => eb.or([eb('status', '=', 'completed'), eb('targetLevel', 'is not', null)]))
-          .execute(),
-        tx
-          .selectFrom('populationCohorts')
-          .select(['restBuildingId', 'memberCount'])
-          .where('worldId', '=', worldId)
-          .where('villageId', '=', villageId)
-          .where('restBuildingId', 'in', ids)
-          .execute(),
-      ]);
+      const [homes, cohorts] = loaded
+        ? [loaded.buildings.filter((row) => selected.has(row.id) && isStanding(row)), loaded.cohorts]
+        : await Promise.all([
+            tx
+              .selectFrom('buildings')
+              .select(['id', 'buildingType', 'level'])
+              .where('worldId', '=', worldId)
+              .where('villageId', '=', villageId)
+              .where('id', 'in', ids)
+              .where((eb) => eb.or([eb('status', '=', 'completed'), eb('targetLevel', 'is not', null)]))
+              .execute(),
+            tx
+              .selectFrom('populationCohorts')
+              .select(['restBuildingId', 'memberCount'])
+              .where('worldId', '=', worldId)
+              .where('villageId', '=', villageId)
+              .where('restBuildingId', 'in', ids)
+              .execute(),
+          ]);
+      const resting = restingByBuilding(cohorts);
       const rows = homes
         .filter((home) => housingCapacity(home.buildingType, home.level) > 0)
         .map((home) => ({
           buildingId: home.id,
           capacity: housingCapacity(home.buildingType, home.level),
-          restingCount: cohorts
-            .filter((cohort) => cohort.restBuildingId === home.id)
-            .reduce((sum, cohort) => sum + cohort.memberCount, 0),
+          restingCount: resting.get(home.id) ?? 0,
         }));
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.buildingId === id)) });
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.buildingId) });
     } else if (component === 'buildings') {
       if (ids.length > 4096) throw new RangeError('Too many building ids');
-      const rows = await tx
-        .selectFrom('buildings')
-        .selectAll('buildings')
-        .select(
-          sql<boolean>`exists(select 1 from building_hidden_supplies s
-          where s.world_id=buildings.world_id and s.village_id=buildings.village_id and s.building_id=buildings.id and s.claimed_at is null)`.as(
-            'hiddenSuppliesAvailable',
-          ),
-        )
-        .where('worldId', '=', worldId)
-        .where('villageId', '=', villageId)
-        .where('id', 'in', ids)
-        .orderBy('id')
-        .execute();
+      const rows = loaded
+        ? loaded.buildings.filter((row) => selected.has(row.id))
+        : await readBuildingRows(tx, context).where('id', 'in', ids).execute();
       changes.push({
         component,
         upsert: rows.map((row) => ({
@@ -347,7 +435,7 @@ export async function readRegisteredPrivateChanges(
           visualLayout: row.visualLayout,
           quarterTurns: row.visualLayout?.quarterTurns ?? row.quarterTurns,
         })),
-        remove: ids.filter((id) => !rows.some((row) => row.id === id)),
+        remove: absent(ids, rows, (row) => row.id),
       });
     } else if (component === 'accomplishments') {
       if (ids.length > 128) throw new RangeError('Too many accomplishment codes');
@@ -362,7 +450,7 @@ export async function readRegisteredPrivateChanges(
       changes.push({
         component,
         upsert: rows.map((row) => ({ code: row.code, completedAt: row.completedAt.toISOString() })),
-        remove: ids.filter((id) => !rows.some((row) => row.code === id)),
+        remove: absent(ids, rows, (row) => row.code),
       });
     } else if (component === 'extractionPools') {
       if (ids.some((id) => id !== 'wood' && id !== 'stone')) throw Error('Invalid extraction pool key');
@@ -373,19 +461,19 @@ export async function readRegisteredPrivateChanges(
       });
     } else if (component === 'extractions') {
       const rows = (await readExtractions(tx, worldId, villageId, undefined, ids)).map((row) => row.extraction);
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.id === id)) });
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
     } else if (component === 'worksites') {
       const rows = await readWorksites(tx, worldId, villageId, undefined, ids);
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.id === id)) });
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
     } else if (component === 'exploitationOrders') {
       const rows = await readExploitationOrders(tx, context, undefined, ids);
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.id === id)) });
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
     } else if (component === 'tradeOffers') {
       const rows = await ownTradeOffers(tx, context, ids);
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.id === id)) });
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
     } else if (component === 'tradeJourneys') {
       const rows = await readPrivateTradeJourneys(tx, context, ids);
-      changes.push({ component, upsert: rows, remove: ids.filter((id) => !rows.some((row) => row.id === id)) });
+      changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
     } else if (component === 'marketExchanges') {
       if (ids.length > 4096) throw new RangeError('Too many exchange ids');
       const rows = await tx
@@ -408,7 +496,7 @@ export async function readRegisteredPrivateChanges(
           completesAt: row.completesAt.toISOString(),
           completedAt: row.completedAt?.toISOString() ?? null,
         })),
-        remove: ids.filter((id) => !rows.some((row) => row.id === id)),
+        remove: absent(ids, rows, (row) => row.id),
       });
     } else if (component === 'scienceActivities') {
       if (ids.length > 4096) throw new RangeError('Too many science activity ids');
@@ -436,7 +524,7 @@ export async function readRegisteredPrivateChanges(
           target: row.surveyCells[0] ?? null,
           transportMs: row.transportMs,
         })),
-        remove: ids.filter((id) => !rows.some((row) => row.id === id)),
+        remove: absent(ids, rows, (row) => row.id),
       });
     } else if (component === 'scienceContributions') {
       if (ids.length > 4096) throw new RangeError('Too many science contribution ids');
@@ -463,7 +551,7 @@ export async function readRegisteredPrivateChanges(
       changes.push({
         component,
         upsert: [...buildings].map(([id, programs]) => ({ id, programs })),
-        remove: ids.filter((id) => !rows.some((row) => row.buildingId === id)),
+        remove: absent(ids, rows, (row) => row.buildingId),
       });
     } else if (component === 'identity') {
       if (ids.length !== 1 || ids[0] !== villageId) throw Error('Invalid village identity key');
@@ -520,7 +608,7 @@ export async function readRegisteredPrivateChanges(
         void _resource;
         return { ...row, id: `${row.cellX},${row.cellY}`, productionUpdatedAt: row.productionUpdatedAt.toISOString() };
       });
-      changes.push({ component, upsert, remove: ids.filter((id) => !upsert.some((row) => row.id === id)) });
+      changes.push({ component, upsert, remove: absent(ids, upsert, (row) => row.id) });
     } else if (component === 'roadCells') {
       const cells = ids.map((id) => {
         if (!/^[0-9]+,[0-9]+$/.test(id)) throw Error('Invalid road cell key');
@@ -542,7 +630,7 @@ export async function readRegisteredPrivateChanges(
         .orderBy('cellY')
         .execute();
       const upsert = rows.map((row) => ({ id: `${row.cellX},${row.cellY}`, ...row }));
-      changes.push({ component, upsert, remove: ids.filter((id) => !upsert.some((row) => row.id === id)) });
+      changes.push({ component, upsert, remove: absent(ids, upsert, (row) => row.id) });
     } else if (component === 'roadAnchors') {
       const vertices = ids.map((id) => {
         if (!/^[0-9]+,[0-9]+$/.test(id)) throw Error('Invalid road anchor key');
@@ -565,7 +653,7 @@ export async function readRegisteredPrivateChanges(
         .orderBy('vertexY')
         .execute();
       const upsert = rows.map((row) => ({ id: `${row.vertexX},${row.vertexY}`, ...row }));
-      changes.push({ component, upsert, remove: ids.filter((id) => !upsert.some((row) => row.id === id)) });
+      changes.push({ component, upsert, remove: absent(ids, upsert, (row) => row.id) });
     } else if (component === 'expeditionReceipts') {
       changes.push(await readExpeditionReceiptChange(tx, context, ids));
     } else if (component === 'harvestReceipts') {
@@ -597,7 +685,7 @@ export async function readRegisteredPrivateChanges(
           returnPath: row.returnPathCells ?? [],
           stops: row.stops,
         })),
-        remove: ids.filter((id) => !rows.some((row) => row.id === id)),
+        remove: absent(ids, rows, (row) => row.id),
       });
     } else if (component === 'buildingExpansions') {
       if (ids.length > 4096) throw new RangeError('Too many expansion ids');
@@ -635,7 +723,7 @@ export async function readRegisteredPrivateChanges(
             .filter((cell) => cell.pendingExpansionId === row.id)
             .map(({ cellX, cellY }) => ({ cellX, cellY })),
         })),
-        remove: ids.filter((id) => !rows.some((row) => row.id === id)),
+        remove: absent(ids, rows, (row) => row.id),
       });
     }
   }

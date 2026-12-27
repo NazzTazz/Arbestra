@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import pg from 'pg';
 import { sql, type Transaction } from 'kysely';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
@@ -209,6 +210,88 @@ describe('a village within one page', () => {
     const keys = (batch: SyncV2Batch) => [...entities(privateGroup(batch).changes).keys()].sort();
     expect(keys(a)).toEqual(keys(b));
     expect(applySyncV2Batch(stateFor(1, a.groups), a).kind).toBe('applied');
+  }, 60000);
+});
+
+describe('a first load reads each large table once', () => {
+  const rollback = Error('fixture rolled back');
+  /** Houses in every state and residents resting in some of them, never committed. */
+  const withResidents = (run: (tx: Transaction<Database>) => Promise<void>) =>
+    db
+      .transaction()
+      .execute(async (tx) => {
+        await sql`insert into buildings(world_id,village_id,building_type,level,target_level,status,completed_at,
+            construction_started_at,construction_completes_at)
+          select ${ids.world},${ids.village},'dwelling',1,case when i%3=1 then 2 end,
+            case when i%3=0 then 'completed' else 'under-construction' end,case when i%3=0 then ${through}::timestamptz end,
+            case when i%3>0 then ${through}::timestamptz end,case when i%3>0 then ${through}::timestamptz+interval '1 hour' end
+          from generate_series(0,11) i`.execute(tx);
+        await sql`insert into population_cohorts(world_id,village_id,origin_village_id,member_count,activity,energy,
+            energy_progress,energy_updated_at,resting_since,food_used_since_rest,rest_building_id)
+          select ${ids.world},${ids.village},${ids.village},2,'resting',4,0,${through},${through},0,b.id
+          from buildings b where b.village_id=${ids.village} and b.building_type='dwelling' and b.status='completed'`.execute(
+          tx,
+        );
+        await run(tx);
+        throw rollback;
+      })
+      .catch((error) => {
+        if (error !== rollback) throw error;
+      });
+
+  it('answers what the reading by keys answers, whatever the state of the houses', async () => {
+    let compared = false;
+    await withResidents(async (tx) => {
+      const byKeys = entities(await readPrivateScopeSnapshot(tx, context));
+      const page = await readPrivateScopeSnapshotPage(tx, context, null);
+      expect(page.last).toBeNull();
+      expect(entities(page.changes)).toEqual(byKeys);
+      const housing = page.changes.find((change) => change.component === 'restHousing')!.upsert;
+      expect(housing.some((home) => (home as { restingCount: number }).restingCount > 0)).toBe(true);
+      // Cut in the middle of the same tables, the pages still add up to it.
+      const paged = new Map<string, Entity>();
+      let after: SyncSnapshotPosition | null = null;
+      do {
+        const part: Awaited<ReturnType<typeof readPrivateScopeSnapshotPage>> = await readPrivateScopeSnapshotPage(
+          tx,
+          context,
+          after,
+          40,
+        );
+        entities(part.changes, paged);
+        after = part.last;
+      } while (after);
+      expect(paged).toEqual(byKeys);
+      compared = true;
+    });
+    expect(compared).toBe(true);
+  }, 60000);
+
+  it('bounds the statements of a complete first load', async () => {
+    const statements: string[] = [];
+    const query = pg.Client.prototype.query as (...args: unknown[]) => unknown;
+    const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+      statements.push(typeof args[0] === 'string' ? args[0] : (args[0] as { text: string }).text);
+      return query.apply(this, args);
+    } as never);
+    try {
+      await captureSyncV2(
+        db,
+        ids.account,
+        'aube',
+        ids.village,
+        { protocol: 2, generation: 1, scopes: [], cursors: [] },
+        { include: ['knowledge', 'manifest', 'traffic', 'offers', 'desire'], pages: true },
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const from = (table: string) => statements.filter((text) => text.includes(`from "${table}" where`)).length;
+    expect(from('population_cohorts')).toBe(1);
+    expect(from('buildings')).toBe(1);
+    expect(statements.filter((text) => text.includes('from world_desire_edges')).length).toBeLessThanOrEqual(1);
+    expect(statements.length).toBeGreaterThan(10);
+    expect(statements.length).toBeLessThanOrEqual(56);
   }, 60000);
 });
 
