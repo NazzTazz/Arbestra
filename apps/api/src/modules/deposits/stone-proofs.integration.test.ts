@@ -628,6 +628,18 @@ describe.sequential('stone regression proofs', () => {
     const expanded = await getVillageState(db, DEVELOPMENT_IDS.account, 'aube');
     expect(expanded.region.width).toBeGreaterThan(64);
     expect(expanded.region.features.some((feature) => feature.id === id)).toBe(true);
+    // Its upgrade takes nothing away: the range follows the building standing there, not its level.
+    await db
+      .updateTable('buildings')
+      .set({
+        status: 'under-construction',
+        targetLevel: 2,
+        completedAt: null,
+        constructionStartedAt: new Date(),
+        constructionCompletesAt: new Date(Date.now() + 60000),
+      })
+      .where('id', '=', building.id)
+      .execute();
     const accepted = await startVillageStoneExtraction(
       db,
       DEVELOPMENT_IDS.account,
@@ -639,16 +651,8 @@ describe.sequential('stone regression proofs', () => {
     );
     expect(accepted.deposit.featureId).toBe(id);
     expect(accepted.extraction.cellX).toBe(1080);
-    await db
-      .updateTable('buildings')
-      .set({
-        status: 'under-construction',
-        completedAt: null,
-        constructionStartedAt: new Date(),
-        constructionCompletesAt: new Date(Date.now() + 60000),
-      })
-      .where('id', '=', building.id)
-      .execute();
+    await db.updateTable('buildings').set({ targetLevel: null }).where('id', '=', building.id).execute();
+    // A first construction does not count yet.
     await expect(
       startVillageStoneExtraction(db, DEVELOPMENT_IDS.account, 'aube', villageId, id, randomUUID(), 1),
     ).rejects.toMatchObject({ code: 'DEPOSIT_OUT_OF_RANGE' });

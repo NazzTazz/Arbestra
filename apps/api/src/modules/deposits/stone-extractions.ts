@@ -41,6 +41,7 @@ export function stoneExtractionDuration(workerCount: number, amount = STONE_EXTR
 export const STUMP_REMOVAL_WORKERS = 1;
 export const STUMP_REMOVAL_MS = 60_000;
 
+/** The buildings standing, upgrades included: the range depends on where they are, not on their level. */
 async function readRangeFootprints(tx: Transaction<Database>, village: ExtractionVillage) {
   return tx
     .selectFrom('worldCellOccupancies')
@@ -52,7 +53,7 @@ async function readRangeFootprints(tx: Transaction<Database>, village: Extractio
     .select(['worldCellOccupancies.cellX', 'worldCellOccupancies.cellY'])
     .where('worldCellOccupancies.worldId', '=', village.worldId)
     .where('buildings.villageId', '=', village.villageId)
-    .where('buildings.status', '=', 'completed')
+    .where((eb) => eb.or([eb('buildings.status', '=', 'completed'), eb('buildings.targetLevel', 'is not', null)]))
     .where('worldCellOccupancies.pendingExpansionId', 'is', null)
     .execute();
 }

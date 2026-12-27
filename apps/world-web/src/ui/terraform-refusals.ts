@@ -105,13 +105,16 @@ function fixtures(state: VillageState) {
 export function terraformObstacles(state: VillageState): TerraformObstacles {
   const cached = indexes.get(state);
   if (cached) return cached;
+  const upgrading = new Set(state.cells.flatMap((c) => (c.building?.targetLevel ? [c.building.id] : [])));
   const index: TerraformObstacles = {
     free: new Set(state.cells.filter((c) => c.canBuild).map(key)),
     roads: new Set((state.roadCells ?? []).map(key)),
     fixtures: fixtures(state),
     buildings: new Set(state.cells.filter((c) => c.footprint || c.building).map(key)),
-    // Reach sources: completed footprints, as the server's withinBuildReach.
-    sources: state.cells.filter((c) => c.footprint?.state === 'active'),
+    // Reach sources: standing footprints (upgrades included), as the server's withinBuildReach.
+    sources: state.cells.filter(
+      (c) => c.footprint && (c.footprint.state === 'active' || upgrading.has(c.footprint.buildingId)),
+    ),
   };
   indexes.set(state, index);
   return index;
