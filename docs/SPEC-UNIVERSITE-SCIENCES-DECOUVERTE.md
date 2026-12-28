@@ -209,7 +209,8 @@ Les habitants expriment une question sur leur ciel ; ils ne révèlent pas prém
 
 **Règles cibles du 28 décembre 2026, validées, pas encore codées :**
 
-- **Itinéraires** : sans Astronomie 1, le cartographe raisonne comme sur une carte à plat. Il peut donc arriver au bon endroit par un chemin bien plus long que nécessaire, et la même situation donne la même erreur : pas de tirage au sort. Avec elle, il ne prend plus le chemin le plus long et se perd moins. Aujourd'hui, le calcul de trajet des expéditions vise toujours au plus court, avec ou sans Astronomie.
+- **Itinéraires** : sans Astronomie 1, **un lieu est là où on l'a trouvé**. Le cartographe y retourne par le côté où il l'a découvert, même si l'autre côté est plus court. L'erreur vient de son propre voyage : ni bord du monde, ni tirage au sort. Avec Astronomie 1, il ne prend plus le chemin le plus long et se perd moins. Aujourd'hui, le calcul de trajet des expéditions vise toujours au plus court, avec ou sans Astronomie.
+- **Villages en double** : un même village trouvé par deux côtés apparaît deux fois sur la carte, avec deux observations distinctes. Astronomie 1 les réunit. Avant elle, l'API ne doit pas laisser voir que c'est le même.
 - **Caméra** : la vue 3D du monde sort des niveaux de zoom, qui deviennent village, région et carte ([#104](https://github.com/NazzTazz/Arbestra/issues/104)). La limite de dézoom décrite ci-dessous disparaîtra avec elle.
 
 ### Représentation
