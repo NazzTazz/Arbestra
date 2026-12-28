@@ -1014,3 +1014,21 @@ Vérification sur une copie locale de l'alpha, quatre villages de 129 à 7 357 e
 - **Chaque requête marquée liste ses colonnes.** Avec `*`, une migration qui ajoute une colonne la fait échouer sur toute connexion déjà ouverte (« cached plan must not change result type »). Le déploiement arrête l'API avant de migrer et la redémarre après, donc staging et l'alpha n'y sont pas exposés ; un serveur local qui tourne pendant une migration l'était.
 - Pour marquer une autre requête, suivre les règles en tête de `prepared.ts`.
 - **À rejouer quand les données changent de forme**, en particulier sur le monde de la bêta : `PLAN_CHECK_DATABASE_URL=… corepack pnpm --filter @arbestra/api db:check-plans`, sur une copie locale. Le script compare les deux plans du plus petit au plus gros village, et signale aussi les requêtes dont il ne prouve rien, faute de lignes.
+
+### 22.2 Avec les requêtes préparées (C17, C18)
+
+**C17 (19 h 07 UTC)** et **C18 (19 h 24 UTC)** suivent le même protocole sur `staging-2026.12.28.3` (commit `056d726`, PR #129), `track_planning` activé. Zéro erreur, l'alpha a répondu 200 à chaque relevé. Les colonnes explicites (PR #130) sont arrivées après : elles ne sont pas mesurées ici.
+
+| À 40 bots | C14 | C15 | C16 | **C17** | **C18** |
+|---|---|---|---|---|---|
+| Planification, 160 s | 31,9 s | 29,9 s | 31,8 s | **15,9 s** | **15,6 s** |
+| Exécution SQL, 160 s | 68,7 s | 64,8 s | 73,2 s | **62,5 s** | **57,9 s** |
+| PostgreSQL pour staging | 52 % | 50 % | 51 % | **43 %** | **43 %** |
+| Commandes, bots, médiane | 156 ms | 130 ms | 150 ms | 118 ms | 121 ms |
+| Commandes, bots, p95 | 657 ms | 615 ms | 959 ms | 488 ms | 502 ms |
+| Dépassements de la limite de mémoire souple | 113 | 36 | 159 | 52 | 59 |
+
+- **La planification est divisée par deux**, comme prévu (15 à 18 s attendues). Les dix lectures préparées ne coûtent plus que 0,4 s à planifier ; ensemble, elles s'exécutent en 2,3 s. Aucun plan commun ne se montre mauvais.
+- **Exécution et planification réunies : 100 s avant, 76 s après**, en moyenne des passages.
+- **La médiane et le p95 sont meilleurs que dans les trois passages précédents, sans que ce soit une preuve** : deux passages contre trois, avec un p95 qui varie de plus de 50 % à code égal.
+- Les 15,7 s de planification restantes sont dispersées : le texte le plus coûteux en prend moins de 1 s. **L'optimisation SQL s'arrête ici.**
