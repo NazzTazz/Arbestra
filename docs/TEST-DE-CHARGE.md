@@ -900,3 +900,36 @@ Avant la campagne suivante :
 - Les villages sortaient de 36 heures de sommeil ; les échéances en retard étaient résorbées avant le redémarrage.
 - La boucle des bots a pris jusqu'à 0,3 s de retard, sous le seuil d'une demi-seconde du §18.4.
 - 50 bots non joués.
+
+## 20. Moins de requêtes par tâche, 28 décembre 2026 (C10 écartée, C11)
+
+`staging-2026.12.28.1` (commit `55e2771`). Depuis C9 : tâches de fond réveillées par PostgreSQL au lieu d'une interrogation permanente (#100), fiches de gisement et jardins lus en lot (#105, #106), moins de requêtes par tâche (#111). Même protocole qu'en C9, sur une copie neuve des mêmes mondes, migrée jusqu'à 089.
+
+**C10 (12 h 48 UTC) est écartée** pour les temps vus par les bots. Le programme des bots manquait de processeur sur le PC : sa boucle a pris jusqu'à 1,9 s de retard dès 20 bots, au-delà du seuil du §18.4, et l'arrêt automatique a coupé le palier de 40. La cause sur le PC n'est pas établie. **C11 (13 h 14 UTC)** est rejouée après fermeture des autres programmes, avec un relevé du PC toutes les 10 s : 14 % utilisés au plus, boucle à 0,13 s de retard au pire.
+
+| C9 → C11 | 10 bots | 20 bots | 30 bots | 40 bots |
+|---|---|---|---|---|
+| Commandes traitées | 190 → 192 | 372 → 374 | 563 → 561 | 730 → 739 |
+| Commandes en erreur | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| Commandes, bots, médiane | 122 → 108 ms | 115 → 112 ms | 139 → 133 ms | 267 → **192 ms** |
+| Commandes, bots, p95 | 379 → 275 ms | 405 → 396 ms | 694 → 526 ms | 1,23 s → **905 ms** |
+| Présentation, serveur, p95 | 270 → 209 ms | 165 → 188 ms | 308 → 255 ms | 511 → 471 ms |
+| Gestes, serveur, p95 | 337 → 240 ms | 320 → 310 ms | 582 → 464 ms | 1,05 s → **834 ms** |
+| Devis de trajet, médiane (nombre) | 1,82 (7) → 1,88 s (7) | 1,71 (9) → 1,80 s (9) | 2,14 (17) → 2,42 s (17) | 2,92 (25) → 2,73 s (25) |
+| Retard du scheduler, max | 0,8 → 0,2 s | 1,0 → 0,6 s | 4,4 → 0,9 s | 3,7 → **1,7 s** |
+| Machine entière, CPU moyen | 33 → 30 % | 44 → 43 % | 62 → 59 % | 80 → 77 % |
+| PostgreSQL pour staging | 18 → 16 % | 32 → 31 % | 46 → 44 % | 68 → **65 %** |
+
+Au banc local (4 gros villages, même scénario avant et après #111), une tâche de fond passe de 35 à 21 requêtes en moyenne ; une fin de construction, de 27 à 7 en médiane.
+
+**Lecture.**
+- **PostgreSQL ne descend que de 2 à 3 points** : le nombre de requêtes des tâches n'était pas l'essentiel de son travail. Il reste le premier poste, à 65 % d'un cœur.
+- **Les tâches de fond sont plus ponctuelles** à tous les paliers.
+- **À 40 bots, les gestes répondent plus vite**, y compris mesurés sur le serveur.
+- Aucune erreur dans le journal de l'API, aucun redémarrage. Alpha : 107 contrôles sur 107 réussis, 0,34 s au plus.
+
+**Limites.**
+- Un seul passage valable. L'écart de PostgreSQL est petit et peut relever en partie du hasard ; il va dans le même sens aux quatre paliers.
+- Les quatre PR sont mesurées ensemble, leur part n'est pas séparée.
+- En C9, la boucle des bots avait pris jusqu'à 0,3 s de retard : une petite part du gain vu par les bots vient du PC.
+- Le détail par requête sur le serveur manque : `pg_stat_statements` n'y est pas installé.
