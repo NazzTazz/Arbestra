@@ -48,6 +48,17 @@ function accessor({ json, bin }, index) {
   return out;
 }
 
+/**
+ * glTF vertex colours are linear. The scene's materials show them unconverted, next to
+ * sRGB textures (the far garden's among them): bake the sRGB value. Alpha stays linear.
+ */
+function srgbColors({ json, bin }, index) {
+  const size = COMPONENTS[json.accessors[index].type];
+  return accessor({ json, bin }, index).map((v, i) =>
+    i % size === 3 ? v : v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055,
+  );
+}
+
 /** AB01, as decoded by building-asset-format.ts: JSON, then aligned Float32/Uint32 buffers. */
 function encode(scene) {
   const arrays = [];
@@ -115,7 +126,7 @@ for (const node of glb.json.nodes) {
       positions,
       ...(normals ? { normals } : {}),
       ...(primitive.attributes.TEXCOORD_0 === undefined ? {} : { uvs: accessor(glb, primitive.attributes.TEXCOORD_0) }),
-      ...(primitive.attributes.COLOR_0 === undefined ? {} : { colors: accessor(glb, primitive.attributes.COLOR_0) }),
+      ...(primitive.attributes.COLOR_0 === undefined ? {} : { colors: srgbColors(glb, primitive.attributes.COLOR_0) }),
       indices,
     });
     pieces.push({ source: node.name, geometry: id, material: glb.json.materials[primitive.material].name });
