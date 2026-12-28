@@ -76,6 +76,12 @@ export function networkState(s: TravelNetworkState): TravelNetworkState {
   };
 }
 
+/**
+ * The geography of a worker, named by its content and never by its world: every world shares the
+ * same one, and a load costs up to a second. The worker checks what it receives against this name.
+ */
+export const rc1SourceId = (checksum: string, seed: number | string) => `${checksum}:${seed}:rc1`;
+
 /** Geometry captured by the caller's transaction. Workers never read the database. */
 export function networkJob(
   state: TravelNetworkState,
@@ -83,7 +89,7 @@ export function networkJob(
   known: { sources: ReadonlySet<string> },
 ): NetworkJob {
   if (!ground) return { state };
-  const sourceId = RC1_CANONICAL_CHECKSUM + ':' + ground.data.seed + ':village-network';
+  const sourceId = rc1SourceId(RC1_CANONICAL_CHECKSUM, ground.data.seed);
   let artifact: string | undefined;
   if (!known.sources.has(sourceId)) {
     artifact = encoded.get(ground.data);

@@ -175,3 +175,64 @@ it('measures a hierarchical route on the authoritative RC1 substrate', async () 
         ),
       ).toBe(true);
 }, 120000);
+
+it('reads the shared geography once for all worlds, and never mixes their buildings', async () => {
+  // One more world than a worker keeps sources, grounds or contexts.
+  const worlds = Array.from({ length: 5 }, () => randomUUID()),
+    lane = new NavigationCompute(),
+    start = { cellX: 140, cellY: 20 },
+    goal = { cellX: 146, cellY: 20 };
+  const model = await db.selectFrom('worlds').selectAll().where('id', '=', world).executeTakeFirstOrThrow();
+  await db
+    .insertInto('worlds')
+    .values(worlds.map((id) => ({ ...model, id, slug: 'routes-' + id })))
+    .execute();
+  try {
+    for (const id of worlds)
+      await db
+        .insertInto('worldGenerationCandidates')
+        .values({
+          worldId: id,
+          commandId: randomUUID(),
+          ownerAccountId: account,
+          parameters: artifact.geography!.parameters,
+          status: 'ready',
+          checksum: RC1_CANONICAL_CHECKSUM,
+          artifact,
+        })
+        .execute();
+    let loads = 0;
+    const route = (id: string, closed: boolean) =>
+      lane.run(async (known) => {
+        const c = await loadNavigationContext(db, id, known.sources, new Set());
+        if (c.data!.artifact) loads++;
+        return {
+          query: {
+            worldId: id,
+            contextId: c.contextId,
+            policyVersion: ROUTE_POLICY_VERSION,
+            movementProfileId: 'pedestrian-v1',
+            traversalConstraintsId: 'none',
+            starts: [{ kind: 'point', ...start }],
+            goals: [{ kind: 'point', ...goal }],
+            limits: { maxNodes: 262144, maxDurationMs: 30000 },
+          },
+          // Something built on the way, in one world only.
+          data: {
+            ...c.data!,
+            occupancies: closed ? [{ cellX: 143, cellY: 20, buildingId: randomUUID() }] : [],
+          },
+        };
+      });
+    for (let round = 0; round < 2; round++)
+      for (const [i, id] of worlds.entries()) {
+        const result = await route(id, i === 2);
+        if (result.kind !== 'found') throw Error(result.kind);
+        expect(result.path.some((p) => p.cellX === 143 && p.cellY === 20)).toBe(i !== 2);
+      }
+    expect(loads).toBe(1);
+  } finally {
+    await lane.close();
+    await db.deleteFrom('worlds').where('id', 'in', worlds).execute();
+  }
+}, 120000);

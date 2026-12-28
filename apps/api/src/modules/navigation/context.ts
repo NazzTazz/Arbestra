@@ -10,6 +10,7 @@ import {
 import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
 import { RC1_CANONICAL_CHECKSUM } from '../onboarding/spawn-compute-protocol.js';
+import { rc1SourceId } from './network-job.js';
 import { navigationVersions } from './route-cache.js';
 import { rc1AbsentTrees, removedStumpsSql } from '../deposits/woodland.js';
 import { roadAnchorEquipment } from '../villages/infrastructure.js';
@@ -97,7 +98,7 @@ export async function loadNavigationContext(
       )
         throw new HttpError(409, 'WORLD_NOT_READY', 'Géographie RC1 incohérente.');
       const sourceId = identity
-        ? identity.checksum + ':' + world.seed + ':' + identity.version
+        ? rc1SourceId(RC1_CANONICAL_CHECKSUM, world.seed)
         : 'legacy:' + worldId + ':' + revision;
       // A garden opens to walkers when its work ends, which marks no navigation change.
       const worksites = await tx
