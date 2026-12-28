@@ -1032,3 +1032,28 @@ Vérification sur une copie locale de l'alpha, quatre villages de 129 à 7 357 e
 - **Exécution et planification réunies : 100 s avant, 76 s après**, en moyenne des passages.
 - **La médiane et le p95 sont meilleurs que dans les trois passages précédents, sans que ce soit une preuve** : deux passages contre trois, avec un p95 qui varie de plus de 50 % à code égal.
 - Les 15,7 s de planification restantes sont dispersées : le texte le plus coûteux en prend moins de 1 s. **L'optimisation SQL s'arrête ici.**
+
+## 23. Une seule géographie par worker de trajets, 28 décembre 2026 (C19, C20)
+
+**C19 (20 h 13 UTC)** et **C20 (20 h 29 UTC)** mesurent `staging-2026.12.28.4` (commit `2578119`, PR #130 et #132), même protocole que C17 et C18. Chaque worker rangeait la géographie par monde et n'en gardait que deux ; tous les mondes ont la même. Elle est maintenant gardée une seule fois. Aucune erreur pendant les paliers ; l'alpha a répondu 200 à chaque relevé.
+
+| Devis de trajet | C17 et C18 | **C19 et C20** |
+|---|---|---|
+| 10 bots, médiane / p95 | 1 442 / 2 153 ms (14 devis) | **512 / 2 140 ms** (14 devis) |
+| 30 bots, médiane / p95 | 1 280 / 3 461 ms (26 devis) | **595 / 1 131 ms** (27 devis) |
+| 40 bots, médiane / p95 | 1 675 / 3 090 ms (48 devis) | **583 / 977 ms** (48 devis) |
+
+| À 40 bots | C17 | C18 | **C19** | **C20** |
+|---|---|---|---|---|
+| Mémoire de l'API, au plus | 672 Mo | 663 Mo | **498 Mo** | **533 Mo** |
+| Dépassements de la limite de mémoire souple | 52 | 59 | **0** | **0** |
+| Processeur de l'API | 53 % | 53 % | **47 %** | **47 %** |
+| Exécution SQL, 160 s | 62,5 s | 57,9 s | 51,6 s | 53,3 s |
+| Commandes, bots, p95 | 488 ms | 502 ms | 454 ms | 426 ms |
+
+**Lecture.**
+- **Les devis sont environ trois fois plus rapides à 40 bots**, bien au-delà de l'écart entre deux passages.
+- **L'API ne dépasse plus sa limite de mémoire souple**, et son occupation baisse d'environ 150 Mo. Les géographies chargées en double en étaient donc la cause principale dans ces campagnes.
+- **Le p95 à 10 bots ne bouge pas** : c'est le premier devis après le redémarrage de l'API, qui charge encore la géographie (1,9 et 2,1 s). Les douze autres prennent de 0,3 à 0,9 s.
+- **Un monde seul profitera moins de ce gain** : avec deux mondes ou moins, la géographie restait déjà en mémoire après le premier devis.
+- L'objectif du [nᵒ 64](https://github.com/NazzTazz/Arbestra/issues/64) (p95 sous 0,5 s à 10 bots) n'est pas atteint.
