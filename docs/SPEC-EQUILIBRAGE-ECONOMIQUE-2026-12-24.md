@@ -58,6 +58,13 @@ Une parcelle produit 1 440 carottes par jour et nourrit environ 500 habitants. L
 | E9 | Priorité en pénurie | **Les habitants mangent avant les chevaux.** |
 | E10 | Guichet | Chaque village peut toujours échanger avec l'Oracle l'équivalent de **400 bois par jour** au tarif actuel (commission 30 %), quel que soit l'état du marché. Le quota se cumule sur **3 jours**. Au-delà, c'est le marché commun. |
 
+**Décidé par Tristan le 28 décembre 2026, à intégrer aux sections 4 et 5 avant de coder :**
+
+- **Un seul repas par jour et par village**, au lieu d'un par coucher et par groupe. E2 et E3 gardent leur intention ; la quantité et l'heure du repas sont à réécrire au §4.
+- **Un grenier limite le stock**, et s'améliore ([nᵒ 117](https://github.com/NazzTazz/Arbestra/issues/117)). Les carottes ne pourrissent pas.
+- **Les réglages E1, E5 et E10 seront vérifiés** avec une page « ce qui entre, ce qui sort » ([nᵒ 115](https://github.com/NazzTazz/Arbestra/issues/115)).
+- **La bêta part sur un monde neuf** : les stocks de l'alpha n'y suivent pas ([nᵒ 22](https://github.com/NazzTazz/Arbestra/issues/22)).
+
 Conservés : le coffre de 2 000 carottes, les 20 carottes par cheval et par jour (D5 de la [spec du transport attelé](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md)), les stocks déjà accumulés.
 
 ### 2.2 Proposé, appliqué par défaut sauf avis contraire
