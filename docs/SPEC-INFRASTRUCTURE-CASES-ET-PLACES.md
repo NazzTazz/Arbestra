@@ -20,6 +20,9 @@ L'infrastructure est aujourd'hui globalement inutilisable en jeu. La subdivision
 8. **Effet** : décoratif dans l'immédiat, puis bonheur.
 9. **Prix** : fixe et abordable.
 10. **Passage** : les villageois traversent une place ; son prix est supérieur ou égal à celui d'une route équivalente.
+11. **Éléments modulaires** (28 décembre) : fontaine, statue, buissons, braseros restent des éléments séparés. Aucun n'en contient un autre : la fontaine n'apporte pas ses braseros.
+12. **Partage** (30 octobre, précisé le 28 décembre) : un joueur propose sa place aux autres. Chacun peut la poser **telle quelle** ou en **dériver une nouvelle**.
+13. **Passage garanti par les ancrages** (28 décembre) : un ancrage **central** reçoit un grand élément (fontaine, statue), des ancrages **périphériques** ne reçoivent que des petits (buisson, brasero). Chaque ancrage a une emprise maximale. Voir §6.2.
 
 ## 3. Existant (lecture du code, 30 octobre)
 
@@ -124,7 +127,7 @@ Le refus `OUTSIDE_INFRASTRUCTURE_REACH` (« Hors du périmètre historique du vi
 - Avantages : pose facile, cohérente avec les futures places des joueurs (décision 7), aucune géométrie fine à valider côté serveur, rendu par instances.
 - **O4, tranché par Tristan le 30 octobre** :
   - une case de route a **un ancrage à chacun de ses 4 coins**, quelle que soit sa forme ; les braseros **automatiques** occupent les coins rentrants ;
-  - les ancrages d'une **case de place** sont choisis par le **designer de la place** (S5), pas fixés par tuile ;
+  - les ancrages d'une **case de place** sont choisis par le **designer de la place** (S5), pas fixés par tuile ; **précisé le 28 décembre** : le designer choisit les ancrages qu'il occupe, parmi un ancrage central et des ancrages périphériques à emprise limitée (§6.2) ;
   - **ailleurs, plus de brasero** : aucun accessoire hors d'un ancrage ;
   - **les accessoires bloquent le passage** (« un buisson bloque le passage, c'est physique ») : leur emprise est un obstacle de navigation.
 - **Décisions de Tristan du 30 octobre (soir)** : ancrages **magnétiques** pour la souris (§5.2) ; **validés** : l'accessoire orphelin part avec la dernière route de son village, braseros automatiques par village ; **acceptées** : les deux limites de S4a (emprise de ±1/8 qui peut déborder sur la case voisine d'un bâtiment, d'un gisement ou d'une eau ; `ACCESS_BLOCKED` non repris). **Souhait validé, à faire plus tard** : un accessoire manuel doit pouvoir **remplacer** un brasero automatique ; comportement provisoire : refus `ANCHOR_OCCUPIED` (retirer le brasero d'abord).
@@ -164,12 +167,53 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 
 ## 6. Embellissements et places
 
-- **Éléments** (conception interne, factory) : buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
-- **Modèles de place**, conçus dans la factory : placette 2 × 2 et place 3 × 3, chacune avec un revêtement, des ancrages et des accessoires posés. Catalogue fixe dans cette tranche.
-- **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix fixe et abordable (montants **ouverts**, O5), au moins égal à celui de la surface de route équivalente.
-- **Passage** : une case de place est traversable et préférée comme une route.
+### 6.1 Une place est une recette
+
+- **Validé** : une place est un assemblage d'éléments de base, partageable (décisions 7, 11 et 12).
+- **Proposé** : elle est décrite par une **taille** (2 × 2 ou 3 × 3), un **revêtement** et la liste de ses ancrages occupés : quel élément, sur quel ancrage, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
+- **Proposé** : les places du catalogue interne (S5) utilisent ce même format dès le départ. L'éditeur des joueurs n'aura alors aucune donnée à convertir.
+- **Éléments** (conception interne, factory) : fontaine, buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
+
+### 6.2 Ancrages et passage
+
+**Validé** : la taille de l'élément décide de l'ancrage qui l'accepte. Comme un élément bloque physiquement le passage (§5, O4), c'est cette règle qui garantit qu'une place reste traversable, quel que soit l'assemblage choisi. Il n'y a donc aucun trajet à vérifier quand un joueur compose sa place.
+
+Emprises et positions **proposées**, à éprouver dans la factory :
+
+| Place | Ancrage central | Emprise max. au centre | Ancrages périphériques | Emprise max. autour | Passage autour du centre |
+|---|---|---|---|---|---|
+| Placette 2 × 2 | le sommet commun aux 4 cases | 0,5 case | les 8 sommets du pourtour | 0,5 case | 0,5 case |
+| Place 3 × 3 | le centre de la case du milieu | 1 case | les 12 sommets du pourtour | 0,5 case | 0,75 case |
+
+- Un villageois fait environ 0,2 case de large. Le passage est compté entre un élément central et un élément périphérique à leur taille maximale. Entre deux éléments périphériques voisins, il reste toujours au moins 0,5 case pour entrer.
+- Les ancrages périphériques sont aux **sommets** des cases, comme les ancrages de route (§5) : une route qui arrive au milieu d'un côté de case n'est jamais bouchée.
+- La fontaine modélisée le 28 décembre fait 0,98 case de large : elle va sur la place 3 × 3. Une placette demanderait une fontaine plus petite.
+- La case centrale d'une place 3 × 3 occupée par un grand élément n'est plus traversable ; les villageois en font le tour. Les autres cases restent préférées comme une route.
+- L'emprise est portée par l'élément et vérifiée par le serveur. Un élément trop grand est refusé ; l'éditeur ne le propose pas sur cet ancrage.
+
+### 6.3 Partager et dériver
+
+- **Validé** : une place partagée se pose telle quelle, ou sert de départ à une nouvelle place.
+- **Proposé** :
+  - une place partagée est **figée**. Une modification, même par son auteur, crée une nouvelle place ; celles déjà posées ne changent jamais ;
+  - elle garde le **nom de son auteur**, et une place dérivée indique « d'après la place de X » ;
+  - on ne peut pas partager une copie identique sous son propre nom ;
+  - retirer une place du partage ne touche pas aux exemplaires déjà posés.
+- **Ouvert** :
+  - le nom d'une place : texte libre, donc à modérer, ou choisi dans une liste (proposé pour commencer) ;
+  - où l'on trouve les places des autres : une galerie, ou en visitant leur village ;
+  - faut-il avoir débloqué chaque élément pour poser la place d'un autre.
+
+### 6.4 Achat et effet
+
+- **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable (montants **ouverts**, O5), au moins égal à celui de la surface de route équivalente.
+- **Proposé** : le prix est la somme du revêtement et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
 - **Effet** : aucun dans cette tranche. Le bonheur viendra plus tard.
-- **Hors périmètre** : éditeur de places pour les joueurs (décision 7, à terme), bonheur.
+
+### 6.5 Ce qui se fait maintenant, ce qui vient après
+
+- **S5 et S6** : les éléments, le format de recette, les ancrages avec leur emprise, un petit catalogue interne, l'achat et la pose.
+- **Ensuite** : l'éditeur des joueurs, puis le partage et la dérivation. Hors de cette tranche, comme le bonheur.
 
 ## 7. Conversion des routes existantes (alpha)
 
@@ -209,7 +253,7 @@ Migration **076** `076_legacy_road_conversion` (le numéro 075 n'est jamais util
 2. **S2** — Client : outil de pose par case, rendu inféré par tuiles.
 3. **S3** — Conversion des routes alpha : outil, répétition sur une copie.
 4. **S4** — Ancrages et accessoires : braseros automatiques et manuels.
-5. **S5** — Factory : buissons et tonneau, modèles de placette et de place.
+5. **S5** — Factory : fontaine, buissons et tonneau ; format de recette, ancrages avec emprise maximale (§6) ; premières placettes et places.
 6. **S6** — Achat et pose des places dans le HUD.
 
 Démolition serveur après S4 ; nivellement (5b) ensuite.
