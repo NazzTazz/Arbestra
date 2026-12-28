@@ -6,6 +6,7 @@ import type { TravelRoute } from '@arbestra/contracts';
 import {
   NAVIGATION_BUDGET,
   navigationBudgetError,
+  type NavigationGeography,
   type NetworkJob,
   type NetworkLoader,
   type TravelNetworkExecutor,
@@ -125,6 +126,27 @@ export class NavigationCompute implements NavigationExecutor, TravelNetworkExecu
     if (this.closed) throw Error('Navigation fermée');
     await Promise.all(this.lanes.map((l) => this.ensureWorker(l)));
   }
+  /**
+   * Loads a geography in every idle lane, so that no player waits for it (up to 2 s on the VPS).
+   * A lane at work is left alone: it loads what it needs.
+   */
+  async warm(geography: NavigationGeography): Promise<void> {
+    await Promise.all(
+      this.lanes
+        .filter((lane) => !lane.busy && !lane.boot && !lane.sources.has(geography.sourceId))
+        .map(async (lane) => {
+          lane.busy = true;
+          try {
+            await this.ensureWorker(lane);
+            if (this.closed) throw Error('Navigation fermée');
+            await this.dispatch(lane, { geography }, 'network', this.networkLimits.computeMs);
+          } finally {
+            lane.busy = false;
+            this.drain();
+          }
+        }),
+    );
+  }
   private async ensureWorker(lane: Lane) {
     if (lane.boot) return lane.boot.promise;
     if (lane.worker) return;
@@ -228,7 +250,10 @@ export class NavigationCompute implements NavigationExecutor, TravelNetworkExecu
   }
   private dispatch(
     lane: Lane,
-    job: { query: RouteQuery; data?: NavigationData } | { network: NetworkJob; observation?: SharedArrayBuffer },
+    job:
+      | { query: RouteQuery; data?: NavigationData }
+      | { network: NetworkJob; observation?: SharedArrayBuffer }
+      | { geography: NavigationGeography },
     kind: Work['kind'],
     timeout: number,
   ) {

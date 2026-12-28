@@ -14,7 +14,7 @@ import { artifactChecksum } from '../world-generator/artifact.js';
 import type { NavigationData } from './context.js';
 import type { GroundState } from './ground-state.js';
 import { navigationField, type NavigationSource } from './navigation-field.js';
-import { NAVIGATION_BUDGET, type NetworkJob } from './network-job.js';
+import { NAVIGATION_BUDGET, type NavigationGeography, type NetworkJob } from './network-job.js';
 import { rc1NetworkGround } from './rc1-network-ground.js';
 const sources = new Map<string, NavigationSource>();
 const networkGrounds = new Map<string, TravelGround>();
@@ -57,11 +57,23 @@ parentPort!.on(
     data?: NavigationData;
     network?: NetworkJob;
     observation?: SharedArrayBuffer;
+    geography?: NavigationGeography;
   }) => {
     try {
       const began = performance.now(),
         stage = (name: string) => parentPort!.postMessage({ id: job.id, stage: name });
       stage('inputs');
+      if (job.geography) {
+        const { sourceId, artifact, width, height } = job.geography;
+        sourceFor(sourceId, artifact, width, height, stage);
+        parentPort!.postMessage({
+          id: job.id,
+          network: [],
+          contexts: [...contexts.keys()],
+          sources: [...sources.keys()],
+        });
+        return;
+      }
       if (job.network) {
         const beganSearch = performance.now(),
           cancel = job.observation ? new Int32Array(job.observation) : undefined;

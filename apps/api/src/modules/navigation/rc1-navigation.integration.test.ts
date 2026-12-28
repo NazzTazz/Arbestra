@@ -15,6 +15,7 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { migrateToLatest } from '../../database/migrate.js';
 import { RC1_CANONICAL_CHECKSUM } from '../onboarding/spawn-compute-protocol.js';
 import { readRc1Ground } from '../worlds/rc1-ground.js';
+import { warmRc1Sources } from '../worlds/rc1-warmup.js';
 import { loadNavigationContext } from './context.js';
 import { NavigationCompute } from './compute.js';
 const url = testDatabaseUrl(),
@@ -234,5 +235,37 @@ it('reads the shared geography once for all worlds, and never mixes their buildi
   } finally {
     await lane.close();
     await db.deleteFrom('worlds').where('id', 'in', worlds).execute();
+  }
+}, 120000);
+
+it('prepares every worker before the first player asks', async () => {
+  const lanes = [new NavigationCompute(2), new NavigationCompute(1)],
+    village = randomUUID();
+  await db.insertInto('worldMemberships').values({ worldId: world, accountId: account, playerName: 'Warm' }).execute();
+  await db
+    .insertInto('villages')
+    .values({ id: village, worldId: world, ownerAccountId: account, name: 'Warm', anchorCellX: 140, anchorCellY: 20 })
+    .execute();
+  try {
+    expect(await warmRc1Sources(db, lanes)).toBeGreaterThan(0);
+    const known: number[] = [],
+      artifacts: unknown[] = [];
+    // Two calculations at once on the first pool: one per worker.
+    await Promise.all(
+      [lanes[0]!, lanes[0]!, lanes[1]!].map((lane) =>
+        lane
+          .run(async ({ sources }) => {
+            known.push(sources.size);
+            artifacts.push((await loadNavigationContext(db, world, sources, new Set())).data!.artifact);
+            throw Error('seen');
+          })
+          .catch((error: Error) => expect(error.message).toBe('seen')),
+      ),
+    );
+    expect(known).toEqual([1, 1, 1]);
+    expect(artifacts).toEqual([undefined, undefined, undefined]);
+  } finally {
+    await Promise.all(lanes.map((lane) => lane.close()));
+    await db.deleteFrom('villages').where('id', '=', village).execute();
   }
 }, 120000);

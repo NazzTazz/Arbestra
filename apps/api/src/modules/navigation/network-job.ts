@@ -82,6 +82,14 @@ export function networkState(s: TravelNetworkState): TravelNetworkState {
  */
 export const rc1SourceId = (checksum: string, seed: number | string) => `${checksum}:${seed}:rc1`;
 
+/** A geography sent ahead of any calculation. */
+export interface NavigationGeography {
+  sourceId: string;
+  artifact: string;
+  width: number;
+  height: number;
+}
+
 /** Geometry captured by the caller's transaction. Workers never read the database. */
 export function networkJob(
   state: TravelNetworkState,
