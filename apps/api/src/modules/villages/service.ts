@@ -1,4 +1,5 @@
 import { spatialTransaction } from '../worlds/spatial-locks.js';
+import { prepared } from '../../database/prepared.js';
 import { villageTerrainRegion } from './terrain-region.js';
 import { footprintVertices, isBuildingFootprintFlat } from '@arbestra/contracts';
 import { observationVillage } from '../admin/observation-actions.js';
@@ -130,6 +131,7 @@ export async function ownedVillage(
       .innerJoin('worldMemberships', (join) =>
         join.onRef('worldMemberships.worldId', '=', 'worlds.id').on('worldMemberships.accountId', '=', accountId),
       )
+      .modifyFront(prepared('owned-village'))
       .select([
         'worlds.id as worldId',
         'worlds.slug as worldSlug',

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { prepared } from '../../database/prepared.js';
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type Transaction } from 'kysely';
 import {
@@ -323,11 +324,13 @@ export async function poolAdmissionCap(
         .onRef('s.villageId', '=', 'e.villageId')
         .onRef('s.id', '=', 'e.worksiteId'),
     )
+    .modifyFront(prepared('pool-workers'))
     .select('e.workerCount')
     .where('e.worldId', '=', ctx.worldId)
     .where('e.villageId', '=', ctx.villageId)
     .where('s.poolResource', '=', resource)
-    .where('e.status', '=', 'in-progress')
+    // A literal state: a shared plan can then use the partial index.
+    .where('e.status', '=', sql.lit('in-progress'))
     .execute();
   return Math.min(childCap, Math.max(0, pool.workerCap - active.reduce((n, e) => n + e.workerCount, 0)));
 }

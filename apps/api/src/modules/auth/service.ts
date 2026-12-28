@@ -1,4 +1,5 @@
 import { devTime } from '../operations/dev-timing.js';
+import { prepared } from '../../database/prepared.js';
 import { observationAuthenticated } from '../admin/observation-actions.js';
 import { scrypt as callbackScrypt } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -101,6 +102,7 @@ export async function authenticate(db: Kysely<Database>, token: string | undefin
     const account = await db
       .selectFrom('sessions')
       .innerJoin('accounts', 'accounts.id', 'sessions.accountId')
+      .modifyFront(prepared('session'))
       .select(['accounts.id', 'accounts.email', 'accounts.lastSeenRelease'])
       .where('sessions.tokenHash', '=', hashSessionToken(token))
       .where('sessions.expiresAt', '>', new Date())

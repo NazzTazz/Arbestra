@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { prepared } from '../../database/prepared.js';
 import { sql, type Transaction } from 'kysely';
 import {
   villageTripMs,
@@ -413,11 +414,13 @@ export async function admitWorksites(
       .innerJoin('resourceDeposits as d', (join) =>
         join.onRef('d.worldId', '=', 't.worldId').onRef('d.featureId', '=', 't.featureId'),
       )
+      .modifyFront(prepared('worksite-targets'))
       .selectAll('t')
       .select(['d.cellX', 'd.cellY'])
       .where('t.worldId', '=', economy.worldId)
       .where('t.villageId', '=', economy.villageId)
-      .where('t.status', '=', 'pending')
+      // Literal states: a shared plan can then use the partial indexes.
+      .where('t.status', '=', sql.lit('pending'))
       .where((eb) =>
         site.poolResource
           ? eb.exists(
@@ -442,7 +445,7 @@ export async function admitWorksites(
                   .where('busy.worldId', '=', economy.worldId)
                   .where('busy.villageId', '=', economy.villageId)
                   .whereRef('busy.featureId', '=', 't.featureId')
-                  .where('busy.status', '=', 'in-progress'),
+                  .where('busy.status', '=', sql.lit('in-progress')),
               ),
             ),
       )

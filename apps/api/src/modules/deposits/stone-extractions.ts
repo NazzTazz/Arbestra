@@ -1,4 +1,5 @@
 import { withinDepositRange } from '@arbestra/contracts';
+import { prepared } from '../../database/prepared.js';
 import { sql, type Transaction, type Selectable } from 'kysely';
 import type { DepositDetails, Extraction, StoneDeposit } from '@arbestra/contracts';
 
@@ -117,6 +118,7 @@ export async function readStoneDeposit(
 ): Promise<StoneDeposit> {
   const row = await tx
     .selectFrom('resourceDeposits')
+    .modifyFront(prepared('deposit'))
     .selectAll()
     .where('worldId', '=', worldId)
     .where('featureId', '=', featureId)
