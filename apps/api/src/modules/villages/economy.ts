@@ -450,6 +450,33 @@ export async function projectGardenPlots(
   }));
 }
 
+/** Empties locked plots at `through`, in one statement: the same result as
+ * settling each with materializeGardenPlot, then taking its whole stock. The
+ * fraction under one carrot stays in `remainder`, except on a full plot. */
+export async function emptyGardenPlots(
+  transaction: Transaction<Database>,
+  worldId: string,
+  villageId: string,
+  through: Date,
+  cells: readonly { cellX: number; cellY: number }[],
+): Promise<void> {
+  await sql`
+    update garden_plots g set stored_amount=0, production_updated_at=${through}::timestamptz,
+      remainder=case when g.stored_amount + floor(s.produced) >= s.capacity then 0 else mod(s.produced,1) end
+    from (
+      select q.world_id, q.cell_x, q.cell_y, coalesce(p.capacity,0) as capacity,
+        q.remainder + p.rate_per_hour * extract(epoch from
+          (greatest(${through}::timestamptz,q.production_updated_at)-q.production_updated_at))/3600 as produced
+      from garden_plots q join buildings b on b.world_id=q.world_id and b.id=q.building_id
+      join building_level_production p on p.building_type_code=b.building_type and p.level=b.level and p.resource_code='carrot'
+    ) s
+    where g.world_id=${worldId} and g.village_id=${villageId}
+      and s.world_id=g.world_id and s.cell_x=g.cell_x and s.cell_y=g.cell_y
+      and (g.cell_x,g.cell_y) in (select c."cellX",c."cellY"
+        from jsonb_to_recordset(${JSON.stringify(cells)}::jsonb) as c("cellX" int,"cellY" int))
+  `.execute(transaction);
+}
+
 export async function materializeGardenPlot(
   transaction: Transaction<Database>,
   worldId: string,
