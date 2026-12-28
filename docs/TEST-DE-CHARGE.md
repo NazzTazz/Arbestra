@@ -1073,4 +1073,20 @@ Vérification sur une copie locale de l'alpha, quatre villages de 129 à 7 357 e
 - L'API démarre en 5 s environ (trois redémarrages : 4,8, 5,0 et 5,3 s). La durée d'avant n'a pas été relevée.
 - Mémoire au plus : 572 et 524 Mo, aucun dépassement de la limite souple.
 - **Objectif du nᵒ 64** (p95 sous 0,5 s à 10 bots, sous 1 s à 20) : manqué à 10 bots. À 20, palier non mesuré ; le p95 reste juste sous 1 s à 30 et à 40 bots.
-- **Ce qui reste d'un devis courant n'est pas expliqué** : environ 0,4 s hors base sur staging. En local, avec un seul monde, le calcul du trajet prend 72 à 143 ms en tout, base comprise. Un worker ne garde l'état du sol que de quatre mondes, et la campagne en utilise cinq : piste non vérifiée.
+- **Ce qui reste d'un devis courant** est un coût fixe, qui grandit avec le monde : voir §23.2.
+
+### 23.2 Le coût fixe d'un devis, staging au repos
+
+Même calcul que l'API, sur le VPS, en lecture seule et sans aucun bot, le 28 décembre vers 22 h 16 UTC. Le premier devis de chaque série est écarté. Le monde de staging est une copie de celui de l'alpha (8 villages).
+
+| Devis, un worker | Total, médiane | Lecture du monde en base | Préparation du sol | Recherche du trajet |
+|---|---|---|---|---|
+| Copie de l'alpha, 13 devis à la suite | **624 ms** | 234 à 470 ms | 122 à 246 ms | 15 à 661 ms |
+| Un monde de campagne, 3 devis à la suite | 327 ms | 176 à 199 ms | 0 à 5 ms | 41 à 360 ms |
+| Cinq mondes de campagne en alternance, 15 devis | 397 ms | 129 à 322 ms | 7 à 136 ms | 28 à 451 ms |
+
+- **Ce n'est ni la charge, ni le nombre de mondes.** Alterner cinq mondes ajoute une cinquantaine de millisecondes de préparation du sol.
+- **La copie de l'alpha est la plus lente**, même au repos et sans rien changer entre deux devis : chaque devis relit tout ce qui a été bâti, coupé et nivelé dans le monde, puis en refait la liste. Ce coût suit ce que les joueurs ont changé (déduit du code et de ces mesures), et grandira avec la surface.
+- Un devis sur l'alpha devrait donc prendre environ 0,6 s aussi.
+- Objectif initial du nᵒ 64 manqué, et accepté : c'est une action rare. La suite est au [nᵒ 125](https://github.com/NazzTazz/Arbestra/issues/125).
+- Le p95 d'une douzaine de devis n'est que le plus lent d'entre eux : ne pas en faire un seuil.
