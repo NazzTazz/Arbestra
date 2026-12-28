@@ -306,7 +306,11 @@ async function show(source: string | File, name: string): Promise<void> {
   const mine = ++turn;
   status.textContent = `Chargement de ${name}…`;
   try {
-    const container = await LoadAssetContainerAsync(source, scene, { pluginExtension: '.glb' });
+    const container = await LoadAssetContainerAsync(source, scene, {
+      pluginExtension: '.glb',
+      // The game's plain material works in sRGB: textures decoded to linear by the GPU would come out near black.
+      pluginOptions: { gltf: { useSRGBBuffers: false } },
+    });
     if (mine !== turn) return container.dispose();
     if (loaded) {
       loaded.stage.dispose();
