@@ -1,5 +1,9 @@
 # Vues Village, Région et Monde torique
 
+## Décision du 28 décembre 2026 — village, région, carte
+
+**Validé par Tristan, pas encore codé.** Les niveaux de zoom deviennent **village**, **région** (à refaire) et **carte**, atteinte par un morphing depuis la région. La vue 3D du monde sort de la navigation et devient une cinématique. Contenu, état des lieux et questions ouvertes : [#104](https://github.com/NazzTazz/Arbestra/issues/104). Cette décision remplace les passages ci-dessous qui font du monde torique un niveau de zoom.
+
 ## Orientation du 3 novembre 2026 — la vue Régions devient la carte du monde
 
 Contexte : un joueur a élevé une « tour » de +200 et ne la voit pas sur le tore. Le tore est lisse (`CreateTorus`) ; sa texture colore la moyenne d'altitude d'une grille d'au plus 512 × 512, plafonnée à 25, lue dans les altitudes générées (`worldChunks.elevations`) et non dans le terrain RC1 modifié.
@@ -17,6 +21,8 @@ Contexte : un joueur a élevé une « tour » de +200 et ne la voit pas sur le t
 - Ordre : après la fin de la synchro V2 ; pas d'étude ni d'implémentation avant.
 
 ## Décision du 16 octobre 2026 — extérieurs des villages voisins
+
+**Révisée le 28 décembre 2026, pas encore codé** : les villages voisins suivront la brume ([spec Université](SPEC-UNIVERSITE-SCIENCES-DECOUVERTE.md), §8). Un village non découvert ne s'affiche pas ; un village connu garde ses bâtiments reconnaissables, dans l'état et à la date de la dernière observation. La vue publique à jour pour tous, décrite ci-dessous, est le fonctionnement actuel.
 
 Tristan valide des bâtiments reconnaissables à leur apparence en vue régionale. Cette décision remplace les restrictions historiques ci-dessous aux seuls pavés anonymes : la projection publique expose désormais le modèle, le niveau visuel, la phase extérieure et le placement nécessaires au rendu, y compris les Jardins. Elle ne révèle ni propriétaire, nom inconnu, identifiant de bâtiment, stock, habitant, mission, production ou échéance. Les bornes restent 32 villages, 64 bâtiments par village et 320 cases par axe.
 
