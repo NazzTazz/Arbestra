@@ -88,7 +88,7 @@ export async function registerAtlasRoutes(app: FastifyInstance, db: Kysely<Datab
             .select(['id', 'anchorCellX', 'anchorCellY'])
             .where('worldId', '=', current.id)
             .where('ownerAccountId', '=', account.id)
-            .forUpdate()
+            .forNoKeyUpdate()
             .executeTakeFirst();
           if (!village)
             throw new HttpError(

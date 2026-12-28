@@ -38,10 +38,6 @@ import { hashSessionToken } from '../../security/sessions.js';
 import { readExtractionPools } from './extraction-pools.js';
 import { readSpatialChanges } from '../villages/sync-v2-spatial-readers.js';
 import { readTerrainProjection } from '../worlds/terrain.js';
-import { takeFixtureZones } from '../worlds/spatial-locks.js';
-
-// This file admits trips directly, in transactions that hold no spatial lock.
-takeFixtureZones();
 
 /** The tree as the wood harvest unit (docs/SPEC-BOIS-ARBRE-UNITE.md): 500 per
  * tree, lots of 100 on one tree, felled at its first lot, a stump at its last;
@@ -1616,7 +1612,7 @@ async function race(firstIs: 'worker' | 'cancel') {
       else waiting(await pid(tx));
       const economy = await beginVillageEconomy(tx, worldId, villageId);
       if (hold)
-        stoneExtractionTestHooks.beforeCoverage = async () => {
+        stoneExtractionTestHooks.beforeRecord = async () => {
           ready();
           await gate;
         };
@@ -1677,7 +1673,7 @@ async function race(firstIs: 'worker' | 'cancel') {
     };
   } finally {
     release?.();
-    delete stoneExtractionTestHooks.beforeCoverage;
+    delete stoneExtractionTestHooks.beforeRecord;
     await Promise.allSettled([first, second].filter((p) => p !== undefined));
     await resetE2eState(url);
     await dropGrove(id);

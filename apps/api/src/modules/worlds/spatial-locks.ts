@@ -1,12 +1,13 @@
 /**
  * Spatial locks of a world, by zone (docs/VERROUS-2026-11-04.md).
  *
- * A zone is a chunk (`chunkSize` cells, 32 on RC1). Every transaction that
- * reads or changes the shared space takes advisory locks on the zones it
- * covers, in one statement, in the canonical order of their 64-bit keys:
+ * A zone is a chunk (`chunkSize` cells, 32 on RC1). A transaction that changes
+ * the shared space, or admits a trip whose route the server keeps, takes
+ * advisory locks on the zones it covers, in one statement, in the canonical
+ * order of their 64-bit keys:
  *
- * - shared: the region of a village whose trips it may admit (reconciliation,
- *   worksites, gardens, science), the route of a trade or an expedition;
+ * - shared: the route of a convoy or an expedition. Village trips (gardens,
+ *   wood, stone) have no route since December 2026 and take no zone (§12);
  * - exclusive: the cells a spatial writer changes, plus a halo of
  *   `SPATIAL_WRITE_HALO` cells for the rules that look at neighbours (shared
  *   vertices, sidewalks, passage width).
@@ -41,9 +42,6 @@ export interface SpatialCell {
 }
 /** Write cells are locked with this many neighbouring cells around them. */
 export const SPATIAL_WRITE_HALO = 2;
-/** Margin around a village's terrain region (itself 16 cells beyond its
- * footprints): stone paths add 8 cells, the pedestrian passage one. */
-export const SPATIAL_READ_MARGIN = 16;
 /** Installation: the kit, its resources (a path of at most 40 cells) and the
  * cleared trees stay well inside this radius around the chosen point. */
 export const INSTALLATION_RADIUS = 64;
@@ -89,40 +87,10 @@ export function cellZones(grid: SpatialGrid, cells: Iterable<SpatialCell>, halo 
   }
   return zones;
 }
-/** Zones of a wrapped box, widened by `margin` cells on each side. */
-export function boxZones(
-  grid: SpatialGrid,
-  box: { originCellX: number; originCellY: number; width: number; height: number },
-  margin = 0,
-): Set<number> {
-  const { columns } = zoneColumns(grid);
-  const xs = axisZones(box.originCellX - margin, box.width + 2 * margin, grid.widthCells, grid.chunkSize),
-    ys = axisZones(box.originCellY - margin, box.height + 2 * margin, grid.heightCells, grid.chunkSize);
-  const zones = new Set<number>();
-  for (const y of ys) for (const x of xs) zones.add(y * columns + x);
-  return zones;
-}
 export function allZones(grid: SpatialGrid): Set<number> {
   const { columns, rows } = zoneColumns(grid);
   return new Set(Array.from({ length: columns * rows }, (_, i) => i));
 }
-/** Smallest wrapped interval holding every value (the widest gap is left out). */
-export function wrappedSpan(values: readonly number[], period: number): { origin: number; size: number } {
-  const points = [...new Set(values.map((v) => normalizeCell(Math.floor(v), period)))].sort((a, b) => a - b);
-  if (!points.length) return { origin: 0, size: 0 };
-  let gap = -1,
-    start = points[0]!;
-  for (let i = 0; i < points.length; i++) {
-    const next = points[(i + 1) % points.length]!;
-    const distance = i + 1 === points.length ? next + period - points[i]! : next - points[i]!;
-    if (distance > gap) {
-      gap = distance;
-      start = next;
-    }
-  }
-  return { origin: start, size: Math.min(period, period - gap + 1) };
-}
-
 type Mode = 'shared' | 'exclusive';
 interface Held {
   grid: SpatialGrid;
@@ -130,8 +98,6 @@ interface Held {
   world: Mode | null;
   /** Every zone, exclusive (`lockWholeWorld`): the only state that covers all. */
   whole: boolean;
-  /** The village regions already covered (a later begin adds nothing). */
-  regions: Set<string>;
 }
 /** What this transaction holds, as an acquisition cache; pg_locks stays the truth. */
 const held = new WeakMap<object, Held>();
@@ -156,7 +122,7 @@ function entry(tx: object, grid: SpatialGrid): Held {
   let value = held.get(tx);
   if (!value || value.grid.worldId !== grid.worldId) {
     if (value) throw Error('One transaction locks the space of a single world');
-    value = { grid, zones: new Map(), world: null, whole: false, regions: new Set() };
+    value = { grid, zones: new Map(), world: null, whole: false };
     held.set(tx, value);
   }
   return value;
@@ -173,10 +139,9 @@ export function spatialSavepoint(tx: object): () => void {
   const copy = state && {
     ...state,
     zones: new Map(state.zones),
-    regions: new Set(state.regions),
   };
   return () => {
-    if (copy) held.set(tx, { ...copy, zones: new Map(copy.zones), regions: new Set(copy.regions) });
+    if (copy) held.set(tx, { ...copy, zones: new Map(copy.zones) });
     else held.delete(tx);
   };
 }
@@ -257,9 +222,6 @@ export async function spatialTransaction<T>(
     throw error;
   }
 }
-export function heldRegion(tx: object, villageId: string): boolean {
-  return held.get(tx)?.regions.has(villageId) ?? false;
-}
 
 /**
  * Takes the world key (optional) then the zones, in one statement, ordered by
@@ -270,7 +232,7 @@ export function heldRegion(tx: object, villageId: string): boolean {
 export async function lockSpatial(
   tx: Transaction<Database>,
   grid: SpatialGrid,
-  request: { exclusive?: Iterable<number>; shared?: Iterable<number>; world?: Mode; regionOf?: string[] },
+  request: { exclusive?: Iterable<number>; shared?: Iterable<number>; world?: Mode },
 ): Promise<void> {
   const state = entry(tx, grid);
   const wanted = new Map<number, Mode>();
@@ -279,7 +241,7 @@ export async function lockSpatial(
   // A replay declares what its first attempt found, in its first zone
   // acquisition: before every deposit and every path computation.
   const learned = attempts.getStore()?.learned.get(grid.worldId);
-  if (learned && wanted.size && !state.zones.size)
+  if (learned && (wanted.size || !request.world) && !state.zones.size)
     for (const [zone, mode] of learned) if (wanted.get(zone) !== 'exclusive') wanted.set(zone, mode);
   const keys: string[] = [],
     modes: boolean[] = [];
@@ -315,7 +277,6 @@ export async function lockSpatial(
     });
   if (world) state.world = world;
   for (const [zone, mode] of wanted) if (state.zones.get(zone) !== 'exclusive') state.zones.set(zone, mode);
-  for (const id of request.regionOf ?? []) state.regions.add(id);
 }
 
 /** Whole-world writers (generation, conversions, operator scripts): the world
@@ -329,33 +290,6 @@ export async function lockWholeWorld(tx: Transaction<Database>, worldId: string)
   entry(tx, grid).whole = true;
 }
 
-/**
- * Shared zones of a village's region: its footprints and town hall, the
- * 16-cell terrain margin of `villageTerrainRegion`, then
- * `SPATIAL_READ_MARGIN`. Every trip the village admits (worksites, gardens,
- * science, stone paths) stays inside. Read after the village lock.
- */
-export async function villageRegionZones(
-  tx: Kysely<Database>,
-  grid: SpatialGrid,
-  villageId: string,
-): Promise<Set<number>> {
-  const row = await sql<{ ax: number; ay: number; xs: number[]; ys: number[] }>`select
-      v.anchor_cell_x as ax, v.anchor_cell_y as ay,
-      array(select distinct o.cell_x from world_cell_occupancies o join buildings b on b.world_id=o.world_id and b.id=o.building_id
-        where b.world_id=v.world_id and b.village_id=v.id) as xs,
-      array(select distinct o.cell_y from world_cell_occupancies o join buildings b on b.world_id=o.world_id and b.id=o.building_id
-        where b.world_id=v.world_id and b.village_id=v.id) as ys
-    from villages v where v.world_id=${grid.worldId}::uuid and v.id=${villageId}::uuid`.execute(tx);
-  const village = row.rows[0];
-  if (!village) return new Set();
-  // Same anchor neighbourhood and padding as villageTerrainRegion.
-  const x = wrappedSpan([village.ax - 16, village.ax, village.ax + 15, ...village.xs], grid.widthCells),
-    y = wrappedSpan([village.ay - 16, village.ay, village.ay + 15, ...village.ys], grid.heightCells);
-  const pad = 16 + SPATIAL_READ_MARGIN;
-  return boxZones(grid, { originCellX: x.origin, originCellY: y.origin, width: x.size, height: y.size }, pad);
-}
-
 /** Cells of a vertex's four corner cells. */
 export const vertexCells = (v: { vertexX: number; vertexY: number }): SpatialCell[] => [
   { cellX: v.vertexX - 1, cellY: v.vertexY - 1 },
@@ -363,17 +297,6 @@ export const vertexCells = (v: { vertexX: number; vertexY: number }): SpatialCel
   { cellX: v.vertexX - 1, cellY: v.vertexY },
   { cellX: v.vertexX, cellY: v.vertexY },
 ];
-
-let fixtureZones = false;
-/**
- * Test fixtures only. The integration files that call an admission directly,
- * in a transaction without any spatial lock, opt in at their top: a missing
- * zone is then taken instead of refused. Every other test file runs the strict
- * check of production (until 22 November every test did not, under VITEST).
- */
-export function takeFixtureZones(): void {
-  fixtureZones = true;
-}
 
 /**
  * Checks that this transaction holds the zones of `cells` (± halo): shared or
@@ -414,12 +337,6 @@ export async function assertSpatialCoverage(
   missing = missing.filter((z) => absent.has(zoneKey(worldId, z % columns, Math.floor(z / columns))));
   if (!missing.length) return;
   const message = `${what}: ${missing.length} zone(s) not held ${mode} in world ${worldId}`;
-  // Fixtures that opted in (takeFixtureZones) call an admission directly, without
-  // beginVillageEconomy, and hold no spatial lock at all: their zones are taken here.
-  if (fixtureZones && !state?.zones.size && !state?.world) {
-    await lockSpatial(tx, grid, mode === 'exclusive' ? { exclusive: missing } : { shared: missing });
-    return;
-  }
   const attempt = attempts.getStore();
   if (attempt && !attempt.last)
     throw new SpatialZonesMissing(worldId, new Map([...zones].map((z) => [z, mode] as const)), what);

@@ -2,11 +2,12 @@ import { recognizedDepositRoute } from './deposit-access.js';
 import { assertNoInfrastructure } from '../villages/infrastructure.js';
 import { canWalkSpawnSegment } from '@arbestra/contracts';
 import { randomUUID } from 'node:crypto';
-import { sql } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { cellZones, lockSpatial, spatialGrid } from '../worlds/spatial-locks.js';
 import { beforeAll, beforeEach, afterAll, describe, it, expect } from 'vitest';
 import { ROUTE_POLICY_VERSION, type ExpeditionIntent, type RouteQuery, type RouteResult } from '@arbestra/contracts';
 import { createDatabase } from '../../database/connection.js';
+import type { Database } from '../../database/schema.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
 import { migrateToLatest } from '../../database/migrate.js';
 import {
@@ -47,6 +48,10 @@ const request = (x = 60): ExpeditionIntent => ({
   target: { cellX: x, cellY: 8 },
   budgetSeconds: 600,
 });
+/** As commandVillageScience: a survey, an exploration or a recall takes a route to an arbitrary target. */
+const scienceEconomy = (tx: Transaction<Database>) =>
+  beginVillageEconomy(tx, world, village, undefined, [], [], { readWorld: true });
+
 const send = (r: ExpeditionIntent) => receiveExpedition(db, account, slug, village, r);
 async function prepare(claim: NonNullable<Awaited<ReturnType<typeof acquireExpedition>>>) {
   let prepared!: { query: RouteQuery; revision: string; result: RouteResult };
@@ -762,7 +767,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .execute(async (tx) =>
         scienceCommand(
           tx,
-          await beginVillageEconomy(tx, world, village),
+          await scienceEconomy(tx),
           { action: 'explore', target: { cellX: 20, cellY: 7 }, budgetSeconds: 120 },
           path,
         ),
@@ -779,7 +784,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     ).toEqual([]);
     const recallAt = new Date(before.startedAt.getTime() + 5200);
     await db.transaction().execute(async (tx) => {
-      const economy = await beginVillageEconomy(tx, world, village);
+      const economy = await scienceEconomy(tx);
       await scienceCommand(tx, { ...economy, through: recallAt }, { action: 'recall', activityId: id! });
     });
     const recalled = await db
@@ -793,7 +798,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     expect(recalled.completesAt.getTime() - recallAt.getTime()).toBe(5200);
     expect(recalled.surveyCells).toEqual([]);
     await db.transaction().execute(async (tx) => {
-      const economy = await beginVillageEconomy(tx, world, village);
+      const economy = await scienceEconomy(tx);
       await completeScienceAt(tx, { ...economy, through: recalled.completesAt }, id!, recalled.completesAt);
     });
     const report = await db
@@ -832,7 +837,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .execute(async (tx) =>
         scienceCommand(
           tx,
-          await beginVillageEconomy(tx, world, village),
+          await scienceEconomy(tx),
           { action: 'explore', target: { cellX: 20, cellY: 7 }, budgetSeconds: 120 },
           path,
         ),
@@ -853,7 +858,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     try {
       const recallAt = new Date(before.startedAt.getTime() + 5200);
       await db.transaction().execute(async (tx) => {
-        const economy = await beginVillageEconomy(tx, world, village);
+        const economy = await scienceEconomy(tx);
         await scienceCommand(tx, { ...economy, through: recallAt }, { action: 'recall', activityId: id! });
       });
       const recalled = await db
@@ -874,7 +879,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     const id = await db.transaction().execute(async (tx) =>
       scienceCommand(
         tx,
-        await beginVillageEconomy(tx, world, village),
+        await scienceEconomy(tx),
         { action: 'explore', target: { cellX: 20, cellY: 7 }, budgetSeconds: 76 },
         [
           { cellX: 8, cellY: 7.584 },
@@ -898,12 +903,11 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     const first = await db
       .transaction()
       .execute(async (tx) =>
-        scienceCommand(
-          tx,
-          await beginVillageEconomy(tx, world, village),
-          { action: 'explore', target: destination, budgetSeconds: 120 },
-          [{ cellX: 8, cellY: 8 }, { cellX: 9, cellY: 8 }, destination],
-        ),
+        scienceCommand(tx, await scienceEconomy(tx), { action: 'explore', target: destination, budgetSeconds: 120 }, [
+          { cellX: 8, cellY: 8 },
+          { cellX: 9, cellY: 8 },
+          destination,
+        ]),
       );
     const original = await db
       .selectFrom('scienceActivities')
@@ -912,16 +916,14 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .executeTakeFirstOrThrow();
     await db
       .transaction()
-      .execute(async (tx) =>
-        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), first!, original.completesAt),
-      );
+      .execute(async (tx) => completeScienceAt(tx, await scienceEconomy(tx), first!, original.completesAt));
     const before = await db.transaction().execute((tx) => recognizedDepositRoute(tx, world, village, destination));
     expect(before).not.toBeNull();
     const second = await db.transaction().execute(async (tx) =>
       scienceCommand(
         tx,
         {
-          ...(await beginVillageEconomy(tx, world, village)),
+          ...(await scienceEconomy(tx)),
           through: new Date(original.completesAt.getTime() + 1000),
         },
         { action: 'explore', target: { cellX: 12, cellY: 8 }, budgetSeconds: 120 },
@@ -939,9 +941,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .executeTakeFirstOrThrow();
     await db
       .transaction()
-      .execute(async (tx) =>
-        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), second!, following.completesAt),
-      );
+      .execute(async (tx) => completeScienceAt(tx, await scienceEconomy(tx), second!, following.completesAt));
     const place = await db
       .selectFrom('sciencePlaces')
       .select(['surveyed', 'sourceActivityId'])
@@ -959,12 +959,12 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     const first = await db
       .transaction()
       .execute(async (tx) =>
-        scienceCommand(
-          tx,
-          await beginVillageEconomy(tx, world, village),
-          { action: 'explore', target: destination, budgetSeconds: 120 },
-          [{ cellX: 8, cellY: 8 }, { cellX: 8, cellY: 7 }, { cellX: 9, cellY: 7 }, destination],
-        ),
+        scienceCommand(tx, await scienceEconomy(tx), { action: 'explore', target: destination, budgetSeconds: 120 }, [
+          { cellX: 8, cellY: 8 },
+          { cellX: 8, cellY: 7 },
+          { cellX: 9, cellY: 7 },
+          destination,
+        ]),
       );
     const original = await db
       .selectFrom('scienceActivities')
@@ -973,16 +973,14 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .executeTakeFirstOrThrow();
     await db
       .transaction()
-      .execute(async (tx) =>
-        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), first!, original.completesAt),
-      );
+      .execute(async (tx) => completeScienceAt(tx, await scienceEconomy(tx), first!, original.completesAt));
     const before = await db.transaction().execute((tx) => recognizedDepositRoute(tx, world, village, destination));
     expect(before).not.toBeNull();
     const second = await db.transaction().execute(async (tx) =>
       scienceCommand(
         tx,
         {
-          ...(await beginVillageEconomy(tx, world, village)),
+          ...(await scienceEconomy(tx)),
           through: new Date(original.completesAt.getTime() + 1000),
         },
         { action: 'explore', target: { cellX: 12, cellY: 8 }, budgetSeconds: 120 },
@@ -1001,9 +999,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .executeTakeFirstOrThrow();
     await db
       .transaction()
-      .execute(async (tx) =>
-        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), second!, following.completesAt),
-      );
+      .execute(async (tx) => completeScienceAt(tx, await scienceEconomy(tx), second!, following.completesAt));
     const place = await db
       .selectFrom('sciencePlaces')
       .select(['surveyed', 'sourceActivityId'])
@@ -1029,7 +1025,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .execute(async (tx) =>
         scienceCommand(
           tx,
-          await beginVillageEconomy(tx, world, village),
+          await scienceEconomy(tx),
           { action: 'explore', target: { cellX: 10, cellY: 10 }, budgetSeconds: 120 },
           path,
         ),
@@ -1113,7 +1109,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .execute(async (tx) =>
         scienceCommand(
           tx,
-          await beginVillageEconomy(tx, world, village),
+          await scienceEconomy(tx),
           { action: 'explore', target: { cellX: 20, cellY: 7 }, budgetSeconds: 120 },
           path,
         ),
@@ -1128,7 +1124,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
         scienceCommand(
           tx,
           {
-            ...(await beginVillageEconomy(tx, world, village)),
+            ...(await scienceEconomy(tx)),
             through: new Date(original.startedAt.getTime() + offset),
           },
           { action: 'recall', activityId: id! },
@@ -1159,7 +1155,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     });
     let readsAtDeparture = 0;
     const id = await instrumented.transaction().execute(async (tx) => {
-      const economy = await beginVillageEconomy(tx, world, village);
+      const economy = await scienceEconomy(tx);
       queries.length = 0;
       const activity = await scienceCommand(
         tx,
@@ -1183,7 +1179,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     let terrainReads = 0,
       placeWrites = 0;
     await instrumented.transaction().execute(async (tx) => {
-      const economy = await beginVillageEconomy(tx, world, village);
+      const economy = await scienceEconomy(tx);
       queries.length = 0;
       await completeScienceAt(tx, economy, id!, activity.completesAt);
       terrainReads = queries.filter(
@@ -1216,23 +1212,13 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       db
         .transaction()
         .execute(async (tx) =>
-          scienceCommand(
-            tx,
-            await beginVillageEconomy(tx, world, village),
-            { action: 'survey', target, budgetSeconds: 120 },
-            path,
-          ),
+          scienceCommand(tx, await scienceEconomy(tx), { action: 'survey', target, budgetSeconds: 120 }, path),
         ),
     ).rejects.toMatchObject({ code: 'SURVEY_UNKNOWN_TARGET' });
     const first = await db
       .transaction()
       .execute(async (tx) =>
-        scienceCommand(
-          tx,
-          await beginVillageEconomy(tx, world, village),
-          { action: 'explore', target, budgetSeconds: 120 },
-          path,
-        ),
+        scienceCommand(tx, await scienceEconomy(tx), { action: 'explore', target, budgetSeconds: 120 }, path),
       );
     const original = await db
       .selectFrom('scienceActivities')
@@ -1241,14 +1227,12 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .executeTakeFirstOrThrow();
     await db
       .transaction()
-      .execute(async (tx) =>
-        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), first!, original.completesAt),
-      );
+      .execute(async (tx) => completeScienceAt(tx, await scienceEconomy(tx), first!, original.completesAt));
     const next = await db.transaction().execute(async (tx) =>
       scienceCommand(
         tx,
         {
-          ...(await beginVillageEconomy(tx, world, village)),
+          ...(await scienceEconomy(tx)),
           through: new Date(original.completesAt.getTime() + 1000),
         },
         { action: 'survey', target, budgetSeconds: 120 },
@@ -1271,9 +1255,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .executeTakeFirstOrThrow();
     await db
       .transaction()
-      .execute(async (tx) =>
-        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), next!, activity.completesAt),
-      );
+      .execute(async (tx) => completeScienceAt(tx, await scienceEconomy(tx), next!, activity.completesAt));
     expect(await readPlace()).toEqual({ surveyed: true, sourceActivityId: next, observedAt: activity.completesAt });
     expect(await db.transaction().execute((tx) => recognizedDepositRoute(tx, world, village, target))).not.toBeNull();
   });
@@ -1287,7 +1269,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .execute(async (tx) =>
         scienceCommand(
           tx,
-          await beginVillageEconomy(tx, world, village),
+          await scienceEconomy(tx),
           { action: 'explore', target: { cellX: 10, cellY: 8 }, budgetSeconds: 120 },
           path,
         ),
@@ -1301,7 +1283,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       scienceCommand(
         tx,
         {
-          ...(await beginVillageEconomy(tx, world, village)),
+          ...(await scienceEconomy(tx)),
           through: new Date(original.completesAt.getTime() - 1000),
         },
         { action: 'recall', activityId: id! },
@@ -1393,7 +1375,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     // Recalled after 9 s: it stands 9 cells along its way, wherever the diagonals are.
     const recallAt = new Date(activity.startedAt.getTime() + 9000);
     await db.transaction().execute(async (tx) => {
-      const economy = await beginVillageEconomy(tx, world, village);
+      const economy = await scienceEconomy(tx);
       await scienceCommand(tx, { ...economy, through: recallAt }, { action: 'recall', activityId: activity.id });
     });
     const recalled = await db
@@ -1418,9 +1400,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
       .executeTakeFirstOrThrow();
     await db
       .transaction()
-      .execute(async (tx) =>
-        completeScienceAt(tx, await beginVillageEconomy(tx, world, village), activity.id, activity.completesAt),
-      );
+      .execute(async (tx) => completeScienceAt(tx, await scienceEconomy(tx), activity.id, activity.completesAt));
     const route = await db.transaction().execute((tx) => recognizedDepositRoute(tx, world, village, target));
     expect(route?.at(-1)).toEqual(target);
   });

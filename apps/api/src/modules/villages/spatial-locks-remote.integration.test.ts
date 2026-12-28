@@ -1,8 +1,9 @@
 /**
  * Counter-review of 4 November (docs/VERROUS-2026-11-04.md §10): a trip to a
  * deposit recognized by science leaves the village region. Since decision 27
- * (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) it has no path to protect: only
- * the zone of the deposit is held. Every interleaving is forced with bounded
+ * (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) it has no path to protect, and
+ * since §12 no zone at all: the row of the deposit protects its wood or stone.
+ * Every interleaving is forced with bounded
  * barriers, waits are observed in PostgreSQL, and every transaction is
  * released and awaited, even on failure.
  */
@@ -31,7 +32,10 @@ const A = { account: randomUUID(), village: randomUUID(), hall: { cellX: 10, cel
   B = { account: randomUUID(), village: randomUUID(), hall: { cellX: 80, cellY: 16 } },
   deposit = randomUUID(),
   depositCell = { cellX: 120, cellY: 10 },
-  onPath = { cellX: 80, cellY: 10 };
+  onPath = { cellX: 80, cellY: 10 },
+  /** In B's reach, recognized by A: a case freed before the tree as harvest unit, which has no occupancy. */
+  grove = randomUUID(),
+  groveCell = { cellX: 84, cellY: 10 };
 
 beforeAll(async () => {
   await migrateToLatest(url);
@@ -212,15 +216,35 @@ beforeAll(async () => {
     .executeTakeFirstOrThrow();
   await db
     .insertInto('sciencePlaces')
+    .values(
+      [depositCell, groveCell].map((cell) => ({
+        worldId,
+        accountId: A.account,
+        ...cell,
+        terrainCode: 1,
+        elevation: 0,
+        observedAt: now,
+        surveyed: true,
+        sourceActivityId: survey.id,
+      })),
+    )
+    .execute();
+  await db
+    .insertInto('worldFeatures')
+    .values({ id: grove, worldId, featureTypeCode: 'woodland', state: 'available', variantSeed: 4 })
+    .execute();
+  await db
+    .insertInto('woodlandDeposits')
     .values({
       worldId,
-      accountId: A.account,
-      ...depositCell,
-      terrainCode: 1,
-      elevation: 0,
-      observedAt: now,
-      surveyed: true,
-      sourceActivityId: survey.id,
+      featureId: grove,
+      ...groveCell,
+      initialAmount: 1000,
+      remainingAmount: 1000,
+      reservedAmount: 0,
+      revision: 1,
+      updatedAt: now,
+      regrowthUpdatedAt: now,
     })
     .execute();
 }, 180000);
@@ -228,6 +252,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await reset();
   await db.deleteFrom('stoneDeposits').where('worldId', '=', worldId).execute();
+  await db.deleteFrom('woodlandDeposits').where('worldId', '=', worldId).execute();
   await db.deleteFrom('populationCohorts').where('worldId', '=', worldId).execute();
   await db.deleteFrom('worlds').where('id', '=', worldId).execute();
   await db.deleteFrom('accounts').where('id', 'in', [A.account, B.account]).execute();
@@ -241,7 +266,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   process.env.VITEST = vitest;
-  delete stoneExtractionTestHooks.beforeCoverage;
+  delete stoneExtractionTestHooks.beforeRecord;
   await reset();
 });
 
@@ -283,7 +308,7 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T | 'blocked'
     clearTimeout(timer);
   }
 }
-const exploit = () =>
+const exploit = (targets: { wood?: string[]; stone?: string[] } = { stone: [deposit] }) =>
   startVillageExploitation(db, A.account, slug, A.village, {
     commandId: randomUUID(),
     workerCap: 5,
@@ -291,17 +316,18 @@ const exploit = () =>
     cohortId: null,
     woodMode: 'cut',
     gardens: [],
-    wood: [],
-    stone: [deposit],
+    wood: targets.wood ?? [],
+    stone: targets.stone ?? [],
   }).catch((error: unknown) => error);
-const buildOnPath = () =>
+const buildOnPath = (cell = onPath, afterWrites?: () => Promise<void>) =>
   placeBuilding(
     db,
     B.account,
     slug,
     B.village,
-    { buildingType: 'garden', anchor: onPath, cells: [onPath], commandId: randomUUID() },
+    { buildingType: 'garden', anchor: cell, cells: [cell], commandId: randomUUID() },
     60000,
+    afterWrites,
   ).catch((error: { code?: string }) => error.code ?? error);
 const extractions = () =>
   db
@@ -350,12 +376,25 @@ async function reset() {
     .where('worldId', '=', worldId)
     .where('featureId', '=', deposit)
     .execute();
+  await db.deleteFrom('woodlandTrees').where('worldId', '=', worldId).execute();
+  await db
+    .updateTable('woodlandDeposits')
+    .set({ reservedAmount: 0, remainingAmount: 1000, cleared: false })
+    .where('worldId', '=', worldId)
+    .execute();
 }
+const groveState = () =>
+  db
+    .selectFrom('woodlandDeposits')
+    .select(['remainingAmount', 'reservedAmount', 'cleared'])
+    .where('worldId', '=', worldId)
+    .where('featureId', '=', grove)
+    .executeTakeFirstOrThrow();
 
 it('a neighbour builds across a remote trip while it is being recorded: neither waits, neither is refused', async () => {
   const gate = barrier();
   let once = false;
-  stoneExtractionTestHooks.beforeCoverage = async () => {
+  stoneExtractionTestHooks.beforeRecord = async () => {
     if (once) return;
     once = true;
     await gate.wait();
@@ -383,7 +422,7 @@ it('no deadlock between a remote trip and a writer that prelocks the same deposi
   // B holds the zone of (80,10) exclusive and then waits for that deposit.
   const gate = barrier();
   let once = false;
-  stoneExtractionTestHooks.beforeCoverage = async () => {
+  stoneExtractionTestHooks.beforeRecord = async () => {
     if (once) return;
     once = true;
     await gate.wait();
@@ -410,4 +449,52 @@ it('no deadlock between a remote trip and a writer that prelocks the same deposi
   expect(deadlocked(await b), 'B was not chosen as a deadlock victim').toBe(false);
   expect(await b).toBe('b-applied');
   expect(await a).toMatchObject({ worldId, villageId: A.village });
+}, 90000);
+
+it('a cut under way, then a neighbour builds on the same grove: the building waits and leaves the lot its wood', async () => {
+  const gate = barrier();
+  let once = false;
+  stoneExtractionTestHooks.beforeRecord = async () => {
+    if (once) return;
+    once = true;
+    await gate.wait();
+  };
+  const cut = exploit({ wood: [grove] });
+  let built: Promise<unknown> | undefined;
+  try {
+    await gate.arrived;
+    built = buildOnPath(groveCell);
+    // On the row of the grove: no zone is involved.
+    await waiting(['transactionid', 'tuple']);
+    expect(await within(built, 300)).toBe('blocked');
+  } finally {
+    gate.release();
+    await cut;
+    await built;
+  }
+  expect(await cut).toMatchObject({ worldId, villageId: A.village });
+  expect(await built).toMatchObject({ kind: 'construction' });
+  expect(await extractions()).toMatchObject([{ reservedAmount: '100', status: 'in-progress' }]);
+  // The reserved lot remains to be debited; nothing else can be cut there.
+  expect(await groveState()).toEqual({ remainingAmount: '100', reservedAmount: '100', cleared: true });
+}, 90000);
+
+it('a building under way on a grove, then a neighbour cuts there: the cut waits, then nobody leaves', async () => {
+  const gate = barrier();
+  const built = buildOnPath(groveCell, gate.wait);
+  let cut: Promise<unknown> | undefined;
+  try {
+    await gate.arrived;
+    cut = exploit({ wood: [grove] });
+    await waiting(['transactionid', 'tuple']);
+    expect(await within(cut, 300)).toBe('blocked');
+  } finally {
+    gate.release();
+    await built;
+    await cut;
+  }
+  expect(await built).toMatchObject({ kind: 'construction' });
+  expect(await cut).toMatchObject({ code: 'EXPLOITATION_SELECTION_CHANGED' });
+  expect(await extractions()).toEqual([]);
+  expect(await groveState()).toEqual({ remainingAmount: '0', reservedAmount: '0', cleared: true });
 }, 90000);

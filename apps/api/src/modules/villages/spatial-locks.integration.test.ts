@@ -357,20 +357,51 @@ it('a distant terraformation runs while a neighbour terraformation is held', asy
   await resetPad();
 }, 90000);
 
-it('a neighbour still waits for the held terraformation (reader of its region)', async () => {
+it('the economy of a neighbour and a held terraformation no longer wait for each other', async () => {
+  // Until 28 December 2026 every economic transaction held its region, shared (§12).
   const held = await heldTerraform([free(60, 190, 0.5)]);
-  let read: Promise<unknown> | undefined;
   try {
-    read = reader('b').catch((error: unknown) => error);
-    await advisoryWaiter();
-    expect(await within(read, 300)).toBe('blocked');
+    expect(await within(reader('b'), 10000), 'economy while the ground is changing').toBeInstanceOf(Date);
+    expect(await advisoryWaiters()).toBe(0);
   } finally {
     held.gate.release();
     await held.run;
-    await read;
   }
-  expect(await read).toBeInstanceOf(Date);
   await resetPad();
+  // The other way round: the economy of B is held, A shapes the ground beside it.
+  const gate = barrier();
+  const economy = db.transaction().execute(async (tx) => {
+    await beginVillageEconomy(tx, worldId, v.b.village);
+    await gate.wait();
+  });
+  try {
+    await gate.arrived;
+    expect(await within(terraform('a', [free(60, 190, 0.5)]), 15000)).toMatchObject({ status: 'applied' });
+  } finally {
+    gate.release();
+    await economy;
+  }
+  await resetPad();
+}, 90000);
+
+it('a reference to a village passes while its economy is held; another economic transaction waits', async () => {
+  const gate = barrier();
+  const economy = db.transaction().execute(async (tx) => {
+    await beginVillageEconomy(tx, worldId, v.a.village);
+    await gate.wait();
+  });
+  try {
+    await gate.arrived;
+    // What the foreign key of an inserted row takes (the journey journal).
+    const reference = await sql`select id from villages where id=${v.a.village}::uuid for key share nowait`.execute(db);
+    expect(reference.rows).toHaveLength(1);
+    await expect(
+      sql`select id from villages where id=${v.a.village}::uuid for no key update nowait`.execute(db),
+    ).rejects.toMatchObject({ code: '55P03' });
+  } finally {
+    gate.release();
+    await economy;
+  }
 }, 90000);
 
 it('two constructions of neighbours on the same cell: the second waits, then is refused CELL_OCCUPIED', async () => {

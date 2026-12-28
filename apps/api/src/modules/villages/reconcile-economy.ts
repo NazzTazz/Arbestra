@@ -17,13 +17,10 @@ import { HttpError } from '../../errors.js';
 import {
   allZones,
   cellZones,
-  heldRegion,
   lockSpatial,
   spatialGrid,
-  villageRegionZones,
   SPATIAL_WRITE_HALO,
   type SpatialCell,
-  type SpatialGrid,
 } from '../worlds/spatial-locks.js';
 
 export interface VillageEconomy {
@@ -70,7 +67,7 @@ export async function beginProcessingCommand(
     .select(['id', 'economyActivatedAt'])
     .where('worldId', '=', worldId)
     .where('id', '=', villageId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   const { through, request } = (
     await sql<{ through: Date; request: unknown | null }>`select statement_timestamp() as through,
@@ -155,44 +152,35 @@ export async function readDueVillageTransitions(
 }
 
 /** What a transaction does with the shared space (docs/VERROUS-2026-11-04.md).
- * Every economic transaction reads its village region (shared zones). */
+ * An ordinary economic transaction does nothing with it. */
 export interface SpatialAccess {
   /** Cells this command may change: footprints, cells around changed vertices, road cells. */
   write?: readonly SpatialCell[];
   /** Buildings whose footprint this command changes, read after the village lock. */
   writeBuildings?: readonly string[];
-  /** Cells of a known route this command admits beyond the village region. */
+  /** Cells of a known route this command admits. */
   read?: readonly SpatialCell[];
   /** A trip to an arbitrary target, computed under the lock: every zone, shared. */
   readWorld?: boolean;
 }
 
 /**
- * Spatial locks of one or several villages, in one acquisition, after their
- * rows and before any deposit: shared zones of each region (once per
- * transaction), exclusive zones of the written cells ± `SPATIAL_WRITE_HALO`.
+ * Zones of one transaction, in one acquisition, after its village rows and
+ * before any deposit: exclusive for the written cells ± `SPATIAL_WRITE_HALO`,
+ * shared for the route of a convoy or an expedition. An ordinary economic
+ * transaction takes none (§12 of docs/VERROUS-2026-11-04.md): its trips have no
+ * route on the server, and the rows of its deposits protect what it shares.
  * `true` is the conservative legacy form: every zone, exclusive.
  */
 export async function lockVillageSpace(
   tx: Transaction<Database>,
   worldId: string,
-  villageIds: readonly string[],
   access: boolean | SpatialAccess = false,
-  deposits: readonly string[] = [],
 ): Promise<void> {
+  if (!access) return;
   const grid = await spatialGrid(tx, worldId);
   const spec: SpatialAccess = typeof access === 'object' ? access : {};
-  const shared = new Set<number>(),
-    exclusive = access === true ? allZones(grid) : new Set<number>();
-  const regions = villageIds.filter((id) => !heldRegion(tx, id));
-  for (const id of regions) for (const zone of await villageRegionZones(tx, grid, id)) shared.add(zone);
-  // Deposits this transaction may admit beyond the region (recognized by
-  // science): the zones of the deposits themselves, no trip being kept. Only
-  // with the region itself, which is the first acquisition of the village.
-  if (deposits.length && regions.length === villageIds.length)
-    for (const zone of cellZones(grid, await depositCells(tx, grid, deposits), 1)) shared.add(zone);
-  if (spec.readWorld) for (const zone of allZones(grid)) shared.add(zone);
-  if (spec.read) for (const zone of cellZones(grid, spec.read, 1)) shared.add(zone);
+  const shared = spec.readWorld ? allZones(grid) : cellZones(grid, spec.read ?? [], 1);
   const cells = [...(spec.write ?? [])];
   if (spec.writeBuildings?.length)
     cells.push(
@@ -203,25 +191,13 @@ export async function lockVillageSpace(
         .where('buildingId', 'in', [...spec.writeBuildings])
         .execute()),
     );
-  for (const zone of cellZones(grid, cells, SPATIAL_WRITE_HALO)) exclusive.add(zone);
-  await lockSpatial(tx, grid, { shared, exclusive, regionOf: regions });
+  const exclusive = access === true ? allZones(grid) : cellZones(grid, cells, SPATIAL_WRITE_HALO);
+  await lockSpatial(tx, grid, { shared, exclusive });
 }
 
-/** Cells of some deposits. */
-async function depositCells(
-  tx: Transaction<Database>,
-  grid: SpatialGrid,
-  deposits: readonly string[],
-): Promise<SpatialCell[]> {
-  const cells = await sql<SpatialCell>`
-    select cell_x as "cellX", cell_y as "cellY" from stone_deposits
-      where world_id=${grid.worldId}::uuid and feature_id = any(${deposits}::uuid[])
-    union all select cell_x, cell_y from woodland_deposits
-      where world_id=${grid.worldId}::uuid and feature_id = any(${deposits}::uuid[])`.execute(tx);
-  return cells.rows;
-}
-
-/** The village row serializes all economic mutations for that village. */
+/** The village row serializes all economic mutations for that village. `NO KEY`:
+ * a mere reference to the village (a foreign key of the journey journal) does
+ * not wait for them, and two economic transactions still exclude each other. */
 export async function beginVillageEconomy(
   transaction: Transaction<Database>,
   worldId: string,
@@ -241,11 +217,13 @@ export async function beginVillageEconomy(
         .select(['id', 'economyActivatedAt'])
         .where('worldId', '=', worldId)
         .where('id', '=', villageId)
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirstOrThrow(),
     );
+    // Writers and known routes only, before any deposit.
+    await lockVillageSpace(transaction, worldId, navigationWrite);
     // Targets that a worksite of these villages may admit in this transaction:
-    // read under the village rows, before the zones that their trips need.
+    // read under the village rows, to lock their deposits below.
     const worksiteTargets = await transaction
       .selectFrom('extractionWorksiteTargets')
       .innerJoin('extractionWorksites', 'extractionWorksites.id', 'extractionWorksiteTargets.worksiteId')
@@ -262,17 +240,6 @@ export async function beginVillageEconomy(
         ]),
       )
       .execute();
-    // Readers may admit trips, including automatic worksite relaunches: their
-    // region's zones, shared, and the known trips to the remote deposits they
-    // may admit. Writers add their cells' zones, exclusive, in the same
-    // acquisition, before deposits; a shared zone is never upgraded later.
-    await lockVillageSpace(transaction, worldId, [villageId], navigationWrite, [
-      ...new Set([
-        ...worksiteTargets.map((row) => row.featureId),
-        ...targetFeatureIds.map((id) => id.toLowerCase()),
-        ...(depositFeatureId ? [depositFeatureId.toLowerCase()] : []),
-      ]),
-    ]);
     // H is read after waiting for the village lock: transaction_timestamp may
     // be stale. The same statement keeps it for every resource read of the
     // command/snapshot, and reads the deposits of the lots due at H. H has the

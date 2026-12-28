@@ -3,7 +3,6 @@ import { sql, type Transaction, type Selectable } from 'kysely';
 import type { DepositDetails, Extraction, StoneDeposit } from '@arbestra/contracts';
 
 import type { Database } from '../../database/schema.js';
-import { assertSpatialCoverage } from '../worlds/spatial-locks.js';
 import { HttpError } from '../../errors.js';
 import {
   assignWorkers,
@@ -308,9 +307,9 @@ export async function stoneDepositDetails(
   };
 }
 
-/** Test seam: runs just before the zones of the target are checked. */
+/** Test seam: runs just before the lot is recorded. */
 export const stoneExtractionTestHooks: {
-  beforeCoverage?: (tx: Transaction<Database>, target: { cellX: number; cellY: number }) => Promise<void>;
+  beforeRecord?: (tx: Transaction<Database>, target: { cellX: number; cellY: number }) => Promise<void>;
 } = {};
 
 export async function startStoneExtraction(
@@ -396,8 +395,7 @@ export async function startStoneExtraction(
   );
   if (candidates.reduce((total, cohort) => total + cohort.memberCount, 0) < workerCount)
     throw new HttpError(409, 'WORKERS_UNAVAILABLE', 'Habitants disponibles et reposés insuffisants.');
-  await stoneExtractionTestHooks.beforeCoverage?.(tx, deposit);
-  await assertSpatialCoverage(tx, village.worldId, [deposit], 'shared', 1, 'extraction target');
+  await stoneExtractionTestHooks.beforeRecord?.(tx, deposit);
   const extraction = await tx
     .insertInto('depositExtractions')
     .values({

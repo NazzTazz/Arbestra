@@ -48,7 +48,7 @@ export async function requestEconomyCatchup(
       .select('id')
       .where('worldId', '=', village.worldId)
       .where('id', '=', village.villageId)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirstOrThrow();
     const previous = await tx
       .selectFrom('villageEconomyCatchups')
@@ -103,7 +103,7 @@ export async function advanceEconomyCatchup(
     .select('id')
     .where('worldId', '=', task.worldId)
     .where('id', '=', villageId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (!village) return;
   const cursor = await tx
