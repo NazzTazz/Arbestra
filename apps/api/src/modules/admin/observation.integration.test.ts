@@ -321,7 +321,7 @@ it('reports a timed-out observation read as a retryable unavailability, not an i
 });
 it('reads an overdue village without mutation, exposes terrain through only the admin origin', async () => {
   const before =
-    await sql`select (select jsonb_agg(to_jsonb(b)) from buildings b where world_id=${world}::uuid) b,(select jsonb_agg(to_jsonb(t)) from scheduled_tasks t where world_id=${world}::uuid) tasks,(select jsonb_agg(to_jsonb(r)) from village_resources r where world_id=${world}::uuid) resources,(select count(*) from village_sync_changes where world_id=${world}::uuid) revision`.execute(
+    await sql`select (select jsonb_agg(to_jsonb(b)) from buildings b where world_id=${world}::uuid) b,(select jsonb_agg(to_jsonb(t)) from scheduled_tasks t where world_id=${world}::uuid) tasks,(select jsonb_agg(to_jsonb(r)) from village_resources r where world_id=${world}::uuid) resources,(select sum(revision) from game_sync_streams where world_id=${world}::uuid) revision`.execute(
       db,
     );
   const state = await reads.snapshot(lease);
@@ -339,7 +339,7 @@ it('reads an overdue village without mutation, exposes terrain through only the 
   });
   expect(terrain.statusCode).toBe(200);
   const after =
-    await sql`select (select jsonb_agg(to_jsonb(b)) from buildings b where world_id=${world}::uuid) b,(select jsonb_agg(to_jsonb(t)) from scheduled_tasks t where world_id=${world}::uuid) tasks,(select jsonb_agg(to_jsonb(r)) from village_resources r where world_id=${world}::uuid) resources,(select count(*) from village_sync_changes where world_id=${world}::uuid) revision`.execute(
+    await sql`select (select jsonb_agg(to_jsonb(b)) from buildings b where world_id=${world}::uuid) b,(select jsonb_agg(to_jsonb(t)) from scheduled_tasks t where world_id=${world}::uuid) tasks,(select jsonb_agg(to_jsonb(r)) from village_resources r where world_id=${world}::uuid) resources,(select sum(revision) from game_sync_streams where world_id=${world}::uuid) revision`.execute(
       db,
     );
   expect(after.rows).toEqual(before.rows);
@@ -411,23 +411,13 @@ it('ignores another village of the world and follows the observed village throug
   try {
     const initial = await reader.snapshot(observed);
     const reads0 = presentation.mock.calls.length;
-    const revision = async () =>
-      Number(
-        (
-          await sql<{ n: string }>`select count(*) n from village_sync_changes where world_id=${world}::uuid`.execute(
-            db,
-          )
-        ).rows[0]!.n,
-      );
-    const count = await revision();
-    // A commit in the neighbouring village moves the world-wide V1 counter.
+    // A commit in the neighbouring village moves its own journal only.
     await db
       .updateTable('villages')
       .set({ name: 'Voisin renommé' })
       .where('worldId', '=', world)
       .where('id', '=', other)
       .execute();
-    expect(await revision()).toBeGreaterThan(count);
     now += 2100;
     expect(await reader.snapshot(observed), 'unchanged observed village: same state').toBe(initial);
     expect(presentation.mock.calls.length, 'no presentation reread').toBe(reads0);

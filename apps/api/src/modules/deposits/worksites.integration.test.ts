@@ -14,10 +14,6 @@ import { ownedVillage, prepareWorksiteSelection } from '../villages/service.js';
 import { startVillageWorksite } from '../villages/legacy-commands.fixture.js';
 import { wakeExtractionWorksite } from '../villages/complete-construction.js';
 import { buildApp } from '../../app.js';
-import { takeFixtureZones } from '../worlds/spatial-locks.js';
-
-// This file admits trips directly, in transactions that hold no spatial lock.
-takeFixtureZones();
 
 const url = testDatabaseUrl(),
   db = createDatabase(url);

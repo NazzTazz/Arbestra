@@ -14,7 +14,6 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { processNextScheduledTask } from '../../jobs/scheduled-tasks.js';
 import {
   assertSpatialCoverage,
-  boxZones,
   cellZones,
   lockSpatial,
   lockWholeWorld,
@@ -93,7 +92,7 @@ it('the world key and the zones of an installation do not cover a far trip; the 
     // As the installation: the world key, then the zones at ±64 cells.
     await lockSpatial(tx, grid, { world: 'exclusive' });
     await lockSpatial(tx, grid, {
-      exclusive: boxZones(grid, { originCellX: home.cellX, originCellY: home.cellY, width: 1, height: 1 }, 64),
+      exclusive: cellZones(grid, [home], 64),
     });
     // Before 5 November the exclusive world key returned early: "covered".
     expect(await outcome(assertSpatialCoverage(tx, worldId, [far], 'shared', 1, 'far trip'))).toBe(
@@ -138,7 +137,7 @@ it('after a rollback to a savepoint, the cache forgets the zones PostgreSQL rele
   });
 });
 
-/** An admission: the village region, then a trip to `trip` (its zones checked). */
+/** An admission: the zones around its start, then a trip to `trip` (its zones checked). */
 async function admission(tx: Transaction<Database>, trip: SpatialCell, seen: boolean[]) {
   const grid = await spatialGrid(tx, worldId);
   await lockSpatial(tx, grid, { shared: cellZones(grid, [home], 32) });

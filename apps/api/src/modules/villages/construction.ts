@@ -67,7 +67,7 @@ async function lockPlacement(tx: Transaction<Database>, accountId: string, slug:
       w.slug as world_slug,w.name as world_name,w.topology,w.width_cells,w.height_cells,w.chunk_size,w.seed,w.generation_version,w.terrain_model
     from villages v join worlds w on w.id=v.world_id
     join world_memberships m on m.world_id=w.id and m.account_id=${accountId}::uuid
-    where w.slug=${slug} and v.id=${villageId}::uuid and v.owner_account_id=${accountId}::uuid for update of v
+    where w.slug=${slug} and v.id=${villageId}::uuid and v.owner_account_id=${accountId}::uuid for no key update of v
   ) select owner.*,
     g.checksum,g.xmin::text||':'||g.ctid::text as row_version
     from owner left join world_generation_candidates g on g.world_id=owner.world_id`.execute(tx);

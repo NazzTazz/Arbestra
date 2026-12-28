@@ -6,7 +6,7 @@ import { migrateToLatest } from '../database/migrate.js';
 import type { Database } from '../database/schema.js';
 import { testDatabaseUrl } from '../database/test-environment.js';
 import { SCHEDULED_TASKS_CHANNEL, SyncV2Wakeups, type WorkBell } from '../modules/villages/sync-v2-wakeups.js';
-import { startScheduledTaskWorker } from './scheduled-tasks.js';
+import { nextTaskDelay, startScheduledTaskWorker } from './scheduled-tasks.js';
 
 // The scheduler sleeps until rung or until the next deadline. Private schema,
 // as in the pass tests, with the real functions of migration 089 as triggers.
@@ -118,6 +118,70 @@ it('asks nothing while it waits for a known deadline, then takes the task on tim
   } finally {
     await stop();
   }
+});
+
+it('reads the next deadline without writing, leaving out the tasks of the other passes', async () => {
+  const first = await add(new Date(0));
+  await db.transaction().execute(async (tx) => {
+    expect(await nextTaskDelay(tx)).toBeLessThan(0);
+    // A row lock would have given this transaction an identifier, hence a write to the journal.
+    const { rows } = await sql<{ xid: string | null }>`select pg_current_xact_id_if_assigned()::text as xid`.execute(
+      tx,
+    );
+    expect(rows[0]!.xid).toBeNull();
+  });
+  expect(await nextTaskDelay(db, new Set([first.id]))).toBeNull();
+  await add(new Date(Date.now() + 60_000));
+  expect(await nextTaskDelay(db, new Set([first.id]))).toBeGreaterThan(50_000);
+});
+
+it('keeps two passes quiet while the third handles a long task', async () => {
+  await add(new Date(0));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let entered = false;
+  const stop = startScheduledTaskWorker(
+    db.withPlugin(counter),
+    {
+      bell: async () => {
+        entered = true;
+        await gate;
+      },
+    },
+    20,
+    () => undefined,
+    undefined,
+    { bell: handBell() },
+  );
+  try {
+    await until(() => entered, 2_000);
+    // The other passes may have met the task before it was known as taken: one short sleep.
+    await pause(200);
+    statements = 0;
+    await pause(600);
+    expect(statements).toBe(0);
+  } finally {
+    release();
+    await stop();
+  }
+});
+
+it('sleeps one interval, without looping, when another process holds the due task', async () => {
+  const { id } = await add(new Date(0));
+  await db.transaction().execute(async (tx) => {
+    await tx.selectFrom('scheduledTasks').select('id').where('id', '=', id).forUpdate().executeTakeFirstOrThrow();
+    statements = 0;
+    const { taken, stop } = worker(handBell(), 200);
+    try {
+      await pause(1_000);
+      expect(taken).toHaveLength(0);
+      // Three passes, five looks at most each, of two or three statements.
+      expect(statements).toBeLessThan(60);
+      expect(statements).toBeGreaterThan(0);
+    } finally {
+      await stop();
+    }
+  });
 });
 
 it('takes a task as soon as its transaction commits, on the real signal; a rollback stays silent', async () => {

@@ -194,11 +194,11 @@ export async function beginTradePair(
       .select('id')
       .where('worldId', '=', worldId)
       .where('id', '=', id)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirstOrThrow();
-  // Both regions and the route in one acquisition, before either reconciliation
-  // (docs/VERROUS-2026-11-04.md): the route stays valid until the journey is written.
-  await lockVillageSpace(tx, worldId, sorted, route ? { read: route } : { readWorld: true });
+  // The route, before either reconciliation (docs/VERROUS-2026-11-04.md): it
+  // stays valid until the journey is written.
+  await lockVillageSpace(tx, worldId, route ? { read: route } : { readWorld: true });
   const through = (await tx.selectNoFrom(sql<Date>`statement_timestamp()`.as('at')).executeTakeFirstOrThrow()).at;
   for (const id of sorted) await beginVillageEconomy(tx, worldId, id, undefined, [], [], false, sorted, through);
   return through;

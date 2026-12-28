@@ -39,6 +39,7 @@ import * as desireStreamMigration from './migrations/086_desire_stream.js';
 import * as desireDiagonalsMigration from './migrations/087_desire_diagonals.js';
 import * as visibilityByFootprintMigration from './migrations/088_visibility_by_footprint.js';
 import * as scheduledTaskBellMigration from './migrations/089_scheduled_task_bell.js';
+import * as cohortStatementTriggersMigration from './migrations/090_cohort_statement_triggers.js';
 import * as levelingMigration from './migrations/047_leveling.js';
 import * as populationGrowthMigration from './migrations/043_population_growth.js';
 import * as asyncExpeditionsMigration from './migrations/042_async_expeditions.js';
@@ -186,6 +187,7 @@ const migrationProvider: MigrationProvider = {
       '087_desire_diagonals': desireDiagonalsMigration,
       '088_visibility_by_footprint': visibilityByFootprintMigration,
       '089_scheduled_task_bell': scheduledTaskBellMigration,
+      '090_cohort_statement_triggers': cohortStatementTriggersMigration,
     };
   },
 };

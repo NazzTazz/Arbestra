@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisZones, boxZones, cellZones, vertexCells, wrappedSpan, zoneOf } from './spatial-locks.js';
+import { axisZones, cellZones, vertexCells, zoneOf } from './spatial-locks.js';
 
 const rc1 = { worldId: 'w', widthCells: 512, heightCells: 256, chunkSize: 32 };
 
@@ -38,14 +38,5 @@ describe('spatial zones', () => {
     }
     // A vertex write locks its four cells.
     expect(vertexCells({ vertexX: 32, vertexY: 32 })).toContainEqual({ cellX: 31, cellY: 31 });
-  });
-  it('widens a box by its margin, wrapping', () => {
-    const zones = boxZones(rc1, { originCellX: 500, originCellY: 10, width: 20, height: 4 }, 16);
-    // x from 484 to 535 (wraps to 23): zones 15 and 0; y from -6 to 29: zones 7 and 0.
-    expect([...zones].sort((a, b) => a - b)).toEqual([0, 15, 112, 127]);
-  });
-  it('finds the smallest wrapped span', () => {
-    expect(wrappedSpan([10, 20, 15], 512)).toEqual({ origin: 10, size: 11 });
-    expect(wrappedSpan([510, 2], 512)).toEqual({ origin: 510, size: 5 });
   });
 });

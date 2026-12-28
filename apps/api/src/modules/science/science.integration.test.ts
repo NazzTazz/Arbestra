@@ -28,7 +28,8 @@ afterAll(() => db.destroy());
 async function fixture(run: (tx: Transaction<Database>, economy: VillageEconomy, campusId: string) => Promise<void>) {
   await expect(
     db.transaction().execute(async (tx) => {
-      const economy = await beginVillageEconomy(tx, ids.world, ids.village);
+      // As commandVillageScience for a survey: a route to an arbitrary target.
+      const economy = await beginVillageEconomy(tx, ids.world, ids.village, undefined, [], [], { readWorld: true });
       const campus = await tx
         .insertInto('buildings')
         .values({

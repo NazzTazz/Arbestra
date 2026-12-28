@@ -26,8 +26,6 @@ const historical = `
     drop trigger bulk_insert_collect on ${table};
     drop trigger game_sync_shared on ${table};
     create trigger game_sync_shared after insert or update or delete on ${table} for each row execute function game_sync_shared_change();
-    drop trigger village_sync_change on ${table};
-    create trigger village_sync_change after insert or update or delete on ${table} for each row execute function mark_village_sync_change();
     ${
       table === 'stone_deposits'
         ? ''
@@ -45,9 +43,7 @@ const historical = `
     .join('')}
   drop trigger bulk_insert_collect on science_places;
   drop trigger game_sync_shared on science_places;
-  create trigger game_sync_shared after insert or update or delete on science_places for each row execute function game_sync_shared_change();
-  drop trigger village_sync_change on science_places;
-  create trigger village_sync_change after insert or update or delete on science_places for each row execute function mark_village_sync_change();`;
+  create trigger game_sync_shared after insert or update or delete on science_places for each row execute function game_sync_shared_change();`;
 
 /** Every collected reference of the current transaction, as sorted text. */
 async function collected(client: pg.PoolClient) {

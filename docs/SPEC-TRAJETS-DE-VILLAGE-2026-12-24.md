@@ -71,7 +71,7 @@ Second parcours, en huit directions, qui préfère les cases de route (posées o
 ### 4.4 Côté serveur
 
 - Une fonction partagée (`villageTripMs`) donne la durée, sur le tore : `max(|dx|, |dy|) + (√2 − 1) × min(|dx|, |dy|)` secondes, arrondie à la milliseconde, de l'ancre du village à la case cible. C'est aussi la case de l'hôtel de ville dans tous les vrais villages ; seul le village de test « aube » a une case d'écart. Une tournée de jardin additionne ses étapes, 60 s de travail par parcelle et le retour. Aperçu, fiche et admission utilisent la même.
-- Les nouvelles missions de village n'enregistrent plus de chemin (`path_cells`, `return_path_cells` et chemins des étapes vides) et ne prennent plus que la zone de leur cible.
+- Les nouvelles missions de village n'enregistrent plus de chemin (`path_cells`, `return_path_cells` et chemins des étapes vides) et ne prennent aucune zone : la ligne du gisement suffit ([verrous](VERROUS-2026-11-04.md) §12).
 - Un gisement lointain reste réservé à qui l'a relevé (`hasRecognizedDepositAccess`) ; l'itinéraire n'est plus recherché.
 - Le refus « une équipe utilise encore cette emprise » (`ENGAGED_PASSAGE`) ne protège plus que les convois et la science.
 
