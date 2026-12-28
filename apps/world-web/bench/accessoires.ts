@@ -12,16 +12,19 @@ import {
   ArcRotateCamera,
   Color3,
   Color4,
+  DynamicTexture,
   Engine,
   HemisphericLight,
   DirectionalLight,
   LoadAssetContainerAsync,
   Mesh,
   MeshBuilder,
+  ParticleSystem,
   PBRMaterial,
   Ray,
   Scene,
   StandardMaterial,
+  TransformNode,
   Vector3,
   VertexBuffer,
   type AbstractMesh,
@@ -92,7 +95,82 @@ function gameMaterial(source: Material | null): StandardMaterial {
     plain.diffuseColor = new Color3(toSrgb(r), toSrgb(g), toSrgb(b));
     plain.diffuseTexture = source.albedoTexture;
   }
+  if (source?.name.startsWith('eau-')) {
+    plain.diffuseColor = Color3.White();
+    plain.emissiveColor = new Color3(0.12, 0.16, 0.18);
+    plain.diffuseTexture = source.name.startsWith('eau-chute') ? fall : pool;
+    plain.useAlphaFromDiffuseTexture = true;
+  }
   return plain;
+}
+
+/** Tiling streaks on a transparent ground: a slow shimmer for pools, long threads for falls. */
+function waterTexture(name: string, falling: boolean): DynamicTexture {
+  const size = 128,
+    texture = new DynamicTexture(name, { width: size, height: size }, scene, true),
+    context = texture.getContext();
+  context.fillStyle = falling ? 'rgba(150, 205, 226, 0.34)' : 'rgba(150, 196, 216, 0.72)';
+  context.fillRect(0, 0, size, size);
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < (falling ? 46 : 26); i++) {
+    const x = random() * size,
+      y = random() * size,
+      long = falling ? 18 + random() * 46 : 10 + random() * 22;
+    context.fillStyle = `rgba(255, 255, 255, ${(falling ? 0.5 : 0.25) + random() * 0.45})`;
+    // Drawn on both sides of the seam, so that the scroll never shows an edge.
+    for (const [dx, dy] of [
+      [0, 0],
+      [-size, 0],
+      [0, -size],
+    ] as const)
+      context.fillRect(x + dx, y + dy, falling ? 2 + random() * 3 : long, falling ? long : 2);
+  }
+  texture.update();
+  texture.hasAlpha = true;
+  return texture;
+}
+const pool = waterTexture('eau-bassin', false),
+  fall = waterTexture('eau-chute', true);
+scene.onBeforeRenderObservable.add(() => {
+  const seconds = performance.now() / 1000;
+  pool.uOffset = seconds * 0.03;
+  pool.vOffset = seconds * 0.05;
+  // V follows the flow in the model, whatever the slope of the fall (glTF counts it downwards).
+  fall.vOffset = -seconds * 0.9;
+});
+
+/** Droplets where a fall meets the pool: the model marks these points with `eclat-` empties. */
+function splash(at: Vector3): ParticleSystem {
+  const drops = new ParticleSystem('eclat', 40, scene);
+  drops.particleTexture = dropTexture;
+  drops.emitter = at;
+  drops.minEmitBox = new Vector3(-0.05, 0, -0.05);
+  drops.maxEmitBox = new Vector3(0.05, 0, 0.05);
+  drops.direction1 = new Vector3(-0.35, 0.5, -0.35);
+  drops.direction2 = new Vector3(0.35, 0.95, 0.35);
+  drops.gravity = new Vector3(0, -4, 0);
+  drops.minLifeTime = 0.2;
+  drops.maxLifeTime = 0.42;
+  drops.minSize = 0.018;
+  drops.maxSize = 0.045;
+  drops.emitRate = 60;
+  drops.blendMode = ParticleSystem.BLENDMODE_STANDARD;
+  drops.color1 = new Color4(1, 1, 1, 0.8);
+  drops.color2 = new Color4(0.8, 0.93, 1, 0.6);
+  drops.colorDead = new Color4(0.8, 0.93, 1, 0);
+  drops.start();
+  return drops;
+}
+const dropTexture = new DynamicTexture('goutte', { width: 16, height: 16 }, scene, false);
+{
+  const context = dropTexture.getContext();
+  context.fillStyle = '#ffffff';
+  context.beginPath();
+  context.arc(8, 8, 7, 0, 2 * Math.PI);
+  context.fill();
+  dropTexture.update();
+  dropTexture.hasAlpha = true;
 }
 
 function asInGame(mesh: AbstractMesh, materials: Map<Material | null, StandardMaterial>): void {
@@ -116,11 +194,19 @@ function asInGame(mesh: AbstractMesh, materials: Map<Material | null, StandardMa
 
 let roadRoot: Mesh | null = null,
   brazier: Mesh | null = null,
-  loaded: { container: AssetContainer; stage: Mesh; materials: StandardMaterial[] } | null = null,
+  loaded: {
+    container: AssetContainer;
+    stage: Mesh;
+    materials: StandardMaterial[];
+    splashes: { drops: ParticleSystem; node: TransformNode }[];
+    width: number;
+  } | null = null,
   summary = '',
   turn = 0;
 
-function recipe(fixture: InfrastructureRecipe['fixture']): InfrastructureRecipe {
+/** `place`: a paved square of 3 × 3 cells, for what stands in the middle of one. */
+function recipe(fixture: InfrastructureRecipe['fixture'] | 'place'): InfrastructureRecipe {
+  if (fixture === 'place') return { ...recipe('straight'), width: 24, length: 1.5 };
   return {
     fixture,
     material: material.value as InfrastructureRecipe['material'],
@@ -142,16 +228,27 @@ function surface(x: number, z: number): number {
 function settle(): void {
   roadRoot?.computeWorldMatrix(true);
   for (const mesh of roadRoot?.getChildMeshes() ?? []) mesh.computeWorldMatrix(true);
+  // A roadside prop stands on the verge; a square's centrepiece at its centre, the villager clear of it.
+  const wide = !!loaded && loaded.width > CELL_UNITS / 2,
+    z = wide ? 0 : -CELL_UNITS * 0.36;
+  villager.position.set(wide ? loaded!.width / 2 + 0.45 : CELL_UNITS * 0.4, 0, z);
+  brazier?.position.set(-villager.position.x, 0, z);
+  if (loaded) loaded.stage.position.z = z;
   villager.position.y = surface(villager.position.x, villager.position.z) - soles;
-  if (loaded) loaded.stage.position.y = surface(loaded.stage.position.x, loaded.stage.position.z);
+  if (!loaded) return;
+  loaded.stage.position.y = surface(loaded.stage.position.x, loaded.stage.position.z);
+  loaded.stage.computeWorldMatrix(true);
+  for (const { drops, node } of loaded.splashes) {
+    node.computeWorldMatrix(true);
+    drops.emitter = node.getAbsolutePosition().clone();
+  }
 }
 
 function showRoad(): void {
   roadRoot?.dispose();
   brazier?.dispose();
-  roadRoot = buildInfrastructurePresentation(scene, recipe(road.value as InfrastructureRecipe['fixture']));
+  roadRoot = buildInfrastructurePresentation(scene, recipe(road.value as InfrastructureRecipe['fixture'] | 'place'));
   brazier = buildInfrastructurePresentation(scene, recipe('brazier'));
-  brazier.position.set(-CELL_UNITS * 0.4, 0, -CELL_UNITS * 0.36);
   settle();
 }
 
@@ -187,6 +284,7 @@ async function show(source: string | File, name: string): Promise<void> {
       loaded.stage.dispose();
       loaded.container.dispose();
       for (const old of loaded.materials) old.dispose();
+      for (const old of loaded.splashes) old.drops.dispose(false);
     }
     container.addAllToScene();
     const stage = new Mesh('modele', scene),
@@ -198,7 +296,9 @@ async function show(source: string | File, name: string): Promise<void> {
       size = max.subtract(min),
       triangles = drawn.reduce((sum, m) => sum + m.getTotalIndices() / 3, 0);
     stage.position.set(0, 0, -CELL_UNITS * 0.36);
-    loaded = { container, stage, materials: [...materials.values()] };
+    loaded = { container, stage, materials: [...materials.values()], splashes: [], width: Math.max(size.x, size.z) };
+    for (const node of [...container.transformNodes, ...container.meshes])
+      if (node.name.startsWith('eclat-')) loaded.splashes.push({ drops: splash(Vector3.Zero()), node });
     settle();
     const cells = (v: number) => (v / CELL_UNITS).toFixed(2).replace('.', ',');
     summary = [
