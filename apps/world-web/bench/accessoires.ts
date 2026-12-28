@@ -174,8 +174,8 @@ function jet(at: Vector3): ParticleSystem {
   drops.name = 'jet';
   drops.minEmitBox = new Vector3(-0.015, 0, -0.015);
   drops.maxEmitBox = new Vector3(0.015, 0, 0.015);
-  drops.direction1 = new Vector3(-0.2, 2.45, -0.2);
-  drops.direction2 = new Vector3(0.2, 2.8, 0.2);
+  drops.direction1 = new Vector3(-0.13, 2.45, -0.13);
+  drops.direction2 = new Vector3(0.13, 2.8, 0.13);
   drops.minEmitPower = drops.maxEmitPower = 1;
   drops.minLifeTime = 1.2;
   drops.maxLifeTime = 1.42;
