@@ -24,7 +24,12 @@ import { registerTerrainRoutes } from './modules/worlds/terrain-routes.js';
 import { registerFactorySettings } from './modules/villages/factory-settings.js';
 import { VillagePresentationReader } from './modules/villages/presentation.js';
 import { registerSyncV2Routes } from './modules/villages/sync-v2-routes.js';
-import { SyncV2Wakeups } from './modules/villages/sync-v2-wakeups.js';
+import {
+  EXPEDITIONS_CHANNEL,
+  SCHEDULED_TASKS_CHANNEL,
+  SyncV2Wakeups,
+  type WorkBell,
+} from './modules/villages/sync-v2-wakeups.js';
 import { registerAdminAuthRoutes } from './modules/admin/auth.js';
 import { registerAdminRoutes } from './modules/admin/routes.js';
 import { OperationsTelemetry, instrumentHttp, annotateHttpRequest } from './modules/operations/telemetry.js';
@@ -32,6 +37,10 @@ import { DatabaseProbe } from './modules/operations/database-probe.js';
 import { createHttpLogging } from './modules/operations/http-logging.js';
 
 export { journeyJournalFor } from './modules/admin/journey-journal.js';
+
+const taskBells = new WeakMap<FastifyInstance, WorkBell>();
+/** The scheduler's bell: its tasks ring on the application's LISTEN connection. */
+export const taskBellFor = (app: FastifyInstance): WorkBell | undefined => taskBells.get(app);
 
 export async function buildApp(
   config: AppConfig,
@@ -149,12 +158,32 @@ export async function buildApp(
     unbindSchedulerRefiner();
     await commandNavigation.close();
   });
-  let expeditionErrorAt: string | null = null;
-  const coordinator = new ExpeditionCoordinator(db, navigation, () => {
-    expeditionErrorAt = new Date().toISOString();
-    operations.event('EXPEDITION_PREPARATION_INTERRUPTED', 'Une préparation d’expédition a été interrompue.', 'error');
-    app.log.warn({ code: 'EXPEDITION_PREPARATION_INTERRUPTED' }, 'Expedition preparation interrupted');
+  // One LISTEN connection for this process: V2 streams (migration 080),
+  // expeditions (042) and scheduled tasks (089). Started below.
+  const syncWakeups = new SyncV2Wakeups(config.databaseUrl, () => {
+    operations.event(
+      'SYNC_V2_LISTENER_INTERRUPTED',
+      'Le canal de réveil de la synchronisation V2 est interrompu.',
+      'warning',
+    );
+    app.log.warn({ code: 'SYNC_V2_LISTENER_INTERRUPTED' }, 'Synchronization listener interrupted');
   });
+  taskBells.set(app, syncWakeups.bell(SCHEDULED_TASKS_CHANNEL));
+  let expeditionErrorAt: string | null = null;
+  const coordinator = new ExpeditionCoordinator(
+    db,
+    navigation,
+    () => {
+      expeditionErrorAt = new Date().toISOString();
+      operations.event(
+        'EXPEDITION_PREPARATION_INTERRUPTED',
+        'Une préparation d’expédition a été interrompue.',
+        'error',
+      );
+      app.log.warn({ code: 'EXPEDITION_PREPARATION_INTERRUPTED' }, 'Expedition preparation interrupted');
+    },
+    syncWakeups.bell(EXPEDITIONS_CHANNEL),
+  );
   const stopExpeditions = config.expeditionWorkerEnabled === false ? () => coordinator.close() : coordinator.start();
   operations.observeWorker('navigation', () => {
     const state = navigation.observation;
@@ -197,15 +226,6 @@ export async function buildApp(
       note: 'Cycle local de préparation ; les refus métier sont distincts des échecs de calcul.',
     };
   });
-  // One LISTEN connection for every V2 stream of this process (migration 080).
-  const syncWakeups = new SyncV2Wakeups(config.databaseUrl, () => {
-    operations.event(
-      'SYNC_V2_LISTENER_INTERRUPTED',
-      'Le canal de réveil de la synchronisation V2 est interrompu.',
-      'warning',
-    );
-    app.log.warn({ code: 'SYNC_V2_LISTENER_INTERRUPTED' }, 'Synchronization listener interrupted');
-  });
   await syncWakeups.start();
   app.addHook('onClose', () => syncWakeups.close());
   operations.observeWorker('sync-v2-listener', () => {
@@ -218,7 +238,7 @@ export async function buildApp(
       lastObservedAt: new Date().toISOString(),
       lastSuccessAt: state.lastSuccessAt,
       lastErrorAt: state.lastErrorAt,
-      note: `Connexion LISTEN locale, ${state.notifications} notifications reçues ; ne prouve pas la livraison au navigateur. Sans elle, contrôle des flux toutes les 30 s.`,
+      note: `Connexion LISTEN locale, ${state.notifications} notifications reçues ; ne prouve pas la livraison au navigateur. Sans elle, contrôle des flux toutes les 30 s et recherche du travail à intervalle court.`,
     };
   });
   const observations = new ObservationHub();

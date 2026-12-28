@@ -23,6 +23,7 @@ import { NavigationCompute } from '../navigation/compute.js';
 import { loadNavigationContext, navigationRevision } from '../navigation/context.js';
 import { navigationVersions, routeDependencies } from '../navigation/route-cache.js';
 import { buildApp } from '../../app.js';
+import { EXPEDITIONS_CHANNEL, SyncV2Wakeups } from '../villages/sync-v2-wakeups.js';
 import { hashSessionToken } from '../../security/sessions.js';
 import type { FastifyInstance } from 'fastify';
 import { constructBuildingArea, readExpeditionReceipts } from '../villages/legacy-commands.fixture.js';
@@ -1509,6 +1510,52 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     } finally {
       await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', house).execute();
       await db.deleteFrom('buildings').where('id', '=', house).execute();
+    }
+  });
+  it('sleeps on one look while nothing is pending, and leaves as soon as an expedition rings', async () => {
+    let statements = 0;
+    const counted = db.withPlugin({
+        transformQuery: ({ node }) => {
+          statements++;
+          return node;
+        },
+        transformResult: async ({ result }) => result,
+      }),
+      hub = new SyncV2Wakeups(url),
+      errors: unknown[] = [];
+    await hub.start();
+    expect(hub.observation.connected).toBe(true);
+    const coordinator = new ExpeditionCoordinator(
+      counted,
+      {
+        get available() {
+          return compute.available;
+        },
+        run: (load, options) => compute.run(load, options),
+        close: async () => {},
+      },
+      (error) => errors.push(error),
+      hub.bell(EXPEDITIONS_CHANNEL),
+    );
+    try {
+      coordinator.start();
+      // Four looks per second would send dozens of statements.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      expect(statements).toBe(1);
+      const r = request(),
+        sent = Date.now();
+      await send(r);
+      let status = 'pending';
+      while (status === 'pending' && Date.now() - sent < 4_000) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        status = (await readExpeditionReceipts(db, account, slug, village, [r.commandId]))[0]!.status;
+      }
+      // Before the 5 s safety look: only the signal can have woken it.
+      expect(status).toBe('admitted');
+      expect(errors).toEqual([]);
+    } finally {
+      await coordinator.close();
+      await hub.close();
     }
   });
   it('runs the warm real coordinator and returns the committed receipt', async () => {
