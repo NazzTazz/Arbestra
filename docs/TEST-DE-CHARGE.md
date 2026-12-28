@@ -996,7 +996,7 @@ Au banc local (4 gros villages, même scénario avant et après #111), une tâch
 
 ### 22.1 Requêtes préparées
 
-Dix lectures fréquentes portent une marque (`apps/api/src/database/prepared.ts`) et partent sous un nom : PostgreSQL peut alors garder un plan commun. Il ne le fait qu'après cinq appels, et seulement s'il l'estime aussi bon.
+Dix lectures fréquentes portent une marque (`apps/api/src/database/prepared.ts`) et partent sous un nom : PostgreSQL peut alors garder un plan commun. Il choisit après cinq appels sur chaque connexion, d'après des **coûts estimés**, pas des temps mesurés : ce choix n'est pas une garantie pour un village très différent des autres.
 
 Vérification sur une copie locale de l'alpha, quatre villages de 129 à 7 357 extractions, en alternant du plus petit au plus gros. Temps au village géant, planification comprise :
 
@@ -1009,6 +1009,8 @@ Vérification sur une copie locale de l'alpha, quatre villages de 129 à 7 357 e
 | Accès au village | 0,5 ms | 0,1 ms |
 | Équipes au travail | 0,7 ms | 0,1 ms |
 
-- **Un état écrit en paramètre rend le plan commun dangereux** : il ne peut plus utiliser un index partiel. « Équipes au travail » passait de 0,04 à 12,3 ms au village géant. Les états de ces requêtes sont donc des constantes ; un test le vérifie.
+- **Un état écrit en paramètre rend le plan commun dangereux** : il ne peut plus utiliser un index partiel. « Équipes au travail » passait de 0,04 à 12,3 ms au village géant, plan commun forcé ; en choix automatique, PostgreSQL gardait le plan sur mesure (36 fois sur 36). Les états de ces requêtes sont donc écrits en toutes lettres dans le SQL ; un test exécute le plan commun sur 5 000 lignes terminées et vérifie qu'il ne les lit pas.
 - **Les parcelles de jardin sont restées comme avant** : le plan commun est deux fois plus lent pour un petit village.
-- Pour marquer une autre requête : fréquente, plus longue à planifier qu'à exécuter, et vérifiée sur le plus gros village.
+- **Chaque requête marquée liste ses colonnes.** Avec `*`, une migration qui ajoute une colonne la fait échouer sur toute connexion déjà ouverte (« cached plan must not change result type »). Le déploiement arrête l'API avant de migrer et la redémarre après, donc staging et l'alpha n'y sont pas exposés ; un serveur local qui tourne pendant une migration l'était.
+- Pour marquer une autre requête, suivre les règles en tête de `prepared.ts`.
+- **À rejouer quand les données changent de forme**, en particulier sur le monde de la bêta : `PLAN_CHECK_DATABASE_URL=… corepack pnpm --filter @arbestra/api db:check-plans`, sur une copie locale. Le script compare les deux plans du plus petit au plus gros village, et signale aussi les requêtes dont il ne prouve rien, faute de lignes.

@@ -8,8 +8,15 @@ import pg from 'pg';
 // as named statements: each connection parses them once, then PostgreSQL keeps
 // planning for the values it receives until a shared plan is estimated no worse.
 //
-// Mark a statement only if it is frequent, costs more to plan than to run, and
-// its shared plan was checked on the largest villages (same section).
+// The choice rests on estimated costs, not on measured times: it is no proof for
+// a village unlike the others. Mark a statement only if:
+// - it is frequent, and costs more to plan than to run;
+// - it lists its columns. With `*`, a migration that adds one breaks it on every
+//   connection already open ("cached plan must not change result type");
+// - the states it looks for are literals: a shared plan cannot match a parameter
+//   with a partial index;
+// - `pnpm --filter @arbestra/api db:check-plans` shows no loss on a copy of real
+//   data, largest village included. Run it again when the data change shape.
 
 const MARK = /\/\* prepared:([a-z0-9-]{1,40}) \*\//;
 /** Texts that differ by the length of a list each keep one plan per connection. */

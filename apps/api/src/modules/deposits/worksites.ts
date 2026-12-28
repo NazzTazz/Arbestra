@@ -415,8 +415,17 @@ export async function admitWorksites(
         join.onRef('d.worldId', '=', 't.worldId').onRef('d.featureId', '=', 't.featureId'),
       )
       .modifyFront(prepared('worksite-targets'))
-      .selectAll('t')
-      .select(['d.cellX', 'd.cellY'])
+      .select([
+        't.worksiteId',
+        't.featureId',
+        't.ordinal',
+        't.treeIndices',
+        't.clearTreeIndices',
+        't.designations',
+        't.thresholdReachedAt',
+        'd.cellX',
+        'd.cellY',
+      ])
       .where('t.worldId', '=', economy.worldId)
       .where('t.villageId', '=', economy.villageId)
       // Literal states: a shared plan can then use the partial indexes.

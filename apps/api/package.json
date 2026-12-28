@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:migrate": "tsx src/database/migrate.ts",
     "db:migrate:test": "tsx src/database/migrate-test.ts",
+    "db:check-plans": "tsx src/database/check-prepared-plans.ts",
     "db:seed": "tsx src/database/seed.ts",
     "db:reset-e2e": "tsx src/database/reset-e2e.ts",
     "generator:dev": "node --import tsx src/world-generator-worker.ts",

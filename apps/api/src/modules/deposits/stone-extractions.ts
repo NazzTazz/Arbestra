@@ -119,7 +119,19 @@ export async function readStoneDeposit(
   const row = await tx
     .selectFrom('resourceDeposits')
     .modifyFront(prepared('deposit'))
-    .selectAll()
+    .select([
+      'resourceCode',
+      'blocksCell',
+      'cellX',
+      'cellY',
+      'initialAmount',
+      'remainingAmount',
+      'reservedAmount',
+      'cleared',
+      'cutAmount',
+      'revision',
+      'updatedAt',
+    ])
     .where('worldId', '=', worldId)
     .where('featureId', '=', featureId)
     .executeTakeFirst();
