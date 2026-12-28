@@ -144,3 +144,21 @@ it('reads one instant for the economy: the setting and the returned date are the
     expect(rows[0]!.at).toBe(economy.through.toISOString());
   });
 });
+
+it('writes the cohorts once per instant, and keeps those named by a workshop team', async () => {
+  const { materializeCohorts } = await import('../modules/population/work.js');
+  await db.transaction().execute(async (tx) => {
+    await tx.selectFrom('villages').select('id').where('id', '=', villageId).forUpdate().execute();
+    const at = new Date(Date.now() + 60_000);
+    const first = await materializeCohorts(tx, worldId, villageId, at);
+    expect(first.length).toBeGreaterThan(0);
+    const query = vi.spyOn(pg.Client.prototype, 'query');
+    try {
+      expect(await materializeCohorts(tx, worldId, villageId, at)).toEqual(first);
+      // The locked rows and the named teams; no write, no home.
+      expect(query).toHaveBeenCalledTimes(2);
+    } finally {
+      query.mockRestore();
+    }
+  });
+});

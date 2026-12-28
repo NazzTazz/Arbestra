@@ -98,7 +98,7 @@ async function referencedCohorts(tx: Transaction<Database>, worldId: string, vil
   const { rows } = await sql<{ id: string }>`
     select cohort_id::text as id from exploitation_orders
       where world_id=${worldId} and village_id=${villageId} and cohort_id is not null and initial_remaining>0
-    union all select unnest(worker_ids)::text from processing_orders
+    union all select jsonb_array_elements_text(worker_ids) from processing_orders
       where world_id=${worldId} and village_id=${villageId} and status not in ('completed','cancelled')`.execute(tx);
   return new Set(rows.map((row) => row.id));
 }
