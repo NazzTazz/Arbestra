@@ -158,6 +158,47 @@ it('reserves all plots with one worker and one task; credits only at the single 
     ).toBeNull();
   });
 });
+it('empties every plot in one write, exactly as settling each one did, whatever its state', async () => {
+  // Fraction kept, plot full, cursor ahead of the departure.
+  for (const [stored, remainder, offset] of [
+    [3, '0.875', -123_456],
+    [3, '0.5', -86_400_000 * 30],
+    [7, '0.125', 60_000],
+  ] as const)
+    await fixture(async (tx, t, buildingId) => {
+      const plots = () =>
+        tx.selectFrom('gardenPlots').selectAll().where('buildingId', '=', buildingId).orderBy('cellY').execute();
+      await tx
+        .updateTable('gardenPlots')
+        .set({ storedAmount: stored, remainder, productionUpdatedAt: new Date(t.getTime() + offset) })
+        .where('buildingId', '=', buildingId)
+        .execute();
+      await sql`savepoint one_by_one`.execute(tx);
+      const settled = [];
+      for (const p of cells) settled.push((await materializeGardenPlot(tx, worldId, p.cellX, p.cellY, t)).amount);
+      const expected = (await plots()).map((p) => ({ ...p, storedAmount: '0', productionUpdatedAt: t }));
+      await sql`rollback to savepoint one_by_one`.execute(tx);
+
+      let touched = 0;
+      const counted = tx.withPlugin({
+        transformQuery: ({ node }) => {
+          if (JSON.stringify(node).includes('garden_plots') || JSON.stringify(node).includes('gardenPlots')) touched++;
+          return node;
+        },
+        transformResult: async ({ result }) => result,
+      });
+      const id = await startGardenTour(counted, worldId, villageId, randomUUID(), t, plan());
+      const harvest = await tx
+        .selectFrom('gardenHarvests')
+        .select('stops')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow();
+      expect(harvest.stops.map((s) => s.reservedCarrots).sort()).toEqual([...settled].sort());
+      expect((await plots()).map((p) => ({ ...p, storedAmount: String(p.storedAmount) }))).toEqual(expected);
+      // Lock, projection, write: never one more per plot.
+      expect(touched).toBe(3);
+    });
+});
 it('blocks overlap on a later stop through both selection and legacy single-plot commands', async () => {
   await fixture(async (tx, t, buildingId) => {
     await startGardenTour(tx, worldId, villageId, randomUUID(), t, plan());

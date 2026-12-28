@@ -3,7 +3,7 @@ import type { GardenHarvestStop, TravelCell } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { assertSpatialCoverage } from '../worlds/spatial-locks.js';
 import { HttpError } from '../../errors.js';
-import { materializeGardenPlot } from '../villages/economy.js';
+import { emptyGardenPlots, projectGardenPlots } from '../villages/economy.js';
 import { assignWorkers, eligibleWorkers, materializeCohorts } from './work.js';
 import { COMPLETE_GARDEN_HARVEST_TASK } from './garden-harvest.js';
 
@@ -72,13 +72,15 @@ export async function startGardenTour(
       'HARVESTERS_UNAVAILABLE',
       'Aucun habitant disponible avec assez d’énergie pour toute la tournée.',
     );
-  const amounts = new Map<string, number>();
-  for (const plot of plots) {
-    const buffer = await materializeGardenPlot(tx, worldId, plot.cellX, plot.cellY, through);
-    if (buffer.amount < 1)
-      throw new HttpError(409, 'GARDEN_EMPTY', 'Une parcelle sélectionnée ne contient plus de carotte.');
-    amounts.set(`${plot.cellX}:${plot.cellY}`, buffer.amount);
-  }
+  const cells = plots.map(({ cellX, cellY }) => ({ cellX, cellY })),
+    amounts = new Map(
+      (await projectGardenPlots(tx, worldId, villageId, through, cells)).map((p) => [
+        `${p.cellX}:${p.cellY}`,
+        p.amount,
+      ]),
+    );
+  if (cells.some((p) => !((amounts.get(`${p.cellX}:${p.cellY}`) ?? 0) >= 1)))
+    throw new HttpError(409, 'GARDEN_EMPTY', 'Une parcelle sélectionnée ne contient plus de carotte.');
   // A plan recorded before 24 December 2026 still carries its searched legs: only its times count.
   const stops = plan.stops.map((s) => ({ ...s, path: [], reservedCarrots: amounts.get(`${s.cellX}:${s.cellY}`)! })),
     first = stops[0]!;
@@ -108,15 +110,7 @@ export async function startGardenTour(
     .returning('id')
     .executeTakeFirstOrThrow();
   await assignWorkers(tx, eligible, 1, { harvestId: harvest.id, extractionId: null });
-  for (const plot of plots)
-    await tx
-      .updateTable('gardenPlots')
-      .set({ storedAmount: 0, productionUpdatedAt: through })
-      .where('worldId', '=', worldId)
-      .where('villageId', '=', villageId)
-      .where('cellX', '=', plot.cellX)
-      .where('cellY', '=', plot.cellY)
-      .execute();
+  await emptyGardenPlots(tx, worldId, villageId, through, cells);
   await tx
     .insertInto('scheduledTasks')
     .values({

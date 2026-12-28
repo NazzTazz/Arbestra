@@ -115,9 +115,11 @@ export async function acceptHarvestIntent(
       command.gardens = prepared.preview.gardens;
       gardenPlan = prepared.plan;
       receipt.refused.push(...prepared.preview.excluded);
+      const { projectGardenPlots } = await import('./economy.js');
+      const plots = await projectGardenPlots(tx, village.worldId, villageId, economy.through, command.gardens);
       for (const cell of command.gardens) {
-        const { projectGardenPlot } = await import('./economy.js');
-        const plot = await projectGardenPlot(tx, village.worldId, cell.cellX, cell.cellY, economy.through);
+        const plot = plots.find((p) => p.cellX === cell.cellX && p.cellY === cell.cellY);
+        if (!plot) throw Error('Garden plot without production');
         receipt.accepted.push({
           key: `garden:${cell.cellX}:${cell.cellY}`,
           ...cell,
