@@ -257,7 +257,9 @@ function settle(): void {
   // A roadside prop stands on the verge; a square's centrepiece at its centre, the villager clear of it.
   const wide = !!loaded && loaded.width > CELL_UNITS / 2,
     z = wide ? 0 : -CELL_UNITS * 0.36;
-  villager.position.set(wide ? loaded!.width / 2 + 0.45 : CELL_UNITS * 0.4, 0, z);
+  // Inside a whole composed square, he walks around its centrepiece.
+  const square = wide && loaded!.width > 2 * CELL_UNITS;
+  villager.position.set(square ? CELL_UNITS * 0.75 : wide ? loaded!.width / 2 + 0.45 : CELL_UNITS * 0.4, 0, z);
   brazier?.position.set(-villager.position.x, 0, z);
   if (loaded) loaded.stage.position.z = z;
   villager.position.y = surface(villager.position.x, villager.position.z) - soles;
