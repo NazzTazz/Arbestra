@@ -19,6 +19,7 @@ import {
   Mesh,
   MeshBuilder,
   PBRMaterial,
+  Ray,
   Scene,
   StandardMaterial,
   Vector3,
@@ -51,6 +52,7 @@ const camera = new ArcRotateCamera('banc', -Math.PI / 2 + 0.9, 0.84, 6, new Vect
 camera.attachControl(canvas, true);
 camera.lowerRadiusLimit = 1.5;
 camera.upperRadiusLimit = 160;
+camera.upperBetaLimit = 1.5;
 camera.minZ = 0.2;
 camera.maxZ = 400;
 camera.wheelDeltaPercentage = 0.02;
@@ -75,6 +77,8 @@ for (const lines of gridRoot.getChildMeshes()) lines.renderingGroupId = 0;
 const villager = buildWorkerPresentation(scene, 1);
 villager.position.set(CELL_UNITS * 0.4, 0, -CELL_UNITS * 0.36);
 villager.setEnabled(true);
+// Portraits are centred on the body: the soles hang below the origin.
+const soles = villager.getHierarchyBoundingVectors(true).min.y;
 
 const toSrgb = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 
@@ -93,6 +97,9 @@ function gameMaterial(source: Material | null): StandardMaterial {
 
 function asInGame(mesh: AbstractMesh, materials: Map<Material | null, StandardMaterial>): void {
   const colors = mesh.getVerticesData(VertexBuffer.ColorKind);
+  // Blender always exports an alpha channel: the loader would then blend the model,
+  // without depth writing, and its far faces would show through the near ones.
+  mesh.hasVertexAlpha = false;
   if (colors && mesh instanceof Mesh) {
     const stride = colors.length / mesh.getTotalVertices();
     mesh.setVerticesData(
@@ -124,12 +131,28 @@ function recipe(fixture: InfrastructureRecipe['fixture']): InfrastructureRecipe 
   };
 }
 
+/** Top of the road (or the grass) at a point: nothing here follows the terrain. */
+function surface(x: number, z: number): number {
+  const ray = new Ray(new Vector3(x, 5, z), Vector3.Down(), 10),
+    hit = scene.pickWithRay(ray, (mesh) => mesh === ground || (!!roadRoot && mesh.isDescendantOf(roadRoot)));
+  return hit?.pickedPoint?.y ?? 0;
+}
+
+/** Stands the villager and the model on the road, whose thickness changes with its material. */
+function settle(): void {
+  roadRoot?.computeWorldMatrix(true);
+  for (const mesh of roadRoot?.getChildMeshes() ?? []) mesh.computeWorldMatrix(true);
+  villager.position.y = surface(villager.position.x, villager.position.z) - soles;
+  if (loaded) loaded.stage.position.y = surface(loaded.stage.position.x, loaded.stage.position.z);
+}
+
 function showRoad(): void {
   roadRoot?.dispose();
   brazier?.dispose();
   roadRoot = buildInfrastructurePresentation(scene, recipe(road.value as InfrastructureRecipe['fixture']));
   brazier = buildInfrastructurePresentation(scene, recipe('brazier'));
   brazier.position.set(-CELL_UNITS * 0.4, 0, -CELL_UNITS * 0.36);
+  settle();
 }
 
 function showLight(): void {
@@ -176,6 +199,7 @@ async function show(source: string | File, name: string): Promise<void> {
       triangles = drawn.reduce((sum, m) => sum + m.getTotalIndices() / 3, 0);
     stage.position.set(0, 0, -CELL_UNITS * 0.36);
     loaded = { container, stage, materials: [...materials.values()] };
+    settle();
     const cells = (v: number) => (v / CELL_UNITS).toFixed(2).replace('.', ',');
     summary = [
       name,
