@@ -977,7 +977,7 @@ Au banc local (4 gros villages, même scénario avant et après #111), une tâch
 
 ## 22. L'écart normal entre deux passages, et la planification, 28 décembre 2026 (C15, C16)
 
-**C15 (18 h 06 UTC)** et **C16 (18 h 22 UTC)** rejouent C14 à l'identique : même version (`staging-2026.12.28.2`), copie neuve des mêmes mondes à chaque fois, `track_planning` activé puis retiré. Zéro erreur ; PC à 19 % au plus, boucle des bots sous 0,12 s de retard.
+**C15 (18 h 06 UTC)** et **C16 (18 h 22 UTC)** rejouent C14 à l'identique : même version (`staging-2026.12.28.2`), copie neuve des mêmes mondes à chaque fois, `track_planning` activé puis retiré. Aucune commande en erreur ; dans C16, un devis de trajet sur les 73 demandés à 40 bots en C14, C15 et C16 a été abandonné après 5 s (503 `TRADE_PREPARATION_BUSY`, [nᵒ 64](https://github.com/NazzTazz/Arbestra/issues/64)) ; PC à 19 % au plus, boucle des bots sous 0,12 s de retard.
 
 | À 40 bots, même code | C14 | C15 | C16 |
 |---|---|---|---|
