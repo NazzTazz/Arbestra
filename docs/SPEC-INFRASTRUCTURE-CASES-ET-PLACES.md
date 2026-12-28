@@ -180,12 +180,12 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 
 Emprises et positions **proposées**, à éprouver dans la factory :
 
-| Place | Ancrage central | Emprise max. au centre | Ancrages périphériques | Emprise max. autour | Passage le plus étroit |
+| Place | Ancrage central | Emprise max. au centre | Ancrages périphériques | Emprise max. autour | Passage autour du centre |
 |---|---|---|---|---|---|
 | Placette 2 × 2 | le sommet commun aux 4 cases | 0,5 case | les 8 sommets du pourtour | 0,5 case | 0,5 case |
 | Place 3 × 3 | le centre de la case du milieu | 1 case | les 12 sommets du pourtour | 0,5 case | 0,75 case |
 
-- Un villageois fait environ 0,2 case de large. Le passage est compté entre un élément central et un élément périphérique à leur taille maximale.
+- Un villageois fait environ 0,2 case de large. Le passage est compté entre un élément central et un élément périphérique à leur taille maximale. Entre deux éléments périphériques voisins, il reste toujours au moins 0,5 case pour entrer.
 - Les ancrages périphériques sont aux **sommets** des cases, comme les ancrages de route (§5) : une route qui arrive au milieu d'un côté de case n'est jamais bouchée.
 - La fontaine modélisée le 28 décembre fait 0,98 case de large : elle va sur la place 3 × 3. Une placette demanderait une fontaine plus petite.
 - La case centrale d'une place 3 × 3 occupée par un grand élément n'est plus traversable ; les villageois en font le tour. Les autres cases restent préférées comme une route.
