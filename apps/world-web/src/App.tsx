@@ -202,6 +202,9 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const [depositLoading, setDepositLoading] = useState(false);
   const [showWorksites, setShowWorksites] = useState(false);
   const depositRequest = useRef(0);
+  /** The request the open sheet last sent: another number means its reading is still to be asked for. */
+  const depositAsked = useRef(-1);
+  const depositShown = useRef<string | null>(null);
 
   const [showGardens, setShowGardens] = useState(false);
   const [showTravelPaths, setShowTravelPaths] = useState(false);
@@ -794,6 +797,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const loadDeposit = useCallback(async (featureId: string) => {
     if (!stateRef.current) return;
     const request = ++depositRequest.current;
+    depositAsked.current = request;
     setDepositLoading(true);
     try {
       const details = await getStoneDepositDetails(worldSlug, stateRef.current.village.id, featureId);
@@ -807,14 +811,22 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       if (request === depositRequest.current) setDepositLoading(false);
     }
   }, []);
+  const depositSheet = selectedFeatureId && `${selectedFeatureId}:${depositUnmapped}:${surveyedPlaces}`;
+  // After every render, not on a change of dependencies: what is mapped is read
+  // from the scene, which React does not follow, and a returned survey could
+  // leave the sheet without details nor any request for them.
   useEffect(() => {
+    if (depositShown.current !== depositSheet) {
+      depositShown.current = depositSheet;
+      depositRequest.current++;
+      setDepositDetails(null);
+      setDepositLoading(false);
+    }
     // Public scenery may have no player-known deposit. Do not issue a request
     // that the same authoritative knowledge policy will necessarily refuse.
-    depositRequest.current++;
-    setDepositDetails(null);
-    setDepositLoading(false);
-    if (selectedFeatureId && !depositUnmapped) void loadDeposit(selectedFeatureId);
-  }, [selectedFeatureId, depositUnmapped, surveyedPlaces, loadDeposit]);
+    if (selectedFeatureId && !depositUnmapped && depositAsked.current !== depositRequest.current)
+      void loadDeposit(selectedFeatureId);
+  });
 
   const selectedSite = useMemo(
     () => state?.cells.find((cell) => cell.id === selectedSiteId) ?? null,
