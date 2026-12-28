@@ -155,8 +155,11 @@ function splash(at: Vector3, capacity = 40): ParticleSystem {
   drops.gravity = new Vector3(0, -4, 0);
   drops.minLifeTime = 0.2;
   drops.maxLifeTime = 0.42;
-  drops.minSize = 0.018;
-  drops.maxSize = 0.045;
+  drops.minSize = 0.014;
+  drops.maxSize = 0.034;
+  drops.billboardMode = ParticleSystem.BILLBOARDMODE_STRETCHED;
+  drops.minScaleY = 1.4;
+  drops.maxScaleY = 2.6;
   drops.emitRate = 60;
   drops.blendMode = ParticleSystem.BLENDMODE_STANDARD;
   drops.color1 = new Color4(1, 1, 1, 0.8);
@@ -167,7 +170,7 @@ function splash(at: Vector3, capacity = 40): ParticleSystem {
 }
 /** A jet: drops thrown straight up that fall back into the bowl. Ballistic, no physics engine (`jet-` empties). */
 function jet(at: Vector3): ParticleSystem {
-  const drops = splash(at, 160);
+  const drops = splash(at, 260);
   drops.name = 'jet';
   drops.minEmitBox = new Vector3(-0.015, 0, -0.015);
   drops.maxEmitBox = new Vector3(0.015, 0, 0.015);
@@ -176,18 +179,21 @@ function jet(at: Vector3): ParticleSystem {
   drops.minEmitPower = drops.maxEmitPower = 1;
   drops.minLifeTime = 1.2;
   drops.maxLifeTime = 1.42;
-  drops.minSize = 0.02;
-  drops.maxSize = 0.05;
-  drops.emitRate = 110;
+  drops.minSize = 0.012;
+  drops.maxSize = 0.034;
+  drops.emitRate = 180;
   return drops;
 }
-const dropTexture = new DynamicTexture('goutte', { width: 16, height: 16 }, scene, false);
+const dropTexture = new DynamicTexture('goutte', { width: 32, height: 32 }, scene, false);
 {
   const context = dropTexture.getContext();
-  context.fillStyle = '#ffffff';
-  context.beginPath();
-  context.arc(8, 8, 7, 0, 2 * Math.PI);
-  context.fill();
+  // Soft edges: hard discs read as soap bubbles up close.
+  const glow = context.createRadialGradient(16, 16, 0, 16, 16, 15);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  glow.addColorStop(0.45, 'rgba(255, 255, 255, 0.75)');
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  context.fillStyle = glow;
+  context.fillRect(0, 0, 32, 32);
   dropTexture.update();
   dropTexture.hasAlpha = true;
 }
@@ -196,7 +202,8 @@ function asInGame(mesh: AbstractMesh, materials: Map<Material | null, StandardMa
   const colors = mesh.getVerticesData(VertexBuffer.ColorKind);
   // Blender always exports an alpha channel: the loader would then blend the model,
   // without depth writing, and its far faces would show through the near ones.
-  mesh.hasVertexAlpha = false;
+  // Water alone keeps it: a jet fades out towards its top.
+  mesh.hasVertexAlpha = !!mesh.material?.name.startsWith('eau-');
   if (colors && mesh instanceof Mesh) {
     const stride = colors.length / mesh.getTotalVertices();
     mesh.setVerticesData(
@@ -320,6 +327,8 @@ async function show(source: string | File, name: string): Promise<void> {
       if (/^(eclat|jet)-/.test(node.name))
         loaded.splashes.push({ drops: (node.name.startsWith('jet-') ? jet : splash)(Vector3.Zero()), node });
     settle();
+    // Turn around the middle of a tall model, not around its foot.
+    camera.target.y = Math.max(0.3, size.y / 2);
     const cells = (v: number) => (v / CELL_UNITS).toFixed(2).replace('.', ',');
     summary = [
       name,
