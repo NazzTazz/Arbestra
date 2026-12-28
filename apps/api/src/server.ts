@@ -1,4 +1,4 @@
-import { buildApp, taskBellFor } from './app.js';
+import { buildApp, navigationLanesOf, taskBellFor } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase } from './database/connection.js';
 import { SCHEDULER_PASSES, startScheduledTaskWorker } from './jobs/scheduled-tasks.js';
@@ -56,7 +56,9 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 // Before listening, so that no player waits for it. A failure only leaves it to the first request.
-await warmRc1Sources(db).catch(() => app.log.warn({ code: 'RC1_WARMUP_FAILED' }, 'World geography not prepared'));
+await warmRc1Sources(db, navigationLanesOf(app)).catch(() =>
+  app.log.warn({ code: 'RC1_WARMUP_FAILED' }, 'World geography not prepared'),
+);
 
 try {
   await app.listen({ host: config.host, port: config.port });

@@ -38,6 +38,9 @@ import { createHttpLogging } from './modules/operations/http-logging.js';
 
 export { journeyJournalFor } from './modules/admin/journey-journal.js';
 
+const navigationLanes = new WeakMap<FastifyInstance, NavigationCompute[]>();
+/** The route workers of an API, to prepare before it listens. */
+export const navigationLanesOf = (app: FastifyInstance) => navigationLanes.get(app) ?? [];
 const taskBells = new WeakMap<FastifyInstance, WorkBell>();
 /** The scheduler's bell: its tasks ring on the application's LISTEN connection. */
 export const taskBellFor = (app: FastifyInstance): WorkBell | undefined => taskBells.get(app);
@@ -147,6 +150,7 @@ export async function buildApp(
     await navigation.close();
     throw error;
   }
+  navigationLanes.set(app, [navigation, commandNavigation]);
   const refiner = {
     refine: (load: Parameters<typeof commandNavigation.network>[0]) => commandNavigation.network(load),
     network: (load: Parameters<typeof commandNavigation.network>[0]) => commandNavigation.network(load),
