@@ -95,7 +95,7 @@ it('acknowledges a construction already settled in seven statements, without wai
   const task = await notify('building.complete', await building('dwelling', { status: 'completed' }));
   const sent = await withVillageHeld(() => statements(task.id));
   expect(sent.length).toBeLessThanOrEqual(7);
-  expect(sent.join('\n')).not.toMatch(/from "villages".*for update/);
+  expect(sent.join('\n')).not.toMatch(/from "villages".*for (no key )?update/);
 });
 
 it('acknowledges the other notifications that nothing is due for in the same way', async () => {

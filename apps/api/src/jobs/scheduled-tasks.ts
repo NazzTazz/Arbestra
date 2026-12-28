@@ -54,11 +54,18 @@ export async function processNextScheduledTask(
   handlers: ScheduledTaskHandlers,
   retryDelayMs = 1_000,
   onSlowTask?: SlowTaskSink,
+  /** Tasks this process is handling: the one taken here stays in it until its transaction ends. */
+  inProgress?: Set<string>,
 ): Promise<ProcessScheduledTaskResult | null> {
-  if (onSlowTask) return processTimed(db, handlers, retryDelayMs, onSlowTask);
   let taken: string | undefined;
+  const took = (task: ScheduledTask) => {
+    taken = task.id;
+    inProgress?.add(task.id);
+  };
   try {
-    return await processInTransaction(db, handlers, retryDelayMs, (task) => (taken = task.id));
+    return onSlowTask
+      ? await processTimed(db, handlers, retryDelayMs, onSlowTask, took)
+      : await processInTransaction(db, handlers, retryDelayMs, took);
   } catch (error) {
     // A lock wait can also time out at COMMIT: the deferred V2 publication
     // (game_sync_assert_published, 053) updates the stream rows there, after
@@ -67,6 +74,8 @@ export async function processNextScheduledTask(
     if (!taken || !isLockTimeout(error)) throw error;
     await rescheduleBusy(db, taken);
     return { taskId: taken, outcome: 'busy-rescheduled' };
+  } finally {
+    if (taken) inProgress?.delete(taken);
   }
 }
 
@@ -79,6 +88,7 @@ async function processTimed(
   handlers: ScheduledTaskHandlers,
   retryDelayMs: number,
   onSlowTask: SlowTaskSink,
+  took: (task: ScheduledTask) => void,
 ): Promise<ProcessScheduledTaskResult | null> {
   const trace = new DevTimingTrace();
   trace.profiling = false;
@@ -100,6 +110,7 @@ async function processTimed(
   try {
     const result = await withDevTiming(trace, () =>
       processInTransaction(db, handlers, retryDelayMs, (task) => {
+        took(task);
         taken = task;
         takenAt = trace.now();
         takenAtMs = Date.now();
@@ -225,23 +236,25 @@ function processInTransaction(
 
 /**
  * Milliseconds before the next open task may be taken (zero or less: now), or
- * `null` without any. One statement outside any transaction. A task held by
- * another pass is skipped: that pass finalises or reschedules it, then reads
- * the next deadline itself. Skipping needs the row lock, released at once; two
- * passes asking together may hide the row from each other, never from both.
+ * `null` without any. A plain read: a row lock would write to the journal each
+ * time. `inProgress` names the tasks of the other passes: each finalises or
+ * reschedules its own, then reads the next deadline itself. A task that another
+ * process holds looks due; taking it finds nothing, and the pass sleeps.
  */
-export async function nextTaskDelay(db: Kysely<Database>): Promise<number | null> {
+export async function nextTaskDelay(
+  db: Kysely<Database>,
+  inProgress: ReadonlySet<string> = new Set(),
+): Promise<number | null> {
   const row = await db
     .selectFrom('scheduledTasks')
     .select(
       sql<string>`extract(epoch from greatest(due_at, available_at) - statement_timestamp()) * 1000`.as('delayMs'),
     )
     .where('completedAt', 'is', null)
+    .$if(inProgress.size > 0, (q) => q.where('id', 'not in', [...inProgress]))
     .orderBy('availableAt')
     .orderBy('id')
     .limit(1)
-    .forUpdate()
-    .skipLocked()
     .executeTakeFirst();
   return row ? Number(row.delayMs) : null;
 }
@@ -275,6 +288,7 @@ export function startScheduledTaskWorker(
   let stopped = false,
     working = 0,
     rings = 0;
+  const inProgress = new Set<string>();
   const sleepers = new Set<{ wake: () => void; wakeBy: (at: number) => void }>();
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -315,13 +329,13 @@ export function startScheduledTaskWorker(
         while (!stopped) {
           if (bell?.connected) {
             heard = rings;
-            const delay = await nextTaskDelay(db);
+            const delay = await nextTaskDelay(db, inProgress);
             if (delay === null || delay > 0) {
               rest = Math.min(SCHEDULER_SAFETY_MS, Math.ceil(delay ?? SCHEDULER_SAFETY_MS));
               break;
             }
           }
-          const result = await processNextScheduledTask(db, handlers, undefined, onSlowTask);
+          const result = await processNextScheduledTask(db, handlers, undefined, onSlowTask, inProgress);
           if (!result) break;
           // The transaction has committed before its outcome is observed.
           observe(observer, { kind: 'processed', outcome: result.outcome });
