@@ -24,6 +24,7 @@ import {
   Ray,
   Scene,
   StandardMaterial,
+  Texture,
   TransformNode,
   Vector3,
   VertexBuffer,
@@ -128,6 +129,8 @@ function waterTexture(name: string, falling: boolean): DynamicTexture {
   }
   texture.update();
   texture.hasAlpha = true;
+  // Dynamic textures clamp by default: the scroll would freeze on their edge.
+  texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE;
   return texture;
 }
 const pool = waterTexture('eau-bassin', false),
@@ -141,8 +144,8 @@ scene.onBeforeRenderObservable.add(() => {
 });
 
 /** Droplets where a fall meets the pool: the model marks these points with `eclat-` empties. */
-function splash(at: Vector3): ParticleSystem {
-  const drops = new ParticleSystem('eclat', 40, scene);
+function splash(at: Vector3, capacity = 40): ParticleSystem {
+  const drops = new ParticleSystem('eclat', capacity, scene);
   drops.particleTexture = dropTexture;
   drops.emitter = at;
   drops.minEmitBox = new Vector3(-0.05, 0, -0.05);
@@ -160,6 +163,22 @@ function splash(at: Vector3): ParticleSystem {
   drops.color2 = new Color4(0.8, 0.93, 1, 0.6);
   drops.colorDead = new Color4(0.8, 0.93, 1, 0);
   drops.start();
+  return drops;
+}
+/** A jet: drops thrown straight up that fall back into the bowl. Ballistic, no physics engine (`jet-` empties). */
+function jet(at: Vector3): ParticleSystem {
+  const drops = splash(at, 160);
+  drops.name = 'jet';
+  drops.minEmitBox = new Vector3(-0.015, 0, -0.015);
+  drops.maxEmitBox = new Vector3(0.015, 0, 0.015);
+  drops.direction1 = new Vector3(-0.2, 2.45, -0.2);
+  drops.direction2 = new Vector3(0.2, 2.8, 0.2);
+  drops.minEmitPower = drops.maxEmitPower = 1;
+  drops.minLifeTime = 1.2;
+  drops.maxLifeTime = 1.42;
+  drops.minSize = 0.02;
+  drops.maxSize = 0.05;
+  drops.emitRate = 110;
   return drops;
 }
 const dropTexture = new DynamicTexture('goutte', { width: 16, height: 16 }, scene, false);
@@ -298,7 +317,8 @@ async function show(source: string | File, name: string): Promise<void> {
     stage.position.set(0, 0, -CELL_UNITS * 0.36);
     loaded = { container, stage, materials: [...materials.values()], splashes: [], width: Math.max(size.x, size.z) };
     for (const node of [...container.transformNodes, ...container.meshes])
-      if (node.name.startsWith('eclat-')) loaded.splashes.push({ drops: splash(Vector3.Zero()), node });
+      if (/^(eclat|jet)-/.test(node.name))
+        loaded.splashes.push({ drops: (node.name.startsWith('jet-') ? jet : splash)(Vector3.Zero()), node });
     settle();
     const cells = (v: number) => (v / CELL_UNITS).toFixed(2).replace('.', ',');
     summary = [
