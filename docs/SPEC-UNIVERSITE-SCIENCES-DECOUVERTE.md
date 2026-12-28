@@ -4,6 +4,8 @@ Date : 3 octobre 2026. Cadrage initial sur 0a0873a ; base d’implémentation : 
 
 Statut : **socle scientifique implémenté, recette humaine en cours**. Autorisation d’implémenter donnée par Tristan après consolidation ; réglages de première passe validés ci-dessous. Migration 025 appliquée en test et développement. La première représentation du campus 5 × 6, conçue pas à pas, est acceptée dans l’atelier et intégrée au jeu. Son instance de recette à Aube a été retirée à la demande de Tristan : cette implantation perturbait les chemins. La réimplantation et le parcours visuel en jeu restent à valider.
 
+> **Révision du 28 décembre 2026, validée par Tristan, pas encore codée.** La découverte du monde change : brume, vivres, cartographes qui se perdent, commerce après découverte. Les règles cibles sont au §7 (« Expéditions : règles cibles ») et au §8 (« Brume et carte : règles cibles »). Quand un autre passage les contredit, elles l'emportent ; il décrit alors le jeu tel qu'il est codé aujourd'hui. Suivi et questions ouvertes : [#94](https://github.com/NazzTazz/Arbestra/issues/94).
+
 ## 1. Intention et périmètre
 
 La civilisation construit progressivement une représentation intellectuelle d'un monde qui existe indépendamment d'elle. La recherche ouvre des actions, professions, informations, représentations et capacités de décision ; elle ne se réduit pas à des bonus de production.
@@ -35,7 +37,7 @@ Les villages d'un même joueur sur un même monde partagent les connaissances. A
 
 Une observation empirique peut précéder sa compréhension. Un habitant peut rapporter un village rencontré avant Géographie 2 ; ce palier ouvre l'exploration organisée de l'inconnu, pas l'existence des autres villages.
 
-Arbitrage du 5 octobre 2026 : relief, eaux, forêts et zones rocheuses sont visibles sans relevé, ainsi que les silhouettes anonymes des implantations étrangères. La caméra ne fournit ni identité, fiche, richesses de gisement, stocks, réservations, effectifs ou activités. Voir ne crée aucun relevé, preuve ou droit métier. Astronomie 1 reste nécessaire au tore global.
+**Remplacé le 28 décembre 2026 par la brume (§8), pas encore codé.** Arbitrage du 5 octobre 2026 : relief, eaux, forêts et zones rocheuses sont visibles sans relevé, ainsi que les silhouettes anonymes des implantations étrangères. La caméra ne fournit ni identité, fiche, richesses de gisement, stocks, réservations, effectifs ou activités. Voir ne crée aucun relevé, preuve ou droit métier. Astronomie 1 reste nécessaire au tore global.
 
 ## 4. Université et capacité de travail
 
@@ -81,9 +83,9 @@ L'exact ordonnancement de plusieurs reprises simultanées et les frais éventuel
 | Mathématiques 1 — Quantifier | Nombres, rapports, unités communes | Comparer distances, durées et relevés. |
 | Mathématiques 2 — Mesurer l'espace | Géométrie, angles, triangulation | Assembler des relevés cohérents ; prérequis de Géographie 2 et de la future Ballistique. |
 | Mathématiques 3 — Modéliser les cycles | Périodicité et relations entre mesures | Construire et confronter des modèles ; prérequis d'Astronomie. |
-| Géographie 1 | Relevés ciblés et accès reconnus | Formation de cartographes ; exploitation distante sur un itinéraire reconnu. |
-| Géographie 2 | Carte cohérente et exploration organisée | Expéditions vers l'inconnu, cartographie éloignée et découverte d'implantations. |
-| Astronomie 1 | Modèle astronomique du monde torique | Représentation globale, nouveaux itinéraires compris et cinématique adaptée. |
+| Géographie 1 | Relevés ciblés et accès reconnus | Formation de cartographes ; exploitation distante sur un itinéraire reconnu. Cible du 28 décembre : la carte et de courtes sorties dans la brume. |
+| Géographie 2 | Carte cohérente et exploration organisée | Expéditions vers l'inconnu, cartographie éloignée et découverte d'implantations. Cible du 28 décembre : les grands voyages, avec vivres et choix. |
+| Astronomie 1 | Modèle astronomique du monde torique | Représentation globale, nouveaux itinéraires compris et cinématique adaptée. Cible du 28 décembre : s'orienter à l'échelle du monde (§10). |
 
 Les niveaux d'une discipline sont successifs. Géographie 1 n'exige pas de palier mathématique : une connaissance pratique peut précéder la géométrie formalisée. Géographie 2 exige Géographie 1, Mathématiques 2 et des relevés effectivement rapportés.
 
@@ -117,6 +119,18 @@ Le graphe montre des conditions conjointes, pas des choix alternatifs. La Topolo
 
 Géographie 1 permet de former des habitants à l'Université, en mobilisant temps, centre et population. La qualification est durable. Entre missions, les cartographes peuvent exercer d'autres activités ; aucune double affectation. Géographie 2 étend les missions accessibles sans imposer de refaire la formation initiale.
 
+### Expéditions : règles cibles (28 décembre 2026, validées, pas encore codées)
+
+- **Vivres** : ils remplacent le budget de temps. La limite est ce que le cartographe peut porter, pas le stock du village.
+- **Vitesse** : explorer est lent, marcher en terrain connu est rapide. Point de départ : environ 20 s par case dans la brume, 1 s par case ailleurs ; à ajuster en jeu.
+- **Portée des savoirs** : Géographie 1 permet de courtes sorties dans la brume, Géographie 2 les grands voyages. Les Mathématiques affinent l'estimation des distances et des vivres.
+- **Choix en route** : une boîte de dialogue suffit. Une consigne donnée au départ, « prudent » ou « curieux », répond à la place d'un joueur absent.
+- **Se perdre** : un cartographe ne meurt pas, mais il peut se perdre et s'installer dans un autre village. Cela n'arrive que dans la brume, avec un risque annoncé au départ, très faible en « prudent ». Il peut révéler d'où il vient à son village d'accueil. Le mécanisme de départ est à partager avec [#101](https://github.com/NazzTazz/Arbestra/issues/101).
+- **Rencontre** : le village visité est prévenu du passage d'un inconnu, sans découvrir pour autant le village du visiteur. Le cartographe peut porter un message ; si le destinataire l'accepte, les deux joueurs peuvent discuter dans le jeu. Cette discussion demande une modération avant la bêta publique.
+- **Ton** : celui de l'Oracle. L'annonce d'un cartographe perdu est drôle dans la forme et claire sur le fait utile : il n'est plus disponible au village.
+
+Une escorte est envisagée plus tard. Le reste de cette section décrit le fonctionnement actuel.
+
 ### Missions
 
 | Capacité | Destination | Résultat |
@@ -134,18 +148,34 @@ Le cycle de référence est : former → affecter → partir physiquement → ob
 
 Le joueur n'a plus à deviner qu'il faut passer par l'Université (ticket [#63](https://github.com/NazzTazz/Arbestra/issues/63)) : la fiche d'une ressource inconnue ou hors de portée porte un bouton « Envoyer un cartographe ».
 
-- **Décision de Tristan** : Géographie 2 reste nécessaire pour les terres inconnues. Géographie 1 suffit pour une ressource connue mais hors de portée.
+- **Décision de Tristan** (remplacée le 28 décembre par les règles cibles ci-dessus, pas encore codées) : Géographie 2 reste nécessaire pour les terres inconnues. Géographie 1 suffit pour une ressource connue mais hors de portée.
 - **Aucun budget à saisir** : 30 minutes (accord de Tristan, 26 décembre ; 10 à l'origine, trop court dès que le chemin fait un grand détour), ou 60 s + 4 s par case à vol d'oiseau si c'est plus long. Ce n'est qu'un plafond : la mission dure son trajet réel, aller et retour, plus 60 s sur place.
 - **S'il manque quelque chose**, la fiche le dit : le niveau de Géographie ou le cartographe à former, avec un accès à l'Université ; ou des cartographes déjà en mission ou au repos.
 - **Le départ, le refus et le retour** s'annoncent en notification, quel que soit le panneau ouvert. La fiche restée ouverte se relit au retour. Une mission arrêtée avant son but le dit au retour : la ressource reste inconnue, ou hors de portée (demande de Tristan, 26 décembre).
 
 ### Exploitation distante
 
+**Remplacé le 28 décembre 2026 par la règle de la brume (§8), pas encore codé** : le relevé ne sera plus un permis d'exploiter.
+
 Géographie 1 ouvre l'exploitation au-delà de la portée locale actuelle de huit cases : un gisement doit être repéré puis son accès reconnu. On ne remplace pas huit par un nouveau rayon arbitraire. Les limites opérationnelles dépendent de la route et des moyens, à préciser lors du raccordement aux chantiers.
 
 La connaissance ne crée pas de passage à travers un obstacle, ne révèle pas le stock actuel d'un gisement éloigné et n'élargit pas le périmètre historique de construction du village. Les missions d'exploitation continuent d'appliquer leurs règles métier de disponibilité, transport, réservation et concurrence.
 
 ## 8. Carte, rapports et fraîcheur
+
+### Brume et carte : règles cibles (28 décembre 2026, validées, pas encore codées)
+
+- **Vue de départ** : 32 cases autour des bâtiments du village. Au-delà, tout est dans la brume. Les tours de guet proposées par l'[étude karma](ETUDE-KARMA-VOISINAGE.md) la repousseront aussi.
+- **Exploitation** : hors de la brume, tout est exploitable ; dans la brume, rien ne l'est. Obstacles, transport, réservations et concurrence gardent leurs règles.
+- **Carte** : Géographie 1 la donne, les expéditions la complètent. Sans Géographie, rien ne s'y inscrit.
+- **Fraîcheur** : le terrain relevé reste acquis pour toujours. Les villages et les réserves sont des observations datées, qui vieillissent ; l'espionnage servira à les rafraîchir.
+- **Villages voisins** : un village non découvert reste dans la brume. Un village connu s'affiche tel qu'il a été observé, avec la date.
+- **Commerce** : l'Oracle reste ouvert à tous. Pour commercer avec un village, il faut être allé le trouver.
+- **HUD monde** : seulement ce que le joueur connaît, avec la date de l'observation.
+- **Côté serveur** : l'API n'envoie pas ce que le joueur ne connaît pas. Une brume seulement dessinée par le client ne suffit pas.
+- **Joueurs actuels** : les programmes acquis restent acquis, les relevés déjà faits deviennent du terrain connu, et un chantier déjà ouvert dans la brume va à son terme.
+
+### Fonctionnement actuel
 
 | État | Connaissance disponible |
 |---|---|
@@ -176,6 +206,11 @@ Lorsque Mathématiques 3, Géographie 2 et les témoignages nécessaires sont r�
 Les habitants expriment une question sur leur ciel ; ils ne révèlent pas prématurément le tore. Aucune seconde campagne concurrente ne démarre dans une autre Université du joueur.
 
 ## 10. Effets d'Astronomie 1 : caméra et itinéraires
+
+**Règles cibles du 28 décembre 2026, validées, pas encore codées :**
+
+- **Itinéraires** : sans Astronomie 1, le cartographe raisonne comme sur une carte à plat. Il peut donc arriver au bon endroit par un chemin bien plus long que nécessaire, et la même situation donne la même erreur : pas de tirage au sort. Avec elle, il ne prend plus le chemin le plus long et se perd moins. Aujourd'hui, le calcul de trajet des expéditions vise toujours au plus court, avec ou sans Astronomie.
+- **Caméra** : la vue 3D du monde sort des niveaux de zoom, qui deviennent village, région et carte ([#104](https://github.com/NazzTazz/Arbestra/issues/104)). La limite de dézoom décrite ci-dessous disparaîtra avec elle.
 
 ### Représentation
 
@@ -333,7 +368,7 @@ Recherche : 75 % du travail théorique peut avancer sans les preuves ; les 25 % 
 
 Preuves : deux relevés rapportés depuis deux cases distinctes pour Mathématiques 3 et Géographie 2, réutilisables. Pour Astronomie, observations locales depuis l’achèvement de la première Université pendant vingt-quatre heures réelles, soit le cycle combiné soleil/tore ; validation après le travail de recherche. Ces observations emploient la cosmologie existante, sans modifier le soleil ou la rotation.
 
-Cartographes : formation en dix minutes, un habitant réel et un centre. Qualification persistante lors des fragments de cohorte et des autres affectations. Relevé de soixante secondes par lieu ; trajet d’une seconde par case. Expédition avec un cartographe, objectif et budget total incluant relevé et retour. Reconnaissance partielle si le budget impose le demi-tour ; rappel possible, rapport partiel au retour, sans perte ni combat. Aucun lieu non visité n’est révélé. Une interface provisoire permet de reprendre les coordonnées du gisement sélectionné ou de saisir un objectif.
+Cartographes : formation en dix minutes, un habitant réel et un centre. Qualification persistante lors des fragments de cohorte et des autres affectations. Relevé de soixante secondes par lieu ; trajet d’une seconde par case. Expédition avec un cartographe, objectif et budget total incluant relevé et retour (vivres et vitesses cibles : §7). Reconnaissance partielle si le budget impose le demi-tour ; rappel possible, rapport partiel au retour, sans perte ni combat. Aucun lieu non visité n’est révélé. Une interface provisoire permet de reprendre les coordonnées du gisement sélectionné ou de saisir un objectif.
 
 Comptes existants : aucun acquis scientifique offert. Le périmètre historique de chaque village est connu (64 × 64 dans le snapshot actuel) ; les autres cellules se découvrent par les parcours rapportés. Le bypass de présentation `?sciencePreview=1`, limité au développement, permet la recette des vues et du terrain complet sans attribuer de maîtrise ni d’autorisation d’exploitation.
 
@@ -351,13 +386,13 @@ Restent ouverts : réglage esthétique du campus et des statues, ergonomie carto
 6. L'attente de données conserve le progrès et libère les moyens ; leur retour ne préempte rien et ne lève pas une pause manuelle.
 7. Mathématiques 3 peut être validé avec des observations adéquates de deux lieux accessibles avant Géographie 2, sans déjà révéler le tore.
 8. Géographie 2 exige Mathématiques 2, Géographie 1 et des relevés rapportés ; la formation existante reste valable.
-9. Un gisement distant ne devient exploitable qu'avec la capacité scientifique et l'accès reconnu ; la constructibilité n'est pas élargie.
+9. Un gisement distant ne devient exploitable qu'avec la capacité scientifique et l'accès reconnu ; la constructibilité n'est pas élargie. _Cible du 28 décembre : il est exploitable s'il est hors de la brume (§8)._
 10. Une expédition respecte objectif, budget et retour ; un rapport partiel ne cartographie pas des lieux non visités.
 11. Un village découvert reste un rapport daté, sans mise à jour omnisciente de ses données changeantes.
 12. Astronomie 1 démarre spontanément une seule fois après ses conditions, avec un centre libre et un habitant disponible ; une région à régime solaire simple n'est pas bloquée.
 13. Déconnexion/reconnexion préserve travail, observations et pauses ; aucune progression ne dépend des figurants ou du rendu du ciel.
 14. Avant Astronomie 1, aucune entrée normale — V/C compris — ne révèle le tore entier ; des indices restent perceptibles.
-15. Après Astronomie 1, le dézoom global est libre sans cinématique forcée ; le paysage entier est visible sans créer de relevé.
+15. Après Astronomie 1, le dézoom global est libre sans cinématique forcée ; le paysage entier est visible sans créer de relevé. _Remplacé le 28 décembre par la brume (§8) et les nouveaux niveaux de zoom (§10)._
 16. L'acquisition ne provoque ni saut de lieu/orientation/phase lumineuse, ni modification rétroactive de mission ; les futurs départs utilisent les meilleurs accès connus.
 17. L'Arbre des connaissances est progressivement révélé et ne divulgue pas le tore via ses textes, liens ou monuments verrouillés.
 18. Le coefficient dérivé adapte connexion/V ; beaucoup de cartographie ne remplace jamais le seuil Astronomie 1.
