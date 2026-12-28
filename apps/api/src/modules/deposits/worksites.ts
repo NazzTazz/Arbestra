@@ -360,14 +360,25 @@ export async function admitWorksites(
     .orderBy('id')
     .limit(MAX_ACTIVE_WORKSITES)
     .execute();
+  if (!sites.length) return;
+  // One reading for all sites: a departure below only adds a lot to its own
+  // site, already passed, and nothing here completes one.
+  const active = new Set(
+    (
+      await tx
+        .selectFrom('depositExtractions')
+        .select('worksiteId')
+        .where(
+          'worksiteId',
+          'in',
+          sites.map((site) => site.id),
+        )
+        .where('status', '=', 'in-progress')
+        .execute()
+    ).map((row) => row.worksiteId),
+  );
   for (const site of sites) {
-    const active = await tx
-      .selectFrom('depositExtractions')
-      .select('id')
-      .where('worksiteId', '=', site.id)
-      .where('status', '=', 'in-progress')
-      .executeTakeFirst();
-    if (active) continue;
+    if (active.has(site.id)) continue;
     if (site.status === 'stopping') {
       await tx
         .updateTable('extractionWorksites')

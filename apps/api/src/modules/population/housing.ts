@@ -13,6 +13,19 @@ export async function allocateRestHousing(
   villageId: string,
   cohorts: Cohort[],
 ): Promise<Cohort[]> {
+  const resting = cohorts
+    .filter(
+      (c) =>
+        c.activity === 'resting' &&
+        c.harvestId === null &&
+        c.extractionId === null &&
+        !c.scienceActivityId &&
+        !c.processingLotId &&
+        !c.tradeJourneyId,
+    )
+    .sort((a, b) => (a.restingSince?.getTime() ?? 0) - (b.restingSince?.getTime() ?? 0) || a.id.localeCompare(b.id));
+  // Nobody to house: the homes are not read.
+  if (!resting.length) return [...cohorts];
   const homes = await tx
     .selectFrom('buildings')
     .select(['id', 'buildingType', 'level'])
@@ -27,17 +40,6 @@ export async function allocateRestHousing(
       (a.buildingType === 'town-hall' ? 1 : 0) - (b.buildingType === 'town-hall' ? 1 : 0) || a.id.localeCompare(b.id),
   );
   const free = new Map(homes.map((h) => [h.id, housingCapacity(h.buildingType, h.level)]));
-  const resting = cohorts
-    .filter(
-      (c) =>
-        c.activity === 'resting' &&
-        c.harvestId === null &&
-        c.extractionId === null &&
-        !c.scienceActivityId &&
-        !c.processingLotId &&
-        !c.tradeJourneyId,
-    )
-    .sort((a, b) => (a.restingSince?.getTime() ?? 0) - (b.restingSince?.getTime() ?? 0) || a.id.localeCompare(b.id));
   const plans = new Map<string, Array<{ buildingId: string | null; memberCount: number }>>();
   // Existing placements remain stable. Only overflow and unassigned members move.
   for (const c of resting) {
