@@ -18,10 +18,6 @@ import { admitScience, scienceCommand } from '../science/service.js';
 import { reconcileVillageEconomy } from './reconcile-economy.js';
 import { up as migrateHud } from '../../database/migrations/050_hud_workforce.js';
 import { commandHudWorkforce } from './legacy-commands.fixture.js';
-import { takeFixtureZones } from '../worlds/spatial-locks.js';
-
-// This file admits trips directly, in transactions that hold no spatial lock.
-takeFixtureZones();
 
 const url = testDatabaseUrl(),
   target = new URL(url);
@@ -742,6 +738,10 @@ it('adopts only running automatic sites and bounds future crews without rewritin
         (3,${worldId},${villageId},'stone','extract','running',3,null)
     `.execute(tx);
       const engaged = await sql`select * from deposit_extractions`.execute(tx);
+      // The function 050 attaches, dropped since by 090.
+      await sql`create function mark_village_sync_change() returns trigger language plpgsql as 'begin return null; end'`.execute(
+        tx,
+      );
       await migrateHud(tx as unknown as Kysely<unknown>);
       expect((await sql`select resource_code,site_count,worker_cap from extraction_pools`.execute(tx)).rows).toEqual([
         { resourceCode: 'wood', siteCount: 1, workerCap: 10 },
