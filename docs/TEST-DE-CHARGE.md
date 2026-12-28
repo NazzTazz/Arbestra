@@ -933,3 +933,44 @@ Au banc local (4 gros villages, même scénario avant et après #111), une tâch
 - Les quatre PR sont mesurées ensemble, leur part n'est pas séparée.
 - En C9, la boucle des bots avait pris jusqu'à 0,3 s de retard : une petite part du gain vu par les bots vient du PC.
 - Le détail par requête sur le serveur manque : `pg_stat_statements` n'y est pas installé.
+
+## 21. Où passe le temps de PostgreSQL, puis moins de verrous, 28 décembre 2026 (C13, C14)
+
+**C13 (14 h 30 UTC)** rejoue C11 sur la même version, avec `pg_stat_statements` activé. **C14 (17 h 31 UTC)** mesure `staging-2026.12.28.2` (commit `aac6cec`, PR #113) : références de synchro des habitants notées une fois par instruction, verrou du village allégé, plus de zones pour l'économie ordinaire ([verrous](VERROUS-2026-11-04.md) §12). Même protocole, copie neuve des mêmes mondes, paliers de 10, 30 et 40 bots. C12 est écartée : les 40 bots étaient partis d'un coup après un redémarrage.
+
+| À 40 bots | C11 | C13 | C14 |
+|---|---|---|---|
+| Commandes traitées / en erreur | 739 / 0 | 737 / 0 | 746 / 0 |
+| Commandes, bots, médiane | 192 ms | 171 ms | **156 ms** |
+| Commandes, bots, p95 | 905 ms | 867 ms | **657 ms** |
+| Extraction (HUD), serveur, p95 | 838 ms | 704 ms | 374 ms |
+| Habitants (HUD), serveur, p95 | 710 ms | 637 ms | 267 ms |
+| Construction, serveur, p95 | 641 ms | 672 ms | 464 ms |
+| Terraformation, serveur, p95 | 1,20 s | 1,07 s | 0,95 s |
+| Retard du scheduler, max | 1,7 s | 3,0 s | **1,2 s** |
+| PostgreSQL pour staging | 65 % | 58 % | **52 %** |
+
+À 30 bots, le p95 passe de 526 (C11) et 421 ms (C13) à 356 ms.
+
+| Temps d'exécution SQL, 40 bots, 160 s | C13 | C14 |
+|---|---|---|
+| Total | 115,4 s | **68,7 s** |
+| Mise à jour des habitants | 20,7 s | **1,6 s** |
+| Attente et prise du verrou du village | 14,2 s | 7,7 s |
+| Verrous de zone | 7,5 s, 1,18 s au pire | **moins de 0,1 s** |
+| Journal des parcours | 4,4 s | 0,2 s |
+| Fin de construction | 9,0 s | 7,7 s |
+| Empreinte du sol | 6,7 s | 6,5 s |
+
+**Lecture.**
+- **Le temps d'exécution SQL baisse de 40 %** pour le même nombre d'appels (107 043 puis 106 517).
+- **La planification coûte 31,9 s de plus**, mesurée pour la première fois en C14 : près d'un tiers du temps de PostgreSQL ([nᵒ 124](https://github.com/NazzTazz/Arbestra/issues/124)). Cette mesure a elle-même un petit coût, absent de C13.
+- **Toutes les attentes de verrou relevées en C14 portent sur la ligne du village**, 17 en 291 relevés, contre 46 toutes sortes confondues en C13. Le plus souvent, la transaction qui bloque attend l'API ([nᵒ 28](https://github.com/NazzTazz/Arbestra/issues/28)).
+- **Suites** : fin de construction ([nᵒ 126](https://github.com/NazzTazz/Arbestra/issues/126)), empreinte du sol et relecture du monde ([nᵒ 125](https://github.com/NazzTazz/Arbestra/issues/125)), limite de mémoire de l'API ([nᵒ 127](https://github.com/NazzTazz/Arbestra/issues/127)).
+- Alpha : tous les contrôles réussis, 0,30 s au plus.
+
+**Limites.**
+- Un seul passage par version. C11 et C13, à code égal, diffèrent déjà de 38 ms au p95 et de 7 points pour PostgreSQL ; le gain de C14 au p95 est cinq fois plus grand que cet écart, celui de PostgreSQL est du même ordre.
+- Les trois changements sont mesurés ensemble.
+- **Le palier de 10 bots de C14 est écarté** : le PC était occupé jusqu'à 62 % et la boucle des bots a pris 0,8 s de retard. À 30 et 40 bots, le retard reste sous 0,25 s.
+- Un premier départ de C14 n'a envoyé aucun bot (identifiants et outil de relevé non installés). Il ne compte pas.
