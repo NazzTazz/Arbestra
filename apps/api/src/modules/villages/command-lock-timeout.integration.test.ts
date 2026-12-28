@@ -65,12 +65,12 @@ async function waitingOn(holder: number) {
   throw Error('the command never waited on the holder');
 }
 
-const post = (path: string, payload?: Record<string, unknown>) =>
+const post = (path: string, payload?: Record<string, unknown>, headers: Record<string, string> = {}) =>
   app.inject({
     method: 'POST',
     url: `/api/worlds/${slug}/villages/${villageId}/${path}`,
     cookies: { arbestra_session: token },
-    headers: { 'x-request-id': randomUUID() },
+    headers: { 'x-request-id': randomUUID(), ...headers },
     ...(payload ? { payload } : {}),
   });
 type Send = () => ReturnType<typeof post>;
@@ -145,11 +145,23 @@ it('answers 503 ECONOMY_BUSY when the village row stays held beyond the lock del
   }, /^(transactionid|tuple)$/);
 }, 60_000);
 
-it('answers 503 ECONOMY_BUSY when a zone of the village region stays held beyond the lock delay', async () => {
-  // Anchor (64, 64), chunks of 32 cells: zone (2, 2), shared by the region.
-  await cancelCase(async (tx) => {
-    await sql`select pg_advisory_xact_lock(hashtextextended(${`infrastructure:${worldId}:2:2`}, 0))`.execute(tx);
-  }, /^advisory$/);
+it('answers 503 ECONOMY_BUSY when a zone stays held beyond the lock delay', async () => {
+  // The recall of an expedition shortens its route: every zone, shared. Ordinary commands take none (§12).
+  const recall = { action: 'recall', activityId: randomUUID() };
+  const after = await busyCase(
+    async (tx) => {
+      await sql`select pg_advisory_xact_lock(hashtextextended(${`infrastructure:${worldId}:2:2`}, 0))`.execute(tx);
+    },
+    /^advisory$/,
+    () =>
+      post('science', recall, {
+        'x-arbestra-protocol': '2',
+        'x-arbestra-generation': '0',
+        'x-arbestra-command': randomUUID(),
+      }),
+  );
+  expect(after.statusCode, after.body).toBe(404);
+  expect(after.json()).toMatchObject({ code: 'EXPEDITION_NOT_FOUND' });
 }, 60_000);
 
 it('answers 503 ECONOMY_BUSY when a harvest intent waits at COMMIT for a held V2 stream, then records its replay once', async () => {
