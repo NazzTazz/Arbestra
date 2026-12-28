@@ -95,24 +95,12 @@ export function mergeCohorts(cohorts: readonly Cohort[], referenced: ReadonlySet
 /** Cohorts named by a stored reference keep their identity: a pending
  * initial departure, or the team a running workshop order continues with. */
 async function referencedCohorts(tx: Transaction<Database>, worldId: string, villageId: string) {
-  const [initial, teams] = await Promise.all([
-    tx
-      .selectFrom('exploitationOrders')
-      .select('cohortId')
-      .where('worldId', '=', worldId)
-      .where('villageId', '=', villageId)
-      .where('cohortId', 'is not', null)
-      .where('initialRemaining', '>', 0)
-      .execute(),
-    tx
-      .selectFrom('processingOrders')
-      .select('workerIds')
-      .where('worldId', '=', worldId)
-      .where('villageId', '=', villageId)
-      .where('status', 'not in', ['completed', 'cancelled'])
-      .execute(),
-  ]);
-  return new Set([...initial.map((row) => row.cohortId!), ...teams.flatMap((row) => row.workerIds)]);
+  const { rows } = await sql<{ id: string }>`
+    select cohort_id::text as id from exploitation_orders
+      where world_id=${worldId} and village_id=${villageId} and cohort_id is not null and initial_remaining>0
+    union all select unnest(worker_ids)::text from processing_orders
+      where world_id=${worldId} and village_id=${villageId} and status not in ('completed','cancelled')`.execute(tx);
+  return new Set(rows.map((row) => row.id));
 }
 
 /** The same eligibility clock as departures, without assigning beds or writing cursors. */
@@ -166,6 +154,21 @@ export function withoutAssignment(
   );
 }
 
+/** What materializeCohorts may change in a stored cohort, for comparison. */
+function cohortCursor(c: Cohort): string {
+  return JSON.stringify([
+    c.memberCount,
+    c.energy,
+    c.energyProgress,
+    c.activity,
+    c.restingSince,
+    c.foodUsedSinceRest,
+    c.energyUpdatedAt,
+    c.restBuildingId,
+    c.avoidWorksiteId,
+  ]);
+}
+
 /** The village lock and chronological reconciliation protect every cursor. */
 export async function materializeCohorts(tx: Transaction<Database>, worldId: string, villageId: string, through: Date) {
   const locked = await tx
@@ -176,6 +179,7 @@ export async function materializeCohorts(tx: Transaction<Database>, worldId: str
     .orderBy('id')
     .forUpdate()
     .execute();
+  const stored = new Map(locked.map((cohort) => [cohort.id, cohortCursor(cohort)]));
   for (const cohort of locked) {
     Object.assign(cohort, projectCohort(cohort, through));
   }
@@ -189,15 +193,17 @@ export async function materializeCohorts(tx: Transaction<Database>, worldId: str
       .where('id', 'in', merge.absorbed)
       .execute();
   // All rows were locked in canonical order above. Persist the same per-cohort
-  // projections together instead of one round trip per inhabitant group.
-  if (cohorts.length)
+  // projections together instead of one round trip per inhabitant group, and
+  // only those that moved: a second departure at the same instant writes nothing.
+  const moved = cohorts.filter((cohort) => cohortCursor(cohort) !== stored.get(cohort.id));
+  if (moved.length)
     await sql`
     update population_cohorts c set member_count=v.member_count, energy=v.energy, energy_progress=v.energy_progress,
       activity=v.activity,
       resting_since=v.resting_since, food_used_since_rest=v.food_used_since_rest,
       energy_updated_at=v.energy_updated_at, rest_building_id=v.rest_building_id, avoid_worksite_id=v.avoid_worksite_id
     from jsonb_to_recordset(${JSON.stringify(
-      cohorts.map((c) => ({
+      moved.map((c) => ({
         id: c.id,
         member_count: c.memberCount,
         energy: c.energy,

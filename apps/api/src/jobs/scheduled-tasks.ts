@@ -150,6 +150,8 @@ function processInTransaction(
     const task = await transaction
       .selectFrom('scheduledTasks')
       .selectAll()
+      // Bounds the waits of the handler below; this statement itself never waits.
+      .select(sql`set_config('lock_timeout', ${`${TASK_LOCK_TIMEOUT_MS}ms`}, true)`.as('lockTimeout'))
       .where('completedAt', 'is', null)
       .where('dueAt', '<=', sql<Date>`transaction_timestamp()`)
       .where('availableAt', '<=', sql<Date>`transaction_timestamp()`)
@@ -162,7 +164,6 @@ function processInTransaction(
 
     if (!task) return null;
     took(task);
-    await sql`select set_config('lock_timeout', ${`${TASK_LOCK_TIMEOUT_MS}ms`}, true)`.execute(transaction);
 
     const handler = handlers[task.taskType];
     // A handler that finds a trip outside its zones is rolled back to the

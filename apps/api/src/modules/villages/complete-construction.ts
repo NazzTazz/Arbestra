@@ -1,13 +1,27 @@
-import type { Transaction } from 'kysely';
+import { sql, type Expression, type SqlBool, type Transaction } from 'kysely';
 
 import type { Database } from '../../database/schema.js';
 import type { ScheduledTask } from '../../jobs/scheduled-tasks.js';
 import { beginVillageEconomy } from './reconcile-economy.js';
 
+/**
+ * A command or another notification of the village often settles a completion
+ * before its own notification is taken: one reconciliation applies everything
+ * due. Such a notification is acknowledged on this reading alone, without the
+ * village lock. It is safe outside the lock: a settled completion never comes
+ * back, one still being settled reads as due and waits for the village, and a
+ * later deadline has its own notification.
+ */
+const dueNow = (pending: Expression<SqlBool>, deadline: Expression<Date | null>) =>
+  sql<boolean>`${pending} and coalesce(${deadline}<=statement_timestamp(),false)`.as('due');
+
 export async function wakeTrade(transaction: Transaction<Database>, task: ScheduledTask): Promise<void> {
   const offer = await transaction
     .selectFrom('tradeOffers')
-    .select('villageId')
+    .select((eb) => [
+      'villageId',
+      dueNow(eb.and([eb('status', '=', 'open'), eb('oracleEligible', '=', true)]), eb.ref('oracleAt')),
+    ])
     .where('worldId', '=', task.worldId)
     .where('id', '=', task.subjectId)
     .executeTakeFirst();
@@ -15,12 +29,12 @@ export async function wakeTrade(transaction: Transaction<Database>, task: Schedu
     ? undefined
     : await transaction
         .selectFrom('tradeDeliveries')
-        .select('villageId')
+        .select((eb) => ['villageId', dueNow(eb('completedAt', 'is', null), eb.ref('dueAt'))])
         .where('worldId', '=', task.worldId)
         .where('id', '=', task.subjectId)
         .executeTakeFirst();
-  const villageId = offer?.villageId ?? delivery?.villageId;
-  if (villageId) await beginVillageEconomy(transaction, task.worldId, villageId);
+  const subject = offer ?? delivery;
+  if (subject?.due) await beginVillageEconomy(transaction, task.worldId, subject.villageId);
 }
 import { COMPLETE_GARDEN_HARVEST_TASK } from '../population/garden-harvest.js';
 import { COMPLETE_STONE_EXTRACTION_TASK } from '../deposits/stone-extractions.js';
@@ -32,58 +46,73 @@ import { POPULATION_ENERGY_TASK, cohortRestEnded, reconcileRestHousing } from '.
 export const COMPLETE_CONSTRUCTION_TASK = 'building.complete';
 export async function arrivePopulation(transaction: Transaction<Database>, task: ScheduledTask): Promise<void> {
   const village = await transaction
-    .selectFrom('villages')
-    .select('id')
+    .selectFrom('villagePopulations')
+    .select((eb) => ['villageId', dueNow(eb('nextArrivalAt', 'is not', null), eb.ref('nextArrivalAt'))])
     .where('worldId', '=', task.worldId)
-    .where('id', '=', task.subjectId)
+    .where('villageId', '=', task.subjectId)
     .executeTakeFirst();
-  if (!village) return;
-  await beginVillageEconomy(transaction, task.worldId, village.id);
+  if (village?.due) await beginVillageEconomy(transaction, task.worldId, village.villageId);
 }
 export const COMPLETE_EXPANSION_TASK = 'building-expansion.complete';
 export async function deliverMarket(transaction: Transaction<Database>, task: ScheduledTask): Promise<void> {
   const exchange = await transaction
     .selectFrom('marketExchanges')
-    .select('villageId')
+    .select((eb) => ['villageId', dueNow(eb('completedAt', 'is', null), eb.ref('completesAt'))])
     .where('worldId', '=', task.worldId)
     .where('id', '=', task.subjectId)
     .executeTakeFirst();
-  if (exchange) await beginVillageEconomy(transaction, task.worldId, exchange.villageId);
+  if (exchange?.due) await beginVillageEconomy(transaction, task.worldId, exchange.villageId);
 }
 export async function completeProcessing(transaction: Transaction<Database>, task: ScheduledTask): Promise<void> {
   const lot = await transaction
     .selectFrom('processingLots')
-    .select('villageId')
+    .select((eb) => ['villageId', dueNow(eb('completedAt', 'is', null), eb.ref('completesAt'))])
     .where('worldId', '=', task.worldId)
     .where('id', '=', task.subjectId)
     .executeTakeFirst();
-  if (lot) await beginVillageEconomy(transaction, task.worldId, lot.villageId);
+  if (lot?.due) await beginVillageEconomy(transaction, task.worldId, lot.villageId);
 }
 export { COMPLETE_GARDEN_HARVEST_TASK };
 export { COMPLETE_STONE_EXTRACTION_TASK };
 export { WAKE_EXTRACTION_WORKSITE_TASK };
 
 export async function completeConstruction(transaction: Transaction<Database>, task: ScheduledTask): Promise<void> {
+  // A finished building only matters to science for a university, or when the
+  // village already contributes to a programme.
   const building = await transaction
     .selectFrom('buildings')
-    .select('villageId')
+    .select((eb) => [
+      'villageId',
+      dueNow(eb('status', '=', 'under-construction'), eb.ref('constructionCompletesAt')),
+      eb
+        .or([
+          eb('buildingType', '=', 'university'),
+          eb.exists(
+            eb
+              .selectFrom('scienceContributions')
+              .select('programCode')
+              .whereRef('scienceContributions.worldId', '=', 'buildings.worldId')
+              .whereRef('scienceContributions.villageId', '=', 'buildings.villageId'),
+          ),
+        ])
+        .as('science'),
+    ])
     .where('worldId', '=', task.worldId)
     .where('id', '=', task.subjectId)
     .executeTakeFirst();
-  if (building) {
-    const economy = await beginVillageEconomy(transaction, task.worldId, building.villageId);
-    await admitScience(transaction, economy);
-  }
+  if (!building || (!building.due && !building.science)) return;
+  const economy = await beginVillageEconomy(transaction, task.worldId, building.villageId);
+  if (building.science) await admitScience(transaction, economy);
 }
 
 export async function completeExpansion(transaction: Transaction<Database>, task: ScheduledTask): Promise<void> {
   const expansion = await transaction
     .selectFrom('buildingExpansions')
-    .select('villageId')
+    .select((eb) => ['villageId', dueNow(eb('status', '=', 'under-construction'), eb.ref('completesAt'))])
     .where('worldId', '=', task.worldId)
     .where('id', '=', task.subjectId)
     .executeTakeFirst();
-  if (expansion) await beginVillageEconomy(transaction, task.worldId, expansion.villageId);
+  if (expansion?.due) await beginVillageEconomy(transaction, task.worldId, expansion.villageId);
 }
 
 export async function completeGardenHarvest(transaction: Transaction<Database>, task: ScheduledTask): Promise<void> {

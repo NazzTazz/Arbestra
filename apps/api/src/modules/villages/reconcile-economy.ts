@@ -235,10 +235,10 @@ export async function beginVillageEconomy(
   reconciliationBudget?: ReconciliationBudget,
 ): Promise<VillageEconomy & { catchup?: ReconciliationProgress }> {
   return devTime('economy', async () => {
-    await devTime('village_lock', () =>
+    const village = await devTime('village_lock', () =>
       transaction
         .selectFrom('villages')
-        .select('id')
+        .select(['id', 'economyActivatedAt'])
         .where('worldId', '=', worldId)
         .where('id', '=', villageId)
         .forUpdate()
@@ -273,25 +273,25 @@ export async function beginVillageEconomy(
         ...(depositFeatureId ? [depositFeatureId.toLowerCase()] : []),
       ]),
     ]);
-    // Read after waiting for the village lock: transaction_timestamp may be stale.
-    const through =
-      sharedThrough ??
-      (await transaction.selectNoFrom(sql<Date>`statement_timestamp()`.as('through')).executeTakeFirstOrThrow())
-        .through;
+    // H is read after waiting for the village lock: transaction_timestamp may
+    // be stale. The same statement keeps it for every resource read of the
+    // command/snapshot, and reads the deposits of the lots due at H. H has the
+    // precision of a JS date, so the setting and the returned date are equal.
+    const { through, dueDeposits } = (
+      await sql<{ through: Date; dueDeposits: string[] }>`
+        with h as materialized (
+          select date_trunc('milliseconds',coalesce(${sharedThrough ?? null}::timestamptz,statement_timestamp())) as at
+        ) select h.at as through,
+          set_config('arbestra.economy_through',to_char(h.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),true),
+          array(select e.feature_id::text from deposit_extractions e
+            where e.world_id=${worldId} and e.village_id=any(${lockedPeers}::uuid[])
+              and e.status='in-progress' and e.completes_at<=h.at) as due_deposits
+        from h`.execute(transaction)
+    ).rows[0]!;
     const economy = { worldId, villageId, through };
-    // Project every resource read in the command/snapshot at the same post-lock H.
-    await sql`select set_config('arbestra.economy_through',${through.toISOString()},true)`.execute(transaction);
-    const dueDeposits = await transaction
-      .selectFrom('depositExtractions')
-      .select('featureId')
-      .where('worldId', '=', worldId)
-      .where('villageId', 'in', lockedPeers)
-      .where('status', '=', 'in-progress')
-      .where('completesAt', '<=', through)
-      .execute();
     const depositIds = [
       ...new Set([
-        ...dueDeposits.map((row) => row.featureId),
+        ...dueDeposits,
         ...worksiteTargets.map((row) => row.featureId),
         ...targetFeatureIds.map((id) => id.toLowerCase()),
         ...(depositFeatureId ? [depositFeatureId.toLowerCase()] : []),
@@ -328,13 +328,7 @@ export async function beginVillageEconomy(
         .execute();
     const catchup = await reconcileVillageEconomy(transaction, economy, reconciliationBudget);
     if (!catchup.complete) return { ...economy, catchup };
-    const version = await transaction
-      .selectFrom('villages')
-      .select('economyActivatedAt')
-      .where('worldId', '=', worldId)
-      .where('id', '=', villageId)
-      .executeTakeFirstOrThrow();
-    if (!version.economyActivatedAt) {
+    if (!village.economyActivatedAt) {
       // Old rates remain in the catalogue exclusively for this historical settlement.
       await materializeVillageResource(transaction, worldId, villageId, 'wood', through);
       await transaction
