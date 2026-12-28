@@ -16,8 +16,7 @@ Ce fichier décrit les environnements et les repères durables. **Le travail à 
 ## Point de reprise (27 décembre, après la livraison de l'alpha)
 
 - **Alpha `2026.12.27.1` livrée** le 27 décembre : chargement plus court et barre de chargement ([nᵒ 12](https://github.com/NazzTazz/Arbestra/issues/12)), gels de la scène ([nᵒ 74](https://github.com/NazzTazz/Arbestra/issues/74)).
-- **À reprendre en premier** : les requêtes de démarrage ([nᵒ 12](https://github.com/NazzTazz/Arbestra/issues/12)) : 69 requêtes SQL à la première lecture du village, coût d'une connexion neuve.
-- **Ensuite** : l'ordre de la [feuille de route](docs/ROADMAP-2027.md), §4.
+- **À reprendre en premier** : l'étape 1 de la [feuille de route](docs/ROADMAP-2027.md), revue le 28 décembre.
 
 ## Environnements
 
