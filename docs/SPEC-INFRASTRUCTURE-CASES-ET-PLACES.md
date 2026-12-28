@@ -23,6 +23,7 @@ L'infrastructure est aujourd'hui globalement inutilisable en jeu. La subdivision
 11. **Éléments modulaires** (28 décembre) : fontaine, statue, buissons, braseros restent des éléments séparés. Aucun n'en contient un autre : la fontaine n'apporte pas ses braseros.
 12. **Partage** (30 octobre, précisé le 28 décembre) : un joueur propose sa place aux autres. Chacun peut la poser **telle quelle** ou en **dériver une nouvelle**.
 13. **Passage garanti par les ancrages** (28 décembre) : un ancrage **central** reçoit un grand élément (fontaine, statue), des ancrages **périphériques** ne reçoivent que des petits (buisson, brasero). Chaque ancrage a une emprise maximale. Voir §6.2.
+14. **Bande de plantation** (29 décembre) : le pourtour d'une place 3 × 3 est découpé en quarts de case, pour composer des haies continues. La case du milieu de chaque côté reste toujours libre. Voir §6.2.
 
 ## 3. Existant (lecture du code, 30 octobre)
 
@@ -178,15 +179,20 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 
 **Validé** : la taille de l'élément décide de l'ancrage qui l'accepte. Comme un élément bloque physiquement le passage (§5, O4), c'est cette règle qui garantit qu'une place reste traversable, quel que soit l'assemblage choisi. Il n'y a donc aucun trajet à vérifier quand un joueur compose sa place.
 
-Emprises et positions **proposées**, à éprouver dans la factory :
+**Validé le 29 décembre : la bande de plantation.** Des ancrages espacés d'une case ne permettent pas une haie continue. Le pourtour d'une place 3 × 3 est donc une bande d'un quart de case de large, à l'intérieur du bord, découpée en **quarts de case** :
 
-| Place | Ancrage central | Emprise max. au centre | Ancrages périphériques | Emprise max. autour | Passage autour du centre |
+- chaque emplacement reçoit un élément d'un quart de case au plus : buisson cube, rond ou quart de rond, brasero ;
+- la **case du milieu de chaque côté** n'a aucun emplacement : quatre entrées d'une case sont garanties ;
+- chaque coin compte donc sept emplacements, l'angle et trois de chaque côté, soit **28** pour la place ;
+- chaque coin a en plus un **ancrage intérieur**, pour une boule ou un brasero, soit 4.
+
+| Place | Ancrage central | Emprise max. au centre | Bande de plantation | Ancrages intérieurs | Passage autour du centre |
 |---|---|---|---|---|---|
-| Placette 2 × 2 | le sommet commun aux 4 cases | 0,5 case | les 8 sommets du pourtour | 0,5 case | 0,5 case |
-| Place 3 × 3 | le centre de la case du milieu | 1 case | les 12 sommets du pourtour | 0,5 case | 0,75 case |
+| Place 3 × 3 (bande **validée**) | le centre de la case du milieu | 1 case | 28 emplacements | 4 | 0,7 case au moins |
+| Placette 2 × 2 (**proposé**) | le sommet commun aux 4 cases | 0,5 case | 12 emplacements, 3 par coin | aucun | 0,5 case |
 
-- Un villageois fait environ 0,2 case de large. Le passage est compté entre un élément central et un élément périphérique à leur taille maximale. Entre deux éléments périphériques voisins, il reste toujours au moins 0,5 case pour entrer.
-- Les ancrages périphériques sont aux **sommets** des cases, comme les ancrages de route (§5) : une route qui arrive au milieu d'un côté de case n'est jamais bouchée.
+- Un villageois fait environ 0,2 case de large. Sur la placette, une entrée d'une case reste libre au milieu de chaque côté.
+- Une route se raccorde aux entrées. Une route qui arrive sur une case d'angle se heurte à la haie, si le joueur y en a planté une : l'aperçu de pose doit montrer les entrées.
 - La fontaine modélisée le 28 décembre fait 0,98 case de large : elle va sur la place 3 × 3. Une placette demanderait une fontaine plus petite.
 - La case centrale d'une place 3 × 3 occupée par un grand élément n'est plus traversable ; les villageois en font le tour. Les autres cases restent préférées comme une route.
 - L'emprise est portée par l'élément et vérifiée par le serveur. Un élément trop grand est refusé ; l'éditeur ne le propose pas sur cet ancrage.
