@@ -1057,3 +1057,20 @@ Vérification sur une copie locale de l'alpha, quatre villages de 129 à 7 357 e
 - **Le p95 à 10 bots ne bouge pas** : c'est le premier devis après le redémarrage de l'API, qui charge encore la géographie (1,9 et 2,1 s). Les douze autres prennent de 0,3 à 0,9 s.
 - **Un monde seul profitera moins de ce gain** : avec deux mondes ou moins, la géographie restait déjà en mémoire après le premier devis.
 - L'objectif du [nᵒ 64](https://github.com/NazzTazz/Arbestra/issues/64) (p95 sous 0,5 s à 10 bots) n'est pas atteint.
+
+### 23.1 La géographie chargée au démarrage (C21, C22)
+
+**C21 (21 h 07 UTC)** et **C22 (21 h 23 UTC)** mesurent `staging-2026.12.28.5` (commit `b97bac0`, PR #135), même protocole. Les workers de trajets chargent la géographie avant que l'API n'écoute. Aucune erreur pendant les paliers ; l'alpha a répondu 200 à chaque relevé.
+
+| Devis de trajet | C19 et C20 | **C21 et C22** |
+|---|---|---|
+| Premier devis après le redémarrage | 1 873 et 2 140 ms | **762 et 836 ms** |
+| 10 bots, médiane / p95 | 512 / 2 140 ms (14 devis) | 578 / **852 ms** (14 devis) |
+| 30 bots, médiane / p95 | 595 / 1 131 ms (27 devis) | 585 / 992 ms (26 devis) |
+| 40 bots, médiane / p95 | 583 / 977 ms (48 devis) | 603 / 921 ms (48 devis) |
+
+- **Le premier devis n'est plus à part.** Les devis courants ne changent pas, comme attendu.
+- L'API démarre en 5 s environ (trois redémarrages : 4,8, 5,0 et 5,3 s). La durée d'avant n'a pas été relevée.
+- Mémoire au plus : 572 et 524 Mo, aucun dépassement de la limite souple.
+- **Objectif du nᵒ 64** (p95 sous 0,5 s à 10 bots, sous 1 s à 20) : manqué à 10 bots. À 20, palier non mesuré ; le p95 reste juste sous 1 s à 30 et à 40 bots.
+- **Ce qui reste d'un devis courant n'est pas expliqué** : environ 0,4 s hors base sur staging. En local, avec un seul monde, le calcul du trajet prend 72 à 143 ms en tout, base comprise. Un worker ne garde l'état du sol que de quatre mondes, et la campagne en utilise cinq : piste non vérifiée.
