@@ -52,7 +52,7 @@ Les quêtes suivent le spawn dans le parcours standard et accompagnent la décou
 
 ### Pistes retenues, à spécifier
 
-- Une mauvaise humeur non apaisée, notamment faute de carottes, peut conduire au refus des activités les plus dures : combat et pierre.
+- Une mauvaise humeur non apaisée, notamment faute de carottes, peut conduire au refus des activités les plus dures : combat, pierre et coupe de bois (bois ajouté par Tristan le 28 décembre 2026 ; liste à ajuster à l'usage).
 - Un mécontentement extrême peut conduire à partir et s'installer dans un autre village. Le départ est exceptionnel, pas la conséquence ordinaire d'un repas manqué.
 
 ### Questions ouvertes
@@ -69,7 +69,7 @@ Récolte par parcelle par clic maintenu et glissement, un habitant par parcelle,
 
 L'Oracle est la sortie privilégiée des astuces et du tutoriel, avec humour et contexte. Il explique les règles par leurs conséquences observables sans exiger des personnages persistants individuels.
 
-Exemple donné par Tristan : « J'ai entendu dire que Jean-michel a refusé d'aller couper du bois l'autre jour, parce qu'il avait l'estomac vide. Quelle indignité ! » Ce texte illustre le ton ; il n'ajoute pas la coupe de bois à la liste arrêtée des refus.
+Exemple donné par Tristan : « J'ai entendu dire que Jean-michel a refusé d'aller couper du bois l'autre jour, parce qu'il avait l'estomac vide. Quelle indignité ! » Ce texte illustre le ton.
 
 L'Oracle aide en cas de blocage et célèbre les accomplissements implicites. Détection du blocage, fréquence des interventions, textes définitifs et présence éventuelle d'une jauge de satisfaction restent ouverts.
 
