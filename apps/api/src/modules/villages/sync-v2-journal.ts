@@ -1,4 +1,5 @@
 import { sql, type Transaction } from 'kysely';
+import { prepared } from '../../database/prepared.js';
 import type { Database } from '../../database/schema.js';
 import type { SyncEntityReference } from './sync-v2-readers.js';
 
@@ -70,7 +71,7 @@ export async function readJournalSelection(
       dependencies: SyncDependency[];
       batchId: string | null;
     }>`
-    select revision::text,changes,dependencies,dependencies_batch_id::text as "batchId" from game_sync_changes
+    select ${prepared('journal-changes')} revision::text,changes,dependencies,dependencies_batch_id::text as "batchId" from game_sync_changes
     where world_id=${worldId} and stream_kind=${scope.kind} and scope_key=${scope.key} and epoch=${counter.epoch}::uuid
       and revision>${base.revision}::bigint and revision<=${counter.revision}::bigint order by revision limit 10001`.execute(
       tx,
@@ -145,7 +146,9 @@ export async function readSubscribedJournal(
   const wanted = new Map(subscriptions.map((subscription) => [key(subscription.scope), subscription]));
   if (wanted.size !== subscriptions.length) throw Error('Duplicate synchronization subscription');
   const rows = (
-    await sql<Counter & SyncScope>`select s.stream_kind as kind,s.scope_key as key,s.epoch::text,s.revision::text,
+    await sql<
+      Counter & SyncScope
+    >`select ${prepared('journal-streams')} s.stream_kind as kind,s.scope_key as key,s.epoch::text,s.revision::text,
       s.retained_from::text as "retainedFrom" from game_sync_streams s
     join jsonb_to_recordset(${JSON.stringify(subscriptions.map((subscription) => subscription.scope))}::jsonb) r(kind text,key text)
       on r.kind=s.stream_kind and r.key=s.scope_key where s.world_id=${worldId}`.execute(tx)

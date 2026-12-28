@@ -1,4 +1,5 @@
 import { devTime } from '../operations/dev-timing.js';
+import { prepared } from '../../database/prepared.js';
 import { advancePopulationGrowth } from '../population/growth.js';
 import { reconcileRestHousing } from '../population/work.js';
 import { sql, type Transaction } from 'kysely';
@@ -125,7 +126,7 @@ export async function readDueVillageTransitions(
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 65))
     throw Error('Invalid transition limit');
   const { worldId, villageId, through } = economy;
-  const result = await sql<DueTransition>`select * from (
+  const result = await sql<DueTransition>`select ${prepared('due-transitions')} * from (
     select id, construction_completes_at as through, 'construction'::text as type from buildings
       where world_id=${worldId} and village_id=${villageId} and status='under-construction' and construction_completes_at<=${through}
     union all select id, completes_at, 'expansion' from building_expansions
@@ -227,10 +228,12 @@ export async function beginVillageEconomy(
     const worksiteTargets = await transaction
       .selectFrom('extractionWorksiteTargets')
       .innerJoin('extractionWorksites', 'extractionWorksites.id', 'extractionWorksiteTargets.worksiteId')
+      .modifyFront(prepared('prelocked-targets'))
       .select('extractionWorksiteTargets.featureId')
       .where('extractionWorksiteTargets.worldId', '=', worldId)
       .where('extractionWorksiteTargets.villageId', 'in', lockedPeers)
-      .where('extractionWorksiteTargets.status', '=', 'pending')
+      // A literal state: a shared plan can then use the partial index.
+      .where('extractionWorksiteTargets.status', '=', sql.lit('pending'))
       // A resume command can admit a new lot in this same transaction. Prelock
       // paused targets before that command, in the same order as running ones.
       .where((eb) =>

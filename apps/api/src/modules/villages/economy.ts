@@ -1,4 +1,5 @@
 import { sql, type Transaction } from 'kysely';
+import { prepared } from '../../database/prepared.js';
 
 import type { Database } from '../../database/schema.js';
 
@@ -136,7 +137,7 @@ export async function projectVillageResources(
     productionPerHour: string;
     productionUpdatedAt: Date | null;
   }>`
-  select r.resource_code as code, t.display_name, t.icon_key,
+  select ${prepared('village-resources')} r.resource_code as code, t.display_name, t.icon_key,
    (r.amount + case when f.production_updated_at is null or f.remainder is null or p.rate=0 then 0
     else floor(f.remainder + p.rate * extract(epoch from (greatest(${through}::timestamptz,f.production_updated_at)-f.production_updated_at))/3600) end)::text as amount,
    p.rate::text as production_per_hour,

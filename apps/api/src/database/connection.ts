@@ -2,6 +2,7 @@ import { CamelCasePlugin, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { instrumentDevDriver } from '../modules/operations/dev-timing.js';
 
+import { PreparingClient } from './prepared.js';
 import type { Database } from './schema.js';
 
 const { Pool } = pg;
@@ -20,6 +21,7 @@ export function createDatabase(
   // Reserve two of the previous ten application connections for observation;
   // the scheduler has its own pool (SCHEDULER_POOL_SIZE, server.ts).
   const pool = new Pool({
+    Client: PreparingClient,
     connectionString: databaseUrl,
     max: options?.max ?? (options?.observation ? 2 : 8),
     // Game statements are short but composite: their estimated cost can cross

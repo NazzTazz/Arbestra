@@ -970,7 +970,45 @@ Au banc local (4 gros villages, même scénario avant et après #111), une tâch
 - Alpha : tous les contrôles réussis, 0,30 s au plus.
 
 **Limites.**
-- Un seul passage par version. C11 et C13, à code égal, diffèrent déjà de 38 ms au p95 et de 7 points pour PostgreSQL ; le gain de C14 au p95 est cinq fois plus grand que cet écart, celui de PostgreSQL est du même ordre.
+- Un seul passage par version. **Le gain au p95 n'est pas établi** : deux passages de plus sur la même version donnent 615 puis 959 ms (§22). Celui du temps d'exécution SQL se confirme.
 - Les trois changements sont mesurés ensemble.
 - **Le palier de 10 bots de C14 est écarté** : le PC était occupé jusqu'à 62 % et la boucle des bots a pris 0,8 s de retard. À 30 et 40 bots, le retard reste sous 0,25 s.
 - Un premier départ de C14 n'a envoyé aucun bot (identifiants et outil de relevé non installés). Il ne compte pas.
+
+## 22. L'écart normal entre deux passages, et la planification, 28 décembre 2026 (C15, C16)
+
+**C15 (18 h 06 UTC)** et **C16 (18 h 22 UTC)** rejouent C14 à l'identique : même version (`staging-2026.12.28.2`), copie neuve des mêmes mondes à chaque fois, `track_planning` activé puis retiré. Zéro erreur ; PC à 19 % au plus, boucle des bots sous 0,12 s de retard.
+
+| À 40 bots, même code | C14 | C15 | C16 |
+|---|---|---|---|
+| Commandes, bots, médiane | 156 ms | 130 ms | 150 ms |
+| Commandes, bots, p95 | 657 ms | 615 ms | **959 ms** |
+| Retard du scheduler, max | 1,2 s | 0,6 s | 1,5 s |
+| PostgreSQL pour staging | 52 % | 50 % | 51 % |
+| Exécution SQL, 160 s | 68,7 s | 64,8 s | 73,2 s |
+| Planification, 160 s | 31,9 s | **29,9 s** | **31,8 s** |
+| Dépassements de la limite de mémoire souple | 113 | 36 | 159 |
+
+**Lecture.**
+- **Le p95 varie de plus de 50 % à code égal.** Un seul passage ne permet pas de juger un gain au p95. Le temps SQL, la planification et la part de PostgreSQL sont bien plus stables : ce sont eux qu'il faut comparer.
+- **La planification pèse environ 30 s à chaque fois**, soit près d'un cinquième d'un cœur. Douze textes sur 640 en font la moitié.
+- Le passage au plus mauvais p95 est aussi celui où l'API a le plus dépassé sa limite de mémoire. Trois points ne prouvent pas un lien ([nᵒ 127](https://github.com/NazzTazz/Arbestra/issues/127)).
+
+### 22.1 Requêtes préparées
+
+Dix lectures fréquentes portent une marque (`apps/api/src/database/prepared.ts`) et partent sous un nom : PostgreSQL peut alors garder un plan commun. Il ne le fait qu'après cinq appels, et seulement s'il l'estime aussi bon.
+
+Vérification sur une copie locale de l'alpha, quatre villages de 129 à 7 357 extractions, en alternant du plus petit au plus gros. Temps au village géant, planification comprise :
+
+| Requête | Plan à chaque appel | Plan commun |
+|---|---|---|
+| Cibles à envoyer d'un groupe (234 en attente) | 2,3 ms | 1,2 ms |
+| Échéances dues | 1,8 ms | 0,5 ms |
+| Ressources du village | 2,1 ms | 0,6 ms |
+| Gisement | 1,3 ms | 0,3 ms |
+| Accès au village | 0,5 ms | 0,1 ms |
+| Équipes au travail | 0,7 ms | 0,1 ms |
+
+- **Un état écrit en paramètre rend le plan commun dangereux** : il ne peut plus utiliser un index partiel. « Équipes au travail » passait de 0,04 à 12,3 ms au village géant. Les états de ces requêtes sont donc des constantes ; un test le vérifie.
+- **Les parcelles de jardin sont restées comme avant** : le plan commun est deux fois plus lent pour un petit village.
+- Pour marquer une autre requête : fréquente, plus longue à planifier qu'à exécuter, et vérifiée sur le plus gros village.
