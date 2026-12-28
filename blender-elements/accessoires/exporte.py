@@ -22,4 +22,6 @@ def pose(nom, x, y, quarts):
 for nom in mailles: sort(nom, [pose(nom, 0, 0, 0)])
 centre = fontaine.construit(bpy.context.collection)
 sort('fontaine', centre)
-sort('essai-jardin', [pose(*place) for place in buissons.jardin()] + centre)
+sort('essai-jardin', [pose(nom + '-pres', *place) for nom, *place in buissons.jardin()] + centre)
+sort('essai-jardin-loin', [pose(*place) for place in buissons.jardin()] + centre)
+for nom, m in mailles.items(): print(nom, sum(len(f.vertices) - 2 for f in m.polygons), 'triangles')

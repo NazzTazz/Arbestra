@@ -1,6 +1,7 @@
 """Buissons taillés pour Arbestra (Blender 5.2). 1 unité = 1 m, une case = 2,5 m.
 Le cube et le quart de rond ont la même largeur (un quart de case) et des faces de contact planes :
-posés côte à côte, ils forment une haie continue qui peut tourner. Couleurs de sommets, aucune texture."""
+posés côte à côte, ils forment une haie continue qui peut tourner. Couleurs de sommets, aucune texture.
+Deux niveaux : `-pres`, un cœur sombre habillé de feuilles (la recette des fanes du kit V8), et le volume lisse au-delà."""
 import bpy, math, random
 COTE, HAUT = .625, .58
 VERTS = ['3d6a34', '47773b', '34602e', '528544', '406f37']
@@ -60,10 +61,64 @@ def boule():
             else: p.tri(a, b, d); p.tri(b, c, d)
     return p
 
+# --- Niveau proche : un cœur sombre et de petites feuilles pliées, sombres à la base, claires à la pointe.
+JEUNES = ['5f9348', '6d9c4b']
+def norme(a): l = math.sqrt(sum(x * x for x in a)) or 1; return tuple(x / l for x in a)
+def croix(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+class Feuillu(Buisson):
+    def __init__(s, graine): super().__init__(graine); s.coins = {}
+    def coeur(s, *pts):
+        i = len(s.v); s.v += pts; s.f.append(tuple(range(i, i + len(pts)))); s.c.append(hexa('3a6831', .78 + .2 * sum(q[2] for q in pts) / len(pts) / HAUT))
+    def feuille(s, base, n, leve=(.10, .36), pied=-.012):
+        """Losange plié sur sa nervure (2 triangles), couché vers l'extérieur et plutôt vers le haut."""
+        r = s.r; t = norme(tuple(r.gauss(0, 1) for _ in range(3))); k = sum(t[i] * n[i] for i in range(3))
+        t = norme(tuple(t[i] - k * n[i] + (.7 if i == 2 else 0) * (1 - abs(n[2])) for i in range(3)))
+        lv = r.uniform(*leve); d = norme(tuple(t[i] + lv * n[i] for i in range(3))); w = norme(croix(n, d)); up = norme(croix(d, w))
+        L, W = r.uniform(.105, .145), r.uniform(.09, .12); b = tuple(base[i] + pied * n[i] for i in range(3))
+        pt = lambda a, c, h: tuple(max(q, .002) if i == 2 else q for i, q in enumerate(b[i] + a * L * d[i] + c * W * w[i] + h * up[i] for i in range(3)))   # jamais sous le sol
+        A, G, P, D = pt(0, 0, 0), pt(.6, .5, -.016), pt(1, 0, -.008), pt(.6, -.5, -.016)
+        teinte = r.choice(VERTS + (JEUNES if r.random() < .5 else [])); h = (.84 + .30 * max(0, base[2]) / HAUT + .12 * max(0, n[2])) * r.uniform(.92, 1.08)
+        for tri, tons in (((A, D, P), (.70, .98, 1.20)), ((A, P, G), (.70, 1.20, 1.06))):
+            i = len(s.v); s.v += tri; s.f.append((i, i + 1, i + 2)); s.c.append(None); s.coins[len(s.f) - 1] = [hexa(teinte, h * q) for q in tons]
+    def seme(s, pt, n, nu, nv):
+        """Une feuille par case d'une grille, décalée au hasard : couverture régulière sans alignement visible."""
+        for i in range(nu):
+            for j in range(nv):
+                u, v = (i + s.r.uniform(.1, .9)) / nu, (j + s.r.uniform(.1, .9)) / nv; s.feuille(pt(u, v), n(u, v), (.16, .42), .008)   # face plane : posée dessus, pas dedans
+
+def cube_pres():
+    p = Feuillu(21); h, H = COTE / 2, HAUT - .02
+    for k in range(4):
+        c, w = round(math.cos(k * math.pi / 2)), round(math.sin(k * math.pi / 2)); T = lambda x, y, z, c=c, w=w: (x * c - y * w, x * w + y * c, z)
+        p.coeur(T(h, -h, 0), T(h, h, 0), T(h, h, H), T(h, -h, H)); p.seme(lambda u, v, T=T: T(h, -h + COTE * u, .86 * H * v), lambda u, v, T=T: T(1, 0, 0), 8, 7)
+    p.coeur((-h, -h, H), (h, -h, H), (h, h, H), (-h, h, H)); p.seme(lambda u, v: (-h + COTE * u, -h + COTE * v, H), lambda u, v: (0, 0, 1), 10, 10); return p
+def quart_pres():
+    p = Feuillu(22); h, H, m = COTE / 2, HAUT - .02, 6; arc = lambda t, r: (-h + COTE * r * math.cos(t * math.pi / 2), -h + COTE * r * math.sin(t * math.pi / 2))
+    p.coeur((-h, -h, 0), (h, -h, 0), (h, -h, H), (-h, -h, H)); p.seme(lambda u, v: (-h + COTE * u, -h, .86 * H * v), lambda u, v: (0, -1, 0), 8, 7)
+    p.coeur((-h, h, 0), (-h, -h, 0), (-h, -h, H), (-h, h, H)); p.seme(lambda u, v: (-h, h - COTE * u, .86 * H * v), lambda u, v: (-1, 0, 0), 8, 7)
+    for k in range(m):
+        a, b = arc(k / m, 1), arc((k + 1) / m, 1); p.coeur((*a, 0), (*b, 0), (*b, H), (*a, H)); p.coeur((-h, -h, H), (*a, H), (*b, H))
+    p.seme(lambda u, v: (*arc(u, 1), .86 * H * v), lambda u, v: (math.cos(u * math.pi / 2), math.sin(u * math.pi / 2), 0), 11, 7)
+    p.seme(lambda u, v: (*arc(u, math.sqrt(v)), H), lambda u, v: (0, 0, 1), 8, 8); return p
+def boule_pres():
+    p = Feuillu(23); R, z0, n, m = .30, .25, 10, 5; bas = -math.asin(z0 / R)
+    P = lambda a, t: (R * math.cos(a) * math.cos(t), R * math.cos(a) * math.sin(t), z0 + R * math.sin(a))
+    for j in range(m):
+        a, b = (bas + (math.pi / 2 - bas) * (j + d) / m for d in (0, 1))
+        for k in range(n):
+            t, u = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+            p.coeur(P(a, t), P(a, u), P(b, u), P(b, t)) if j < m - 1 else p.coeur(P(a, t), P(a, u), P(math.pi / 2, 0))
+    N = 215                                                # spirale de Fibonacci : feuilles réparties également
+    for i in range(N):
+        z = math.sin(bas) + (1 - math.sin(bas)) * (i + .5) / N; t = i * math.pi * (3 - math.sqrt(5)); a = math.asin(z)
+        q = P(a, t); p.feuille(q, (math.cos(a) * math.cos(t), math.cos(a) * math.sin(t), z))
+    return p
+
 def maille(nom, p, mat):
     d = bpy.data.meshes.new(nom); d.from_pydata(p.v, [], p.f); a = d.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
     for f in d.polygons:
-        for i in f.loop_indices: a.data[i].color = p.c[f.index]
+        coins = getattr(p, 'coins', {}).get(f.index)
+        for j, i in enumerate(f.loop_indices): a.data[i].color = coins[j] if coins else p.c[f.index]
     d.color_attributes.active_color = a; d.materials.append(mat); return d
 def matiere():
     m = bpy.data.materials.new('feuillage'); m.use_backface_culling = True; m.use_nodes = True
@@ -72,7 +127,9 @@ def matiere():
             x.inputs['Base Color'].default_value = (1, 1, 1, 1); x.inputs['Roughness'].default_value = 1
     return m
 def mailles():
-    m = matiere(); return {n: maille(n, f(), m) for n, f in (('buisson-cube', cube), ('buisson-rond', boule), ('buisson-quart', quart))}
+    m = matiere(); return {n: maille(n, f(), m) for n, f in (
+        ('buisson-cube', cube), ('buisson-rond', boule), ('buisson-quart', quart),
+        ('buisson-cube-pres', cube_pres), ('buisson-rond-pres', boule_pres), ('buisson-quart-pres', quart_pres))}
 
 def jardin():
     """Essai de composition sur une place 3 × 3 : (forme, x, y, quarts de tour)."""
