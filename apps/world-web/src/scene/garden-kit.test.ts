@@ -194,3 +194,16 @@ it('takes the tufts in the gardener’s serpentine during a harvest, without a c
     counts(gardenInstances(kit, [plot('a', 0, 0, { stage: 1, harvest: { stage: 7, remaining: 7 } })], new Map())),
   ).toEqual({ LOINTAIN_STADE_1: 1 });
 });
+
+it('gives the near soil the sRGB colour of the far texture', () => {
+  const soil = kit.geometries.vertexData.find((g) => g.id === 'SOCLE#0')!,
+    sum = [0, 0, 0];
+  let count = 0;
+  for (let i = 0; i < soil.normals!.length / 3; i++) {
+    if (soil.normals![i * 3 + 1]! < 0.5) continue;
+    count++;
+    for (let c = 0; c < 3; c++) sum[c]! += soil.colors![i * 4 + c]! * 255;
+  }
+  // Mean soil of garden-lointain, read from the PNG: 95, 60, 36.
+  [95, 60, 36].forEach((far, c) => expect(Math.abs(sum[c]! / count - far)).toBeLessThan(6));
+});
