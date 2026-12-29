@@ -34,6 +34,7 @@ import {
 import {
   arriveAt,
   expeditionIds,
+  leaveAt,
   luggageOf,
   planVisit,
   readCamps,
@@ -405,12 +406,23 @@ export async function arriveScienceVisitAt(tx: Transaction<Database>, economy: V
 }
 
 /** Called in chronological order with the village's other due transitions. */
+export async function leaveScienceVisitAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
+  await lockScience(tx, economy);
+  const activityId = await leaveAt(tx, economy, id, at);
+  return activityId ? expeditionDeadlines(tx, economy, activityId) : [];
+}
+
+/** Called in chronological order with the village's other due transitions. */
 export async function reachScienceStageAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
   await lockScience(tx, economy);
   return (await reachStageAt(tx, economy, id, at)) ? expeditionDeadlines(tx, economy, id) : [];
 }
 
-export type ExpeditionDeadline = { id: string; type: 'science' | 'science-stage' | 'science-visit'; through: Date };
+export type ExpeditionDeadline = {
+  id: string;
+  type: 'science' | 'science-stage' | 'science-visit' | 'science-departure';
+  through: Date;
+};
 /** What an expedition still has to live, each with its notification. */
 async function expeditionDeadlines(tx: Transaction<Database>, economy: VillageEconomy, activityId: string) {
   const row = await tx
@@ -423,6 +435,8 @@ async function expeditionDeadlines(tx: Transaction<Database>, economy: VillageEc
     deadlines: ExpeditionDeadline[] = [{ id: activityId, type: 'science', through: row.completesAt }];
   if (row.stageAt) deadlines.push({ id: activityId, type: 'science-stage', through: row.stageAt });
   if (visit?.status === 'planned') deadlines.push({ id: visit.id, type: 'science-visit', through: visit.arrivesAt });
+  if (visit?.status === 'arrived' && !visit.settledAt)
+    deadlines.push({ id: visit.id, type: 'science-departure', through: visit.leavesAt! });
   for (const deadline of deadlines) await notify(tx, economy, activityId, deadline.through);
   return deadlines;
 }
@@ -464,7 +478,11 @@ export async function completeScienceAt(tx: Transaction<Database>, economy: Vill
       .where('code', '=', activity.programCode!)
       .execute();
   // The village lock and the status above make this credit the only one.
-  if (activity.offering) await returnOffering(tx, economy, activity.offering, at);
+  const visit =
+    activity.offering || activity.kind === 'exploration' || activity.kind === 'survey'
+      ? await visitOf(tx, economy.worldId, id)
+      : undefined;
+  if (activity.offering && !visit?.offeringGivenAt) await returnOffering(tx, economy, activity.offering, at);
   if (activity.provisions)
     await returnOffering(tx, economy, [{ resourceCode: 'carrot', amount: activity.provisions }], at);
   if (activity.kind === 'survey' || activity.kind === 'exploration') {
@@ -481,7 +499,11 @@ export async function completeScienceAt(tx: Transaction<Database>, economy: Vill
       .where('ownerAccountId', '!=', accountId)
       .execute();
     for (const other of others)
-      if (visited.has(key({ cellX: other.anchorCellX, cellY: other.anchorCellY }))) {
+      if (
+        visited.has(key({ cellX: other.anchorCellX, cellY: other.anchorCellY })) ||
+        // The traveller tells who received it.
+        (visit?.status === 'arrived' && visit.hostVillageId === other.id)
+      ) {
         const blocks = await readVillageExteriorBlocks(tx, world, [other.id]);
         await tx
           .insertInto('scienceVillageReports')

@@ -11,6 +11,7 @@ export * from './garden-tour.js';
 export * from './village-trips.js';
 export * from './terrain.js';
 export * from './science.js';
+export * from './visitors.js';
 export * from './exploitation.js';
 export * from './infrastructure.js';
 export * from './building-access.js';

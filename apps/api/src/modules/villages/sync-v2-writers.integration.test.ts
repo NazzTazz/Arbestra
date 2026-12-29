@@ -43,10 +43,11 @@ const sources = [
 ] as const;
 beforeAll(async () => {
   // leveling_jobs keeps its 053 trigger until the lot I cleanup drops the table;
-  // the reader skips that withdrawn component.
-  expect(new Set(sources.map(([, component]) => component).filter((c) => !retiredPrivateComponents.has(c)))).toEqual(
-    privateReaderComponents,
-  );
+  // the reader skips that withdrawn component. `visitors` has a writer of its own (093):
+  // the stream is the host's, not that of the row's village (see visits.integration.test.ts).
+  expect(
+    new Set([...sources.map(([, component]) => component).filter((c) => !retiredPrivateComponents.has(c)), 'visitors']),
+  ).toEqual(privateReaderComponents);
   await admin.query(`create schema ${schema}`);
   await foundation(db);
   // Real column definitions, isolated rows and no foreign keys to production

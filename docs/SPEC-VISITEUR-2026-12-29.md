@@ -1,6 +1,6 @@
 # Le visiteur : un cartographe s'arrête chez le voisin
 
-29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranche 1 livrée, étapes en cours ; le reste est proposé**.
+29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranche 1 livrée ; étapes et accueil côté serveur (tranche 2) à relire ; le reste est proposé**.
 
 ## 1. Intention
 
@@ -16,7 +16,7 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 - il peut **emmener des ressources en offrande**, **200** unités au plus ; le reste de ce que porte un cartographe, 50, peut être **des carottes pour la route** ;
 - un cartographe fatigué **fait étape** : il pose sa tente, dort, et repart quand il a retrouvé son énergie ;
 - une expédition qui s'est arrêtée chez un voisin **ne bloque plus les constructions** sur son trajet ;
-- si l'hôte ne s'est pas connecté pendant le camp, **un message dans le Grimoire** : « Un visiteur s'est présenté dans votre village, mais vous n'étiez pas là. » ;
+- si l'hôte ne s'est pas connecté pendant le camp, **un message dans le Grimoire** : « Un visiteur s'est présenté dans votre village, mais vous n'étiez pas là. » Le jeu note la présence de l'hôte quand son écran a montré le visiteur ; une visite manquée reste connue sept jours ;
 - une offrande que personne n'a reçue **revient avec le cartographe** ;
 - l'arrêt chez les voisins est **au choix du voyageur, coché d'avance** ;
 - le visiteur campe dans **une petite tente**, que Tristan modélise ;
@@ -102,7 +102,7 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 - **Échéance** : l'heure du retour est repoussée de 48 heures à l'arrivée au camp, pas au départ. Annoncée dès le départ, elle dirait au joueur que quelqu'un habite sur sa route.
 - **Offrande sans voisin** : elle est débitée même si aucun village n'est sur le trajet, pour la même raison.
 - **Réveils** : une expédition peut avoir plusieurs échéances en attente (arrivée, retour, retour après le camp). La base n'en gardait qu'une par expédition ; la migration 091 l'autorise.
-- **Deux villages, jamais dans la même transaction.** La réponse prend le village hôte, débite les carottes et enregistre le geste, puis réveille une tâche du village voyageur. Cette tâche prend son propre village et avance l'heure du retour.
+- **Deux villages, jamais dans la même transaction.** La réponse prend le village hôte, débite les carottes et enregistre le geste, puis réveille une tâche du village voyageur. La ligne de la visite, verrouillée, départage la réponse et le rappel. Cette tâche prend son propre village et avance l'heure du retour.
 - **Offrande** : ressource et quantité sont inscrites sur l'activité, débitées avec le départ. L'hôte est crédité dans la transaction de sa réponse ; sinon, le voyageur l'est au retour. Un seul des deux crédits est possible, à prouver par test. Ces mouvements entreront dans le registre des ressources ([#18](https://github.com/NazzTazz/Arbestra/issues/18)) quand il existera.
 - **Relecture des conditions à l'arrivée** : si le village hôte a disparu, s'est éloigné ou est complet, le voyageur continue sans s'arrêter.
 - **Réponse et rappel en même temps** : le premier enregistré l'emporte, l'autre reçoit une explication claire. À tester avec un entrelacement forcé.

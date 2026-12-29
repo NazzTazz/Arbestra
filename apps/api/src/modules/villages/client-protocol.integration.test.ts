@@ -147,6 +147,7 @@ const gated: Array<{ name: string; url: string; payload?: object }> = [
   { name: 'processing', url: '/processing', payload: { action: 'cancel', commandId: uuid(), orderId: uuid() } },
   { name: 'exploitation', url: '/exploitation', payload: { commandId: uuid() } },
   { name: 'science (research)', url: '/science', payload: { action: 'research', commandId: uuid() } },
+  { name: 'visitor', url: '/visitors', payload: { action: 'meal', visitId: uuid() } },
   { name: 'cat eyes', url: '/discover-cat-eyes' },
   { name: 'building', url: '/buildings', payload: { commandId: uuid(), buildingType: 'dwelling' } },
   { name: 'garden expansion', url: `/buildings/${uuid()}/expansions`, payload: { commandId: uuid(), cells: [] } },

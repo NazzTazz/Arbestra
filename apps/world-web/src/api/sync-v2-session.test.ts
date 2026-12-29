@@ -23,7 +23,7 @@ function batch(coverage: SyncV2Batch['coverage'], from: string, to: string, amou
   ];
   if (coverage === 'scope-snapshot')
     for (const component of SYNC_V2_PRIVATE_COMPONENTS)
-      if (component !== 'resources') changes.push({ component, upsert: [], remove: [] });
+      if (component !== 'resources') changes.push({ component, upsert: [], remove: [] } as (typeof changes)[number]);
   return {
     protocol: 2,
     worldId,
