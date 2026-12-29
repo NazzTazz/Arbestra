@@ -18,6 +18,9 @@ import { TerrainRenderer } from './terrain-renderer';
 import { VillageRoads } from './village-roads';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { createHash } from 'node:crypto';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import * as infrastructureContracts from '@arbestra/contracts';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 
@@ -210,6 +213,7 @@ it('reuses the road topology when only ground changes while projecting the new h
         .forEach((y, j) => expect(y - heights[i]![j]!).toBeCloseTo(0.25, 5)),
     );
     plan.roads[0]!.border = false;
+    plan.revision++;
     renderer.update(plan, space, () => 1.25, false, 3, undefined, false, [], {
       followTerrain: true,
       groundIdentity: 'ground-2',
@@ -329,6 +333,7 @@ it('drapes confirmed and preview masonry onto continuous RC1 relief at every ver
     for (const material of ['earth', 'rubble'] as const)
       for (const preview of [false, true]) {
         plan.roads[0]!.material = material;
+        plan.revision++;
         renderer.update(plan, space, height, preview, 1, undefined, false, [], { followTerrain: true });
         renderer.setInvalid(false);
         expect(renderer.materials.preview!.alpha).toBe(0.65);
@@ -1384,6 +1389,349 @@ it('does not reread unchanged ground probes when an earth stroke is added in ano
     ground.mockClear();
     renderer.update(plan, space, ground, false, 3, undefined, false, [], options);
     expect(ground).not.toHaveBeenCalled();
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+/** Earth and paved roads over several sectors, on a ground that can be taken away and given back, with the identity per
+ * cell that the scene passes. */
+function streamedVillage() {
+  const plan = emptyInfrastructure();
+  plan.roads = [
+    {
+      id: 'earth',
+      operation: 'paint',
+      material: 'earth',
+      width: 4,
+      border: false,
+      points: [
+        { x: 32, y: 32 },
+        { x: 176, y: 32 },
+      ],
+    },
+    {
+      id: 'paving',
+      operation: 'paint',
+      material: 'stone-1',
+      width: 4,
+      border: true,
+      points: [
+        { x: 32, y: 96 },
+        { x: 176, y: 96 },
+      ],
+    },
+  ];
+  let published = true,
+    publication = 0,
+    // The cells from `edge` eastwards have no ground; those from `lifted` eastwards are half a unit higher.
+    edge = Infinity,
+    lifted = Infinity;
+  const has = (x: number) => published && Math.round(x) < edge;
+  return {
+    plan,
+    ground: vi.fn((x: number, y: number) =>
+      has(x) ? 1 + 0.01 * x + 0.02 * y + (Math.round(x) >= lifted ? 0.5 : 0) : null,
+    ),
+    publish(value: boolean) {
+      published = value;
+      publication++;
+    },
+    retireFrom(cellX: number) {
+      edge = cellX;
+      publication++;
+    },
+    raiseFrom(cellX: number) {
+      lifted = cellX;
+      publication++;
+    },
+    options: () => ({
+      followTerrain: true,
+      groundIdentity: 'publication-' + publication,
+      groundCellIdentity: (x: number) => (has(x) ? (x >= lifted ? 'raised' : 'in') : 'out'),
+    }),
+  };
+}
+/** Every mesh as its material and world vertices: the same drawing, whatever the order, the origin and the slicing. */
+const drawing = (meshes: readonly Mesh[]) =>
+  meshes
+    .map(
+      (m) =>
+        m.material!.name +
+        ':' +
+        Array.from(m.getVerticesData('position')!)
+          .map((v, i) => (v + (i % 3 === 0 ? m.position.x : i % 3 === 2 ? m.position.z : 0)).toFixed(4))
+          .join(),
+    )
+    .sort();
+
+function withVillage(
+  run: (village: ReturnType<typeof streamedVillage>, scene: Scene, renderer: InfrastructureRenderer) => void,
+) {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    renderer = new InfrastructureRenderer(scene, true);
+  try {
+    run(streamedVillage(), scene, renderer);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+}
+let terrainRevision = 100;
+const lay = (
+  renderer: InfrastructureRenderer,
+  village: ReturnType<typeof streamedVillage>,
+  space: WorldSpace,
+  plan = village.plan,
+  options = village.options(),
+) => renderer.update(plan, space, village.ground, false, terrainRevision++, undefined, false, [], options);
+
+it('lays no layer again when the ground goes from under the whole village', () => {
+  withVillage((village, _scene, renderer) => {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 });
+    lay(renderer, village, space);
+    const drawn = [...renderer.meshes],
+      generations = renderer.stats.generations;
+    expect(drawn.length).toBeGreaterThan(3);
+    village.publish(false);
+    lay(renderer, village, space);
+    expect(renderer.stats.generations).toBe(generations);
+    expect(renderer.meshes).toHaveLength(0);
+    expect(drawn.every((m) => m.isDisposed())).toBe(true);
+    // Other publications while it is away.
+    village.publish(false);
+    lay(renderer, village, space);
+    expect(renderer.stats.generations).toBe(generations);
+  });
+});
+
+it('serializes an unchanged plan and generates nothing over 40 updates', () => {
+  withVillage((village, _scene, renderer) => {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+      options = village.options();
+    lay(renderer, village, space, village.plan, options);
+    const before = [...renderer.meshes],
+      { planSerializations, generations } = renderer.stats;
+    village.ground.mockClear();
+    // The scene hands the arrays of one snapshot, under a new terrain revision each time.
+    for (let i = 0; i < 40; i++) lay(renderer, village, space, village.plan, options);
+    expect(renderer.stats.planSerializations).toBe(planSerializations);
+    expect(renderer.stats.generations).toBe(generations);
+    expect(village.ground).not.toHaveBeenCalled();
+    // A new snapshot with the same content is compared by its content and keeps its meshes.
+    lay(renderer, village, space, structuredClone(village.plan), options);
+    expect(renderer.stats.planSerializations).toBe(planSerializations + 1);
+    expect(renderer.stats.generations).toBe(generations);
+    expect(renderer.meshes).toEqual(before);
+  });
+});
+
+// Cells 7 and east: the earth sector of cells 0..7 and the paving and sidewalk sectors of cells 4..7 lose a column of
+// their ground, those further east all of it.
+it('generates nothing where part of the ground of a layer leaves, then lays it on what is left in slices', () => {
+  withVillage((village, scene, renderer) => {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+      fresh = new InfrastructureRenderer(scene, true);
+    lay(renderer, village, space);
+    const drawn = [...renderer.meshes],
+      { generations } = renderer.stats;
+    village.retireFrom(7);
+    lay(renderer, village, space);
+    expect(renderer.stats.generations).toBe(generations);
+    const kept = [...renderer.meshes];
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.every((m) => drawn.includes(m) && !m.isDisposed())).toBe(true);
+    expect(drawn.every((m) => kept.includes(m) || m.isDisposed())).toBe(true);
+    // Another publication before the first slice: it generates nothing either.
+    village.retireFrom(7);
+    lay(renderer, village, space);
+    expect(renderer.stats.generations).toBe(generations);
+    for (let slices = 0; !renderer.advance(); slices++) expect(slices).toBeLessThan(drawn.length);
+    // The sectors that kept some ground, once each: one of earth, two of paving, two of sidewalks.
+    expect(renderer.stats.generations).toBe(generations + 5);
+    lay(renderer, village, space);
+    expect(renderer.advance()).toBe(true);
+    expect(renderer.stats.generations).toBe(generations + 5);
+    lay(fresh, village, space);
+    expect(drawing(renderer.meshes)).toEqual(drawing(fresh.meshes));
+    fresh.dispose();
+  });
+});
+
+it('replaces at once a layer whose ground changed height, even when part of it left', () => {
+  withVillage((village, scene, renderer) => {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+      fresh = new InfrastructureRenderer(scene, true);
+    lay(renderer, village, space);
+    let { generations } = renderer.stats;
+    village.raiseFrom(6);
+    lay(renderer, village, space);
+    expect(renderer.stats.generations).toBeGreaterThan(generations);
+    lay(fresh, village, space);
+    expect(drawing(renderer.meshes)).toEqual(drawing(fresh.meshes));
+    // Ground leaving and ground moving under the same layers: still no hole, and no slice to wait for.
+    generations = renderer.stats.generations;
+    village.retireFrom(7);
+    village.raiseFrom(5);
+    lay(renderer, village, space);
+    expect(renderer.stats.generations).toBe(generations + 5);
+    fresh.clear();
+    lay(fresh, village, space);
+    expect(drawing(renderer.meshes)).toEqual(drawing(fresh.meshes));
+    fresh.dispose();
+  });
+});
+
+it('lays nothing when the rest of the ground leaves before the part that stayed is laid', () => {
+  withVillage((village, _scene, renderer) => {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 });
+    lay(renderer, village, space);
+    const { generations } = renderer.stats;
+    village.retireFrom(7);
+    lay(renderer, village, space);
+    village.publish(false);
+    lay(renderer, village, space);
+    expect(renderer.advance()).toBe(true);
+    expect(renderer.stats.generations).toBe(generations);
+    expect(renderer.meshes).toHaveLength(0);
+  });
+});
+
+it('lays the layers back in slices when the ground returns all at once, as a full drawing', () => {
+  withVillage((village, scene, renderer) => {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+      fresh = new InfrastructureRenderer(scene, true);
+    lay(renderer, village, space);
+    const layers = renderer.stats.generations;
+    village.publish(false);
+    lay(renderer, village, space);
+    village.publish(true);
+    // Every reading of the clock takes 10 ms: one layer exhausts a slice.
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 10));
+    try {
+      const options = village.options();
+      lay(renderer, village, space, village.plan, options);
+      expect(renderer.stats.generations).toBe(layers + 1);
+      // The origin moves before the next slice, on the same ground: the waiting layers stay waited for.
+      space.rebase({ cellX: 32, cellY: 32 }, 32);
+      lay(renderer, village, space, village.plan, options);
+      expect(renderer.stats.generations).toBeLessThanOrEqual(layers + 2);
+      for (let slices = 0; !renderer.advance(); slices++) expect(slices).toBeLessThan(layers);
+      expect(renderer.stats.generations).toBe(2 * layers);
+      expect(renderer.advance()).toBe(true);
+    } finally {
+      now.mockRestore();
+    }
+    lay(fresh, village, space);
+    expect(drawing(renderer.meshes)).toEqual(drawing(fresh.meshes));
+    fresh.dispose();
+  });
+});
+
+it('goes on laying the waiting layers between the frames, in the visibility asked', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let clock = 0;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 10));
+  try {
+    withVillage((village, _scene, renderer) => {
+      const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 });
+      lay(renderer, village, space);
+      const layers = renderer.meshes.length;
+      village.publish(false);
+      lay(renderer, village, space);
+      village.publish(true);
+      lay(renderer, village, space);
+      expect(renderer.meshes.length).toBeLessThan(layers);
+      renderer.visible(false);
+      vi.runAllTimers();
+      expect(renderer.meshes).toHaveLength(layers);
+      expect(renderer.meshes.every((m) => !m.isEnabled())).toBe(true);
+    });
+  } finally {
+    now.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it('brings the village paths back in slices, named and faded as they were', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    paths = new VillageRoads(scene);
+  let clock = 0;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 10));
+  try {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+      cells = [
+        { cellX: 4, cellY: 4 },
+        { cellX: 20, cellY: 4 },
+      ],
+      routes = [{ id: 'long', kind: 'building' as const, cells, destination: cells[1]! }];
+    let published = true,
+      publication = 0;
+    const update = () =>
+      paths.update(
+        'routes',
+        routes,
+        space,
+        () => (published ? { code: 1, height: 1 } : null),
+        true,
+        'publication-' + publication,
+        () => (published ? 'in' : 'out'),
+      );
+    const drawn = () => scene.meshes.filter((m) => m.name === 'village-road-paved');
+    update();
+    const layers = drawn().length;
+    expect(layers).toBeGreaterThan(1);
+    paths.show(0.5);
+    published = false;
+    publication++;
+    update();
+    expect(scene.meshes).toHaveLength(0);
+    published = true;
+    publication++;
+    update();
+    expect(drawn()).toHaveLength(1);
+    for (let slices = 0; !paths.advance(); slices++) expect(slices).toBeLessThan(layers);
+    expect(drawn()).toHaveLength(layers);
+    expect(drawn().every((m) => m.visibility === 0.5 && m.isEnabled())).toBe(true);
+  } finally {
+    now.mockRestore();
+    paths.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('lets go of the plan arrays that new snapshots replaced', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    renderer = new InfrastructureRenderer(scene);
+  try {
+    const space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+      replaced: WeakRef<object>[] = [];
+    // Forty edits, each a new snapshot: built here so that the test keeps none of the old ones.
+    const snapshot = (i: number) => {
+      const plan = streamedVillage().plan;
+      plan.revision = i;
+      plan.roads[0]!.points[1]!.x = 176 + (i % 8);
+      return plan;
+    };
+    for (let i = 0; i < 40; i++) {
+      const plan = snapshot(i);
+      replaced.push(new WeakRef(plan.roads));
+      renderer.update(plan, space, () => 1);
+    }
+    // References made in the current turn of the event loop are kept until it ends.
+    await new Promise((resolve) => setImmediate(resolve));
+    collect();
+    expect(replaced.slice(0, -1).filter((ref) => ref.deref())).toHaveLength(0);
   } finally {
     renderer.dispose();
     scene.dispose();
