@@ -14,6 +14,8 @@ export function TravelOptions({
 }) {
   const [open, setOpen] = useState(false);
   const change = (next: Partial<Luggage>) => onChange(fitLuggage({ ...luggage, ...next }, resources));
+  // Nothing to give from an empty stock.
+  const offered = resources.filter((resource) => resource.amount >= 1);
   const carried = Object.values(luggage.gifts).reduce((sum, amount) => sum + amount, 0);
   return (
     <div className="travel-options">
@@ -34,7 +36,7 @@ export function TravelOptions({
               <legend>
                 Offrande · {carried}/{OFFERING_MAX_AMOUNT}
               </legend>
-              {resources.map((resource) => (
+              {offered.map((resource) => (
                 <label key={resource.code}>
                   {resource.displayName}
                   <input

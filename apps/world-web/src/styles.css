@@ -3089,6 +3089,18 @@ button {
 .travel-fields input {
   width: 5rem;
 }
+.travel-stop {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.travel-stop input {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  margin: 0;
+}
 .travel-options small {
   opacity: 0.75;
 }
