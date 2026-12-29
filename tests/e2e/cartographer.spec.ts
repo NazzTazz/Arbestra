@@ -379,7 +379,7 @@ test('depuis l’université, la destination se choisit sur la carte, sans coord
   await page.waitForTimeout(1_000);
   await tap(centre.x + box.width * 0.2, centre.y - 60);
   const sheet = page.getByTestId('world-context-menu');
-  await expect(sheet).toContainText(/À \d+ cases .* du village · au moins \d+ min aller-retour/);
+  await expect(sheet).toContainText(/À \d+ cases du village · au moins \d+ min aller-retour/);
   await page.screenshot({ path: testInfo.outputPath('destination.png') });
   await sheet.getByRole('button', { name: 'Envoyer un cartographe' }).click();
   await expect(page.getByText(/Cartographe parti/).first()).toBeVisible({ timeout: 60_000 });

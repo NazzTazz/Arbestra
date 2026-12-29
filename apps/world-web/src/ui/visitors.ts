@@ -22,20 +22,31 @@ export function offeringText(offering: Offering, resources: readonly Pick<Stock,
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} et ${parts.at(-1)}` : (parts[0] ?? '');
 }
 
-export const WINDS: Record<Rumour['direction'], string> = {
-  north: 'au nord',
-  'north-east': 'au nord-est',
-  east: 'à l’est',
-  'south-east': 'au sud-est',
-  south: 'au sud',
-  'south-west': 'au sud-ouest',
-  west: 'à l’ouest',
-  'north-west': 'au nord-ouest',
+/** On the map, x to the east and y to the south. Never named to the player: the map turns, and this
+ * world has no poles (Tristan, 29 December). The camera shows the way instead. */
+export const HEADINGS: Record<Rumour['direction'], { x: number; y: number }> = {
+  north: { x: 0, y: -1 },
+  'north-east': { x: 1, y: -1 },
+  east: { x: 1, y: 0 },
+  'south-east': { x: 1, y: 1 },
+  south: { x: 0, y: 1 },
+  'south-west': { x: -1, y: 1 },
+  west: { x: -1, y: 0 },
+  'north-west': { x: -1, y: -1 },
 };
+/** Where to look from: the camp, towards what its visitor saw. */
+export interface Lookout {
+  camp: Visitor['camp'];
+  towards: { x: number; y: number };
+}
+export const lookoutOf = (visitor: Visitor): Lookout | undefined =>
+  visitor.answer === 'meal' && visitor.rumour
+    ? { camp: visitor.camp, towards: HEADINGS[visitor.rumour.direction] }
+    : undefined;
 /** The Oracle on a meal, with what the visitor saw on its way. */
 export function mealTale(rumour: Rumour | null): string {
   return rumour
-    ? `Il a mangé pour trois. Entre deux bouchées, il a parlé d’un gros rocher gris, à environ ${rumour.distance} cases ${WINDS[rumour.direction]} de son campement. Il avait l’air sérieux. Il avait surtout de la soupe dans la barbe.`
+    ? `Il a mangé pour trois. Entre deux bouchées, il a parlé d’un gros rocher gris, à environ ${rumour.distance} cases de son campement, « par là-bas ». Il avait l’air sérieux. Il avait surtout de la soupe dans la barbe.`
     : 'Il a mangé pour trois. Entre deux bouchées, il a parlé de la route : de l’herbe, puis encore de l’herbe. Il y a mis beaucoup de détails.';
 }
 export const LODGED_TALE = 'Il a plié sa tente en quatre secondes. Il a mis une heure à la faire rentrer dans son sac.';
@@ -64,6 +75,7 @@ export interface GrimoirePage {
   title: string;
   description: string;
   at: string;
+  lookout?: Lookout | undefined;
 }
 /** Visits received or missed and stops come home, as pages of the Grimoire. */
 export function visitPages(
@@ -77,7 +89,13 @@ export function visitPages(
     if (waits(visitor, now)) continue;
     const at = Date.parse(visitor.leavesAt) > now ? visitor.arrivesAt : visitor.leavesAt;
     if (visitor.answer === 'meal')
-      pages.push({ id: visitor.id, title: 'Un visiteur à table', description: mealTale(visitor.rumour), at });
+      pages.push({
+        id: visitor.id,
+        title: 'Un visiteur à table',
+        description: mealTale(visitor.rumour),
+        at,
+        lookout: lookoutOf(visitor),
+      });
     else if (visitor.lodgedAt) pages.push({ id: visitor.id, title: 'Une nuit au chaud', description: LODGED_TALE, at });
     else if (visitor.answer === 'dismissed')
       pages.push({ id: visitor.id, title: 'Un visiteur de passage', description: DISMISSED_TALE, at });

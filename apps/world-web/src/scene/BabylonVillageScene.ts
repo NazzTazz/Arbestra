@@ -22,7 +22,7 @@ import {
   WOOD_PER_TREE,
 } from '@arbestra/contracts';
 import { InhabitantCamera } from './inhabitant-camera';
-import { cameraFocusAt } from './camera-focus';
+import { cameraFocusAt, turnTowards } from './camera-focus';
 import { buildStonemason, buildStonemasonFire } from './stonemason-factory';
 import { buildProceduralBuildingLod, buildCachedProceduralBuildingLod } from './building-lod-procedural';
 import { buildTownHallMarket } from './town-hall-market-factory';
@@ -887,6 +887,7 @@ export class BabylonVillageScene {
     height: number;
     /** Close and low view (« Inspecter »): final radius and angle. */
     close?: { radius: number; beta: number; fromBeta: number };
+    turn?: { from: number; by: number };
   } | null = null;
   #lastCameraRadius: number | null = null;
   #initialCameraFramed = false;
@@ -1963,6 +1964,7 @@ export class BabylonVillageScene {
             this.#villageNight ? 1 : 0,
             this.#visitorPlace,
           );
+        this.#visitorCamps.animate(now, this.#villageNight);
         if (this.#gardenKit && this.#state) {
           // A harvest removes plants over time: refresh its plots four times a second.
           const inputs = [
@@ -5520,7 +5522,8 @@ export class BabylonVillageScene {
   public releaseTerrain(keys: readonly string[]): void {
     this.#store?.release(keys);
   }
-  public focusCell(cell: Cell): void {
+  /** `towards`: also turn until this direction of the map is straight ahead. */
+  public focusCell(cell: Cell, towards?: { x: number; y: number }): void {
     const from = this.viewCenter();
     if (!from || this.#mode !== 'village' || this.#arrival || this.#flyover || this.#transition.active) return;
     this.cancelGesture();
@@ -5538,6 +5541,7 @@ export class BabylonVillageScene {
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 650,
       radius: this.#camera.radius,
       height: this.#camera.target.y,
+      ...(towards ? { turn: { from: this.#camera.alpha, by: turnTowards(this.#camera.alpha, towards) } } : {}),
     };
   }
   #updateCameraFocus(now: number): void {
@@ -5550,6 +5554,7 @@ export class BabylonVillageScene {
     this.#camera.target.set(p.x, focus.height + (height - focus.height) * target.eased, p.z);
     const radius = focus.close?.radius ?? 42;
     this.#camera.radius = focus.radius + (radius - focus.radius) * target.eased;
+    if (focus.turn) this.#camera.alpha = focus.turn.from + focus.turn.by * target.eased;
     if (focus.close) {
       // Lower the view within the close-zoom limit of #updateCameraProfile,
       // which then sees no radius change to correct.

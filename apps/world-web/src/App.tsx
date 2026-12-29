@@ -57,7 +57,7 @@ import { type GameNotification } from './ui/NotificationStack';
 import { OracleJournal } from './ui/OracleJournal';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
-import { departureOptions, fitLuggage, NO_LUGGAGE, visitPages, waits } from './ui/visitors';
+import { departureOptions, fitLuggage, NO_LUGGAGE, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
 import { HarvestCancelButton, WoodModeBubble, WoodModeIndicator } from './ui/WoodGestureHud';
@@ -373,6 +373,11 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const travelOptions = state && (
     <TravelOptions luggage={luggage} resources={state.village.resources} onChange={setLuggage} />
   );
+  /** From the camp, straight towards what the visitor saw. */
+  const lookTowards = ({ camp, towards }: Lookout) => {
+    closePanels();
+    terrainRef.current?.focusCell(camp, towards);
+  };
   const [selectedVisitorId, setSelectedVisitorId] = useState<string | null>(null);
   /** Choosing on the map where a cartographer goes, then the place chosen. */
   const [choosingPlace, setChoosingPlace] = useState(false);
@@ -2433,6 +2438,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         {menuAnchor && showJournal ? (
           <WorldContextMenu anchor={menuAnchor}>
             <OracleJournal
+              onLook={terrainView === 'village' ? lookTowards : undefined}
               accomplishments={state.village.accomplishments}
               visits={visitPages(
                 state.village.visitors ?? [],
@@ -2484,6 +2490,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               serverNow={serverNow}
               pending={pendingAction}
               error={error}
+              onLook={lookTowards}
               onClose={closePanels}
               onCommand={(action) =>
                 void runAction(async () => {

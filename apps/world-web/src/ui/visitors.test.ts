@@ -3,6 +3,7 @@ import type { Visitor, Voyage } from '@arbestra/contracts';
 import {
   departureOptions,
   fitLuggage,
+  lookoutOf,
   mealTale,
   MISSED_VISIT,
   NO_LUGGAGE,
@@ -81,11 +82,19 @@ describe('the Grimoire', () => {
   });
 });
 
-it('names the rock, the wind and the distance of a meal', () => {
+it('names the rock and its distance, and shows the way instead of naming it', () => {
   expect(mealTale({ resourceCode: 'stone', direction: 'north-east', distance: 120 })).toContain(
-    'à environ 120 cases au nord-est de son campement',
+    'à environ 120 cases de son campement, « par là-bas »',
   );
   expect(mealTale(null)).not.toContain('rocher');
+  const fed = {
+    ...visitor,
+    answer: 'meal' as const,
+    rumour: { resourceCode: 'stone' as const, direction: 'north-east' as const, distance: 120 },
+  };
+  expect(lookoutOf(fed)).toEqual({ camp: visitor.camp, towards: { x: 1, y: -1 } });
+  expect(visitPages([fed], [], 'home', after)[0]!.lookout).toEqual(lookoutOf(fed));
+  expect(lookoutOf({ ...fed, rumour: null })).toBeUndefined();
 });
 it('lists an offering as the resources bar names it', () => {
   expect(

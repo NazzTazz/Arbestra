@@ -6,7 +6,7 @@ import {
   type VillageState,
 } from '@arbestra/contracts';
 
-import { travelPause, WINDS } from './visitors';
+import { travelPause } from './visitors';
 
 type Cell = { cellX: number; cellY: number };
 type Mission = Extract<ScienceCommand, { action: 'survey' | 'explore' }>;
@@ -23,9 +23,10 @@ export type Departure = {
   message?: string;
 };
 
-/** Turning from the east, as the angles of the map. */
-const WIND_ORDER = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'] as const;
 const same = (a: Cell, b: Cell) => a.cellX === b.cellX && a.cellY === b.cellY;
+/** The place asked for, or next to the building that stands on it. */
+const goesAllTheWay = (r: Extract<ExpeditionReceipt, { status: 'admitted' }>) =>
+  r.besideTarget === true || same(r.effectiveTarget, r.requestedTarget);
 const abroad = (kind: string) => kind === 'survey' || kind === 'exploration';
 
 /**
@@ -145,14 +146,14 @@ export function cartographerOffer(
   };
 }
 
-/** « À 52 cases au sud-ouest du village · au moins 3 min aller-retour ». */
+/** « À 52 cases du village · au moins 3 min aller-retour ». */
 export function wayText(state: View, target: Cell): string {
   const hall = { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY },
     x = wrappedDistance(target.cellX, hall.cellX, state.world.widthCells),
     y = wrappedDistance(target.cellY, hall.cellY, state.world.heightCells),
     cells = Math.round(Math.hypot(x, y));
   if (!cells) return 'C’est le village.';
-  return `À ${cells} cases ${WINDS[WIND_ORDER[(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8]!]} du village · au moins ${countdown(2 * villageTripMs(hall, target, state.world) + 60_000)} aller-retour.`;
+  return `À ${cells} cases du village · au moins ${countdown(2 * villageTripMs(hall, target, state.world) + 60_000)} aller-retour.`;
 }
 
 /** Not answered yet: sent, waiting for its receipt, or to be sent again. */
@@ -187,7 +188,7 @@ export function departureNews(waiting: Set<string>, departures: readonly Departu
             : (refused?.message ?? d.message ?? 'Départ impossible.'),
         tone: 'warning',
       });
-    } else if (same(receipt.effectiveTarget, receipt.requestedTarget))
+    } else if (goesAllTheWay(receipt))
       news.push({
         message: `Cartographe parti · retour dans ${countdown(Date.parse(receipt.completesAt) - now)}`,
         tone: 'default',
@@ -214,8 +215,7 @@ export function returnNews(previous: View | null, next: View, departures: readon
       const sent = admission(a.id, departures);
       // The village only receives the last receipts: without it, nothing says whether it got there.
       if (!sent) return { message: 'Cartographe rentré', tone: 'default' };
-      if (same(sent.effectiveTarget, sent.requestedTarget))
-        return { message: 'Cartographe rentré · lieu relevé', tone: 'default' };
+      if (goesAllTheWay(sent)) return { message: 'Cartographe rentré · lieu relevé', tone: 'default' };
       const still = a.kind === 'exploration' ? 'inconnue' : 'hors de portée';
       return {
         message: `Cartographe rentré · il n’est pas allé jusqu’au bout, la ressource reste ${still}`,

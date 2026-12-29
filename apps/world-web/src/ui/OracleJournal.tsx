@@ -1,5 +1,5 @@
 import type { VillageAccomplishment } from '@arbestra/contracts';
-import type { GrimoirePage } from './visitors';
+import type { GrimoirePage, Lookout } from './visitors';
 
 const entries: Record<string, { title: string; description: string }> = {
   'first-woodcut': {
@@ -25,11 +25,13 @@ const NO_PAGES: readonly GrimoirePage[] = [];
 export function OracleJournal({
   accomplishments,
   visits = NO_PAGES,
+  onLook,
 }: {
   accomplishments: VillageAccomplishment[];
   visits?: readonly GrimoirePage[];
+  onLook?: ((lookout: Lookout) => void) | undefined;
 }) {
-  const pages = [
+  const pages: GrimoirePage[] = [
     ...visits,
     ...accomplishments.map((accomplishment) => ({
       id: accomplishment.code,
@@ -52,6 +54,11 @@ export function OracleJournal({
             <li key={page.id}>
               <strong>{page.title}</strong>
               <p>{page.description}</p>
+              {page.lookout && onLook && (
+                <button type="button" onClick={() => onLook(page.lookout!)}>
+                  Regarder par là
+                </button>
+              )}
               <time dateTime={page.at}>
                 {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(
                   new Date(page.at),

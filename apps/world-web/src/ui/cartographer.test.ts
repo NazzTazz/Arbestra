@@ -190,6 +190,15 @@ describe('what is announced wherever the player is', () => {
     ]);
     expect(departureNews(waiting, [{ receipt: admitted() }], NOW)).toEqual([]);
   });
+  it('calls neither cut short nor missed a mission that ends beside the building touched', () => {
+    const beside = { ...admitted({ cellX: target.cellX + 1, cellY: target.cellY }), besideTarget: true as const };
+    expect(departureNews(new Set(['e1']), [{ receipt: beside as ExpeditionReceipt }], NOW)).toEqual([
+      { message: 'Cartographe parti · retour dans 4 min', tone: 'default' },
+    ]);
+    expect(returnNews(view(2, [], [activity()]), view(2), [{ receipt: beside as ExpeditionReceipt }])).toEqual([
+      { message: 'Cartographe rentré · lieu relevé', tone: 'default' },
+    ]);
+  });
   it('warns when the way is too long for the mission', () => {
     expect(departureNews(new Set(['e1']), [{ receipt: admitted(halfway) }], NOW)).toEqual([
       { message: 'Cartographe parti, mais le chemin est trop long : il s’arrêtera avant le but.', tone: 'warning' },
@@ -318,10 +327,8 @@ describe('the University', () => {
     expect(panel(2)).not.toContain('type="number"');
     expect(panel(1)).toContain('touche-la en Exploitation');
   });
-  it('tells how far and which way the chosen place is', () => {
-    expect(wayText(view(2), { cellX: 40, cellY: 10 })).toBe(
-      'À 30 cases à l’est du village · au moins 2 min aller-retour.',
-    );
+  it('tells how far the chosen place is', () => {
+    expect(wayText(view(2), { cellX: 40, cellY: 10 })).toBe('À 30 cases du village · au moins 2 min aller-retour.');
     expect(wayText(view(2), { cellX: 10, cellY: 10 })).toBe('C’est le village.');
   });
 });

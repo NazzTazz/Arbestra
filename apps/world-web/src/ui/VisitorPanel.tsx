@@ -1,5 +1,14 @@
 import { VISITOR_MEAL_CARROTS, type VillageState, type Visitor, type VisitorCommand } from '@arbestra/contracts';
-import { DISMISSED_TALE, LODGED_TALE, mealTale, OFFERING_TALE, offeringText, waits } from './visitors';
+import {
+  DISMISSED_TALE,
+  LODGED_TALE,
+  lookoutOf,
+  type Lookout,
+  mealTale,
+  OFFERING_TALE,
+  offeringText,
+  waits,
+} from './visitors';
 
 const hours = (ms: number) => {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
@@ -14,6 +23,7 @@ export function VisitorPanel({
   pending,
   error,
   onCommand,
+  onLook,
   onClose,
 }: {
   visitor: Visitor;
@@ -22,8 +32,10 @@ export function VisitorPanel({
   pending: boolean;
   error: string | null;
   onCommand: (action: Exclude<VisitorCommand['action'], 'seen'>) => void;
+  onLook: (lookout: Lookout) => void;
   onClose: () => void;
 }) {
+  const lookout = lookoutOf(visitor);
   const here = waits(visitor, serverNow),
     offering = offeringText(visitor.offering, resources),
     carrots = resources.find((resource) => resource.code === 'carrot')?.amount ?? 0;
@@ -65,6 +77,11 @@ export function VisitorPanel({
             {offering && !visitor.offeringReceived && <small>Il remporte son sac.</small>}
           </button>
         </>
+      )}
+      {lookout && (
+        <button type="button" onClick={() => onLook(lookout)}>
+          Regarder par là
+        </button>
       )}
       {error && <p className="error">{error}</p>}
       <button type="button" className="visitor-close" aria-label="Fermer" onClick={onClose}>

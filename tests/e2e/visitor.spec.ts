@@ -12,7 +12,7 @@ import { cellPoint, openVillage, seededVillageState } from './world-interactions
 test.setTimeout(120_000);
 
 const HOUR = 3_600_000;
-const guest = { account: randomUUID(), village: randomUUID() };
+const guest = { account: randomUUID(), village: randomUUID(), rock: randomUUID() };
 
 async function withDatabase<T>(work: (db: ReturnType<typeof createDatabase>) => Promise<T>): Promise<T> {
   const db = createDatabase(testDatabaseUrl());
@@ -32,6 +32,41 @@ async function camp(since: number) {
     leavesAt = new Date(arrivesAt.getTime() + 48 * HOUR);
   await withDatabase((db) =>
     db.transaction().execute(async (tx) => {
+      // A rock beside the way, 40 cells before the camp: what the visitor talks about over a meal.
+      const cellX = at.cellX + 40,
+        occupied = await tx
+          .selectFrom('worldCellOccupancies')
+          .select('cellY')
+          .where('worldId', '=', DEVELOPMENT_IDS.world)
+          .where('cellX', '=', cellX)
+          .execute(),
+        cellY = [0, 1, 2, 3, 4, 5].map((y) => at.cellY + y).find((y) => !occupied.some((c) => c.cellY === y))!,
+        rock = { worldId: DEVELOPMENT_IDS.world, featureId: guest.rock, cellX, cellY };
+      await tx
+        .insertInto('worldFeatures')
+        .values({
+          id: rock.featureId,
+          worldId: rock.worldId,
+          featureTypeCode: 'stone_outcrop',
+          state: 'available',
+          variantSeed: 42,
+        })
+        .execute();
+      await tx
+        .insertInto('worldCellOccupancies')
+        .values({ ...rock, buildingId: null, pendingExpansionId: null, role: 'body' })
+        .execute();
+      await tx
+        .insertInto('stoneDeposits')
+        .values({
+          ...rock,
+          initialAmount: 1000,
+          remainingAmount: 1000,
+          reservedAmount: 0,
+          revision: 1,
+          updatedAt: new Date(),
+        })
+        .execute();
       const { id: activityId } = await tx
         .insertInto('scienceActivities')
         .values({
@@ -111,6 +146,9 @@ test.beforeEach(async () => {
 });
 test.afterEach(() =>
   withDatabase(async (db) => {
+    for (const table of ['worldCellOccupancies', 'stoneDeposits'] as const)
+      await db.deleteFrom(table).where('featureId', '=', guest.rock).execute();
+    await db.deleteFrom('worldFeatures').where('id', '=', guest.rock).execute();
     await db.deleteFrom('scienceVisits').where('worldId', '=', DEVELOPMENT_IDS.world).execute();
     await db.deleteFrom('scienceActivities').where('villageId', '=', guest.village).execute();
     await db.deleteFrom('villages').where('id', '=', guest.village).execute();
@@ -152,10 +190,15 @@ test('un visiteur campe, partage un repas et laisse un récit', async ({ page, i
   await expect(sheet).toContainText('Il a mangé pour trois.');
   await expect(sheet).toContainText('+ 120 bois');
   await expect(badge).toBeHidden();
+  await expect(sheet).toContainText('à environ 40 cases de son campement');
   await page.screenshot({ path: info.outputPath('repas.png') });
-  await sheet.getByRole('button', { name: 'Fermer' }).click();
+  await sheet.getByRole('button', { name: 'Regarder par là' }).click();
+  await expect(sheet).toBeHidden();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: info.outputPath('par-la.png') });
   await grimoire(page);
   await expect(page.getByText('Un visiteur à table')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Regarder par là' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('grimoire.png') });
 });
 

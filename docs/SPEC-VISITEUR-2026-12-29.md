@@ -20,7 +20,10 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 - une offrande que personne n'a reçue **revient avec le cartographe** ;
 - l'arrêt chez les voisins est **au choix du voyageur, coché d'avance** ;
 - le visiteur campe dans **une petite tente**, que Tristan modélise ;
-- l'hôte peut choisir de **l'héberger dans une maison en dur** ; le jeu choisit la maison, la plus proche qui a un lit libre.
+- l'hôte peut choisir de **l'héberger dans une maison en dur** ; le jeu choisit la maison, la plus proche qui a un lit libre ;
+- de nuit, **un feu de camp** brûle devant la tente et éclaire le voyageur ;
+- toucher un bâtiment pour y envoyer un cartographe choisit **la case libre la plus proche** ;
+- **aucun point cardinal dans les textes** : la carte tourne et le monde est un tore. Le récit du repas donne la distance, et un bouton « Regarder par là » tourne la caméra dans la bonne direction.
 
 Le reste de cette page est **proposé**.
 
@@ -50,7 +53,7 @@ Le reste de cette page est **proposé**.
 
 | Geste | Pour l'hôte | Pour le voyageur |
 |---|---|---|
-| **Offrir un repas** (2 carottes) | un récit qui contient **une vraie information** : la direction et la distance approximative d'un lieu vu en route | son cartographe récupère 2 points d'énergie, comme pour deux repas |
+| **Offrir un repas** (2 carottes) | un récit qui contient **une vraie information** : la direction et la distance approximative d'un lieu vu en route (la direction se montre, elle ne s'écrit pas) | son cartographe récupère 2 points d'énergie, comme pour deux repas |
 | **Comparer les cartes** | les cases vues en route par le voyageur, dans la limite du §4 | les cases connues de l'hôte à 48 cases autour du camp |
 | **Le laisser repartir** | rien, l'offrande repart avec lui | il reprend sa route aussitôt |
 
@@ -129,7 +132,7 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 
 ## 8. Exemples de récits
 
-- *Pour l'hôte, après un repas* : « Il a mangé pour trois. Entre deux bouchées, il a parlé d'un gros rocher gris, à une centaine de cases au nord. Il avait l'air sérieux. Il avait surtout de la soupe dans la barbe. »
+- *Pour l'hôte, après un repas* : « Il a mangé pour trois. Entre deux bouchées, il a parlé d'un gros rocher gris, à une centaine de cases, « par là-bas ». Il avait l'air sérieux. Il avait surtout de la soupe dans la barbe. »
 - *Pour le voyageur, bien reçu* : « Votre cartographe est rentré. Un village inconnu lui a offert à dîner. Il demande pourquoi, ici, on ne fait jamais ça. »
 - *Pour le voyageur, sans réponse* : « Il a campé deux jours devant un village endormi. Il en a profité pour compter les étoiles. Il s'est trompé. »
 - *Pour l'hôte, quand il l'héberge* : « Il a plié sa tente en quatre secondes. Il a mis une heure à la faire rentrer dans son sac. »

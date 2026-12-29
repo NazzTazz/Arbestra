@@ -107,7 +107,7 @@ export interface TerrainHandle {
   roadAnchorPreviewAdd: (vertices: readonly { vertexX: number; vertexY: number }[], refused?: boolean) => void;
   roadAnchorPreviewTone: (tone: 'place' | 'remove' | 'invalid') => void;
   roadAnchorPreviewClear: () => void;
-  focusCell: (cell: Cell) => void;
+  focusCell: (cell: Cell, towards?: { x: number; y: number }) => void;
   /** Close and low camera over a cell (the Oracle's « Inspecter »). */
   inspectCell: (cell: Cell) => void;
   /** « Inspecter » on a terraforming refusal: the camera, and three red pulses of the obstacle. */
@@ -335,7 +335,7 @@ export function VillageScene({
       markDestination: (cell) => sceneRef.current?.markDestination(cell),
       projectCell: (cell) => sceneRef.current?.projectCell(cell) ?? null,
       projectTree: (featureId, treeIndex) => sceneRef.current?.projectTree(featureId, treeIndex) ?? null,
-      focusCell: (cell) => sceneRef.current?.focusCell(cell),
+      focusCell: (cell, towards) => sceneRef.current?.focusCell(cell, towards),
       inspectCell: (cell) => sceneRef.current?.inspectCell(cell),
       inspectObstacle: (cell, obstacle) => sceneRef.current?.inspectObstacle(cell, obstacle),
       predictTerrain: (vertices) => sceneRef.current?.predictTerrain(vertices) ?? [],
