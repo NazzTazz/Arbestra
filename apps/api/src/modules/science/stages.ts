@@ -79,6 +79,8 @@ export async function reachStageAt(tx: Transaction<Database>, economy: VillageEc
   const cohort = await traveller(tx, economy, id, at);
   if (!cohort) throw Error('Expedition without its cartographer');
   const awake = { activity: 'working' as const, restingSince: null, updatedAt: at };
+  // Waking is told from tiring by this equality alone: whatever moves stage_at during a night must
+  // move the end of that night (`rests`) with it, or the traveller falls asleep again instead of waking.
   if (activity.rests.at(-1)?.endsAt === at.toISOString()) {
     await setEnergy(tx, economy, cohort.id, { ...awake, energy: 10, progress: 0, foodUsedSinceRest: 0 });
     await planFatigue(tx, economy, activity, at);
