@@ -243,7 +243,7 @@ Vérification navigateur du parcours et mesures avant/après selon [AGENTS.md](.
 
 - **Construire directement sur une case boisée** : tranche suivante, avec sa propre spec. Aujourd'hui, un bâtiment est payé et démarre dès la pose, et la terraformation est instantanée et sans villageois : il n'existe aucune phase de préparation à réutiliser. Cette spec devra régler le moment du paiement, la réservation des cases, les lots des autres villages, les pentes, l'annulation, et séparer bâtiment, route et jardin. Les places dépendent du ticket [#37](https://github.com/NazzTazz/Arbestra/issues/37).
 - **Colonnes de l'ancienne repousse** (`regrowth_period_ms`, `regrowth_updated_at`) : migration séparée, après cette tranche. Elles entrent encore dans la signature des mondes générés. D'ici là, la nouvelle règle ne les lit pas.
-- **Pierre** : le secours quand elle s'épuise reste à trancher dans le ticket #119. Le relevé le rend plus pressant : la plupart des villages n'ont plus de pierre à portée.
+- **Pierre** : elle ne se renouvelle pas. Décidé par Tristan le 29 décembre : des carrières disséminées sur le monde neuf de la bêta ([#151](https://github.com/NazzTazz/Arbestra/issues/151)), et 250 pierres réservées aux débutants chez l'Oracle ([#119](https://github.com/NazzTazz/Arbestra/issues/119)).
 - Forêt qui gagne des cases vides, effet de la météo et du soleil, bois partiel sur les jeunes arbres.
 
 ## 11. Choix validés par Tristan le 29 décembre
