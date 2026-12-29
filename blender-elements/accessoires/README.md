@@ -1,6 +1,6 @@
 # Accessoires de place
 
-Modèles du ticket 37, décrits par des scripts : pas de `.blend` à tenir à jour. `exporte.py` écrit les `.glb` dans `apps/world-web/bench/assets/accessoires/`, visibles dans le [banc accessoires](../../apps/world-web/bench/README.md).
+Modèles du ticket 37, décrits par des scripts. `accessoires.blend` (Blender 5.2, textures incluses) en est tiré par `assemble_blend.py`, pour les regarder ou les retoucher : une retouche faite à la main doit être reportée dans les scripts. `exporte.py` écrit les `.glb` dans `apps/world-web/bench/assets/accessoires/`, visibles dans le [banc accessoires](../../apps/world-web/bench/README.md).
 
 | Élément | Largeur | Triangles de près | Triangles de loin | Emplacement |
 | --- | --- | ---: | ---: | --- |
