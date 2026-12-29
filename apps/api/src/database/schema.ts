@@ -831,6 +831,11 @@ export interface Database {
     transportMs: ColumnType<number | null, number | null | undefined, number | null>;
     /** Carried by the cartographer, debited at the departure (091). */
     offering: JSONColumnType<import('@arbestra/contracts').Offering | null, string | null | undefined, never>;
+    /** Carrots left to eat on the way (092). */
+    provisions: Generated<number>;
+    /** Next instant at which the traveller tires or wakes (092). */
+    stageAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+    rests: JSONColumnType<Array<{ startsAt: string; endsAt: string }>, string | undefined, string>;
   };
   /** The one stop of an expedition near another village (091). */
   scienceVisits: {

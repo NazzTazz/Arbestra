@@ -1,3 +1,4 @@
+import { neverStopped } from '../science/visits.js';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import {
   pathPassageIntersectsBox,
@@ -36,7 +37,7 @@ export async function factoryCapability(db: Kysely<Database>, worldId: string) {
   );
 }
 /** Persisted paths of the trips in progress of the world that no work may cut:
- * convoys and science, whose route the server keeps. A village trip (garden, wood,
+ * convoys and science, whose route the server keeps, unless the traveller stopped at a neighbour. A village trip (garden, wood,
  * stone) has none: the browser draws it, and building across it is allowed
  * (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md §4.4). */
 export async function worldActivePaths(tx: Transaction<Database>, worldId: string) {
@@ -46,6 +47,7 @@ export async function worldActivePaths(tx: Transaction<Database>, worldId: strin
     .select('pathCells')
     .where('worldId', '=', worldId)
     .where('status', '=', 'in-progress')
+    .where(neverStopped)
     .execute();
   const trades = await tx
     .selectFrom('tradeJourneys')

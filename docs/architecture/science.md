@@ -24,10 +24,12 @@ La [spec](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04d
 
 Migration 091, première tranche de la [spec du visiteur](../SPEC-VISITEUR-2026-12-29.md). Le client le demande par `stopAtNeighbours` et `offering` ; sans ces champs, rien ne change. Règles dans `science/visits.ts`.
 
-- **Au départ** : l'offrande (250 unités en tout) est débitée et inscrite sur `science_activities.offering`. Si l'aller passe à 16 cases ou moins d'un bâtiment d'un autre joueur, une ligne `science_visits` est prévue chez le premier village croisé. Le reçu et l'heure de retour ne disent pas si c'est le cas.
+- **Au départ** : l'offrande (200 unités en tout) est débitée et inscrite sur `science_activities.offering`. Si l'aller passe à 16 cases ou moins d'un bâtiment d'un autre joueur, une ligne `science_visits` est prévue chez le premier village croisé. Le reçu et l'heure de retour ne disent pas si c'est le cas.
 - **À l'arrivée** : transition `science-visit` de l'économie du voyageur. L'hôte est relu sans verrou ; un verrou consultatif par monde, pris après la science, sérialise le compte des visiteurs. Accueil possible : camp de 48 heures et retour repoussé d'autant. Sinon le voyageur continue, à l'heure.
 - **Énergie** : pendant le camp, `energy_updated_at` est placé à la fin du camp ; l'énergie ne bouge pas jusque-là.
-- **Rappel** : le temps de camp ne compte pas comme de la marche. Rappelé au camp, le voyageur part aussitôt.
+- **Étapes** (migration 092, `science/stages.ts`, sur demande par `restOnTheWay`) : `science_activities.stage_at` date la prochaine fatigue ou le prochain réveil, transition `science-stage`. À bout de forces, le voyageur mange une carotte de `provisions`, sinon il dort : `rests` s'allonge, le retour et l'arrivée prévue chez l'hôte sont repoussés d'autant. Un camp repousse aussi `stage_at`.
+- **Constructions** : `worldActivePaths` et la commande de construction ignorent une expédition arrivée chez un voisin.
+- **Rappel** : le temps de camp ou de sommeil ne compte pas comme de la marche. Rappelé pendant son sommeil, le voyageur finit sa nuit. Rappelé au camp, le voyageur part aussitôt.
 - **Au retour** : l'offrande est créditée dans la transition qui termine l'expédition, donc une seule fois.
 - **Projection** : le joueur voit `camp` (début et fin) et `offering`, jamais l'hôte.
 

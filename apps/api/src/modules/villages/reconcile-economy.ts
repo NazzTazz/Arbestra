@@ -8,7 +8,7 @@ import type { Database } from '../../database/schema.js';
 import { materializeBuildingBuffer, materializeVillageResource } from './economy.js';
 import { completeGardenHarvestAt } from '../population/garden-harvest.js';
 import { completeStoneExtractionAt } from '../deposits/stone-extractions.js';
-import { arriveScienceVisitAt, completeScienceAt } from '../science/service.js';
+import { arriveScienceVisitAt, completeScienceAt, reachScienceStageAt } from '../science/service.js';
 import { completeProcessingAt } from './processing.js';
 import { deliverMarketAt } from './market.js';
 import { completeTradeAt } from './trade-economy.js';
@@ -48,6 +48,7 @@ type DueTransition =
   | { id: string; through: Date; type: 'extraction' }
   | { id: string; through: Date; type: 'science' }
   | { id: string; through: Date; type: 'science-visit' }
+  | { id: string; through: Date; type: 'science-stage' }
   | { id: string; through: Date; type: 'processing' }
   | { id: string; through: Date; type: 'market' }
   | { id: string; through: Date; type: 'trade-offer' }
@@ -141,6 +142,8 @@ export async function readDueVillageTransitions(
       where world_id=${worldId} and village_id=${villageId} and status='in-progress' and completes_at<=${through}
     union all select id, completes_at, 'science' from science_activities
       where world_id=${worldId} and village_id=${villageId} and status='in-progress' and completes_at<=${through}
+    union all select id, stage_at, 'science-stage' from science_activities
+      where world_id=${worldId} and village_id=${villageId} and status='in-progress' and stage_at<=${through}
     union all select id, arrives_at, 'science-visit' from science_visits
       where world_id=${worldId} and village_id=${villageId} and status='planned' and arrives_at<=${through}
     union all select id, completes_at, 'processing' from processing_lots
@@ -369,13 +372,13 @@ export async function reconcileVillageEconomy(
         );
       else if (transition.type === 'science')
         await completeScienceAt(transaction, economy, transition.id, transition.through);
-      else if (transition.type === 'science-visit') {
-        // The camp delays the return, which may be due already after a long outage.
-        const camped = await arriveScienceVisitAt(transaction, economy, transition.id, transition.through);
-        if (camped && camped.completesAt <= economy.through) {
-          due.push({ id: camped.activityId, through: camped.completesAt, type: 'science' });
-          due.sort(byDeadline);
-        }
+      else if (transition.type === 'science-visit' || transition.type === 'science-stage') {
+        // A camp or a rest moves what follows, which may be due already after a long
+        // outage. A former deadline left in the list no longer matches: it does nothing.
+        const reach = transition.type === 'science-visit' ? arriveScienceVisitAt : reachScienceStageAt,
+          next = await reach(transaction, economy, transition.id, transition.through);
+        due.push(...next.filter((deadline) => deadline.through <= economy.through));
+        due.sort(byDeadline);
       } else if (transition.type === 'market')
         await deliverMarketAt(transaction, economy, transition.id, transition.through);
       else if (transition.type === 'trade-offer' || transition.type === 'trade-delivery')

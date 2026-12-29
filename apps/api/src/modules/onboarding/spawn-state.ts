@@ -1,3 +1,4 @@
+import { neverStopped } from '../science/visits.js';
 import { infrastructurePlanSurface, spawnPathSurfaces, type SpawnSurface, type TravelCell } from '@arbestra/contracts';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../../database/schema.js';
@@ -57,6 +58,7 @@ export async function spawnSpatialState(db: Kysely<Database>, worldId: string) {
     .select('pathCells')
     .where('worldId', '=', worldId)
     .where('status', '=', 'in-progress')
+    .where(neverStopped)
     .execute();
   for (const row of activities) protect(row.pathCells);
   const trades = await db

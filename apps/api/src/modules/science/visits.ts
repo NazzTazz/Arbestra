@@ -5,6 +5,7 @@ import { HttpError } from '../../errors.js';
 import type { VillageEconomy } from '../villages/reconcile-economy.js';
 import { tradeCredit, tradeDebit } from '../villages/trade-economy.js';
 import { materializeCohorts } from '../population/work.js';
+import type { Rest } from './stages.js';
 import { normalizeCell } from '../worlds/coordinates.js';
 
 /** A traveller stops when the way out passes this close to a neighbour's building. */
@@ -135,6 +136,12 @@ export async function planVisit(
   return arrivesAt;
 }
 
+/** Expeditions whose way still forbids building across it. One that stopped at a
+ * neighbour lets go of it: a camp would hamper its host for two days (Tristan, 29 December). */
+export const neverStopped = sql<boolean>`not exists (select 1 from science_visits
+  where science_visits.world_id = science_activities.world_id
+    and science_visits.activity_id = science_activities.id and science_visits.status = 'arrived')`;
+
 export function visitOf(tx: Transaction<Database>, worldId: string, activityId: string) {
   return tx
     .selectFrom('scienceVisits')
@@ -178,7 +185,7 @@ async function hostWelcomes(
 }
 
 /** Called in chronological order with the village's other due transitions.
- * Returns the new deadline of the expedition when the traveller camps. */
+ * Returns the expedition when the traveller camps: its deadlines have moved. */
 export async function arriveAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
   const visit = await tx
     .selectFrom('scienceVisits')
@@ -203,14 +210,17 @@ export async function arriveAt(tx: Transaction<Database>, economy: VillageEconom
   await settle({ status: 'arrived', leavesAt });
   await materializeCohorts(tx, economy.worldId, economy.villageId, at);
   await setEnergyClock(tx, economy, visit.activityId, leavesAt);
-  const { completesAt } = await tx
+  await tx
     .updateTable('scienceActivities')
-    .set({ completesAt: sql<Date>`completes_at + ${CAMP_MS}::integer * interval '1 millisecond'` })
+    .set({
+      completesAt: sql<Date>`completes_at + ${CAMP_MS}::integer * interval '1 millisecond'`,
+      // Fatigue waits for the end of the camp too.
+      stageAt: sql<Date | null>`stage_at + ${CAMP_MS}::integer * interval '1 millisecond'`,
+    })
     .where('worldId', '=', economy.worldId)
     .where('id', '=', visit.activityId)
-    .returning('completesAt')
-    .executeTakeFirstOrThrow();
-  return { activityId: visit.activityId, completesAt };
+    .execute();
+  return visit.activityId;
 }
 
 /** Camping does not tire: the energy of the cartographer stands still until its
@@ -268,10 +278,25 @@ export function offeringOf(input: Offering | undefined): Offering | null {
   if (new Set(input.map((o) => o.resourceCode)).size !== input.length)
     throw new HttpError(400, 'OFFERING_DUPLICATE', 'Chaque ressource ne peut figurer qu’une fois dans l’offrande.');
   if (input.reduce((n, o) => n + o.amount, 0) > OFFERING_MAX_AMOUNT)
-    throw new HttpError(400, 'OFFERING_TOO_HEAVY', `Un cartographe porte ${OFFERING_MAX_AMOUNT} unités au plus.`);
+    throw new HttpError(400, 'OFFERING_TOO_HEAVY', `Une offrande pèse ${OFFERING_MAX_AMOUNT} unités au plus.`);
   return input
     .map((o) => ({ resourceCode: o.resourceCode, amount: o.amount }))
     .sort((a, b) => (a.resourceCode < b.resourceCode ? -1 : 1));
+}
+
+/** What the traveller takes along, or a clear refusal. */
+export function luggageOf(input: {
+  stopAtNeighbours?: boolean;
+  offering?: Offering;
+  restOnTheWay?: boolean;
+  provisions?: number;
+}): Offering | null {
+  const offering = offeringOf(input.offering);
+  if (offering && !input.stopAtNeighbours)
+    throw new HttpError(400, 'OFFERING_WITHOUT_STOP', 'Une offrande suppose de s’arrêter chez les voisins.');
+  if (input.provisions && !input.restOnTheWay)
+    throw new HttpError(400, 'PROVISIONS_WITHOUT_STAGES', 'Les carottes de route supposent un voyage par étapes.');
+  return offering;
 }
 
 /** Leaves the stock with the cartographer. */
@@ -297,13 +322,18 @@ export async function returnOffering(tx: Transaction<Database>, economy: Village
     await tradeCredit(tx, { ...economy, through: at }, resourceCode, amount);
 }
 
-type Trip = { id: string; kind: string; offering: Offering | null };
+type Trip = { id: string; kind: string; offering: Offering | null; provisions: number; rests: Rest[] };
 export const expeditionIds = (rows: readonly Trip[]) =>
   rows.filter((row) => row.kind === 'survey' || row.kind === 'exploration').map((row) => row.id);
 /** Only present when there is something to tell: other activities keep their former shape. */
 export function voyageView(row: Trip, camps: Awaited<ReturnType<typeof readCamps>>) {
   const camp = camps.get(row.id);
-  return { ...(camp ? { camp } : {}), ...(row.offering ? { offering: row.offering } : {}) };
+  return {
+    ...(camp ? { camp } : {}),
+    ...(row.offering ? { offering: row.offering } : {}),
+    ...(row.provisions ? { provisions: row.provisions } : {}),
+    ...(row.rests.length ? { rests: row.rests } : {}),
+  };
 }
 
 /** What the traveller's player knows of the stop: that it happens, never where or at whom. */

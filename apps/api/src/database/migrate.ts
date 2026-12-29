@@ -41,6 +41,7 @@ import * as visibilityByFootprintMigration from './migrations/088_visibility_by_
 import * as scheduledTaskBellMigration from './migrations/089_scheduled_task_bell.js';
 import * as cohortStatementTriggersMigration from './migrations/090_cohort_statement_triggers.js';
 import * as scienceVisitsMigration from './migrations/091_science_visits.js';
+import * as scienceStagesMigration from './migrations/092_science_stages.js';
 import * as levelingMigration from './migrations/047_leveling.js';
 import * as populationGrowthMigration from './migrations/043_population_growth.js';
 import * as asyncExpeditionsMigration from './migrations/042_async_expeditions.js';
@@ -190,6 +191,7 @@ const migrationProvider: MigrationProvider = {
       '089_scheduled_task_bell': scheduledTaskBellMigration,
       '090_cohort_statement_triggers': cohortStatementTriggersMigration,
       '091_science_visits': scienceVisitsMigration,
+      '092_science_stages': scienceStagesMigration,
     };
   },
 };

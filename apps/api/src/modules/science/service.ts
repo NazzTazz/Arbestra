@@ -34,14 +34,16 @@ import {
 import {
   arriveAt,
   expeditionIds,
-  offeringOf,
+  luggageOf,
   planVisit,
   readCamps,
   recallVisit,
   returnOffering,
   takeOffering,
+  visitOf,
   voyageView,
 } from './visits.js';
+import { planFatigue, reachStageAt, sleepsUntil, sleptMs } from './stages.js';
 import { sciencePath, type ScienceWorld } from './navigation.js';
 import { travelDuration } from '@arbestra/contracts';
 import { refineVillagePath } from '../villages/service.js';
@@ -398,9 +400,31 @@ export async function abandonScienceAt(
 export async function arriveScienceVisitAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
   // Science before the visits of the world, as everywhere.
   await lockScience(tx, economy);
-  const camped = await arriveAt(tx, economy, id, at);
-  if (camped) await notify(tx, economy, camped.activityId, camped.completesAt);
-  return camped;
+  const activityId = await arriveAt(tx, economy, id, at);
+  return activityId ? expeditionDeadlines(tx, economy, activityId) : [];
+}
+
+/** Called in chronological order with the village's other due transitions. */
+export async function reachScienceStageAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
+  await lockScience(tx, economy);
+  return (await reachStageAt(tx, economy, id, at)) ? expeditionDeadlines(tx, economy, id) : [];
+}
+
+export type ExpeditionDeadline = { id: string; type: 'science' | 'science-stage' | 'science-visit'; through: Date };
+/** What an expedition still has to live, each with its notification. */
+async function expeditionDeadlines(tx: Transaction<Database>, economy: VillageEconomy, activityId: string) {
+  const row = await tx
+      .selectFrom('scienceActivities')
+      .select(['stageAt', 'completesAt'])
+      .where('worldId', '=', economy.worldId)
+      .where('id', '=', activityId)
+      .executeTakeFirstOrThrow(),
+    visit = await visitOf(tx, economy.worldId, activityId),
+    deadlines: ExpeditionDeadline[] = [{ id: activityId, type: 'science', through: row.completesAt }];
+  if (row.stageAt) deadlines.push({ id: activityId, type: 'science-stage', through: row.stageAt });
+  if (visit?.status === 'planned') deadlines.push({ id: visit.id, type: 'science-visit', through: visit.arrivesAt });
+  for (const deadline of deadlines) await notify(tx, economy, activityId, deadline.through);
+  return deadlines;
 }
 
 /** Called in chronological order with the village's other due transitions. */
@@ -441,6 +465,8 @@ export async function completeScienceAt(tx: Transaction<Database>, economy: Vill
       .execute();
   // The village lock and the status above make this credit the only one.
   if (activity.offering) await returnOffering(tx, economy, activity.offering, at);
+  if (activity.provisions)
+    await returnOffering(tx, economy, [{ resourceCode: 'carrot', amount: activity.provisions }], at);
   if (activity.kind === 'survey' || activity.kind === 'exploration') {
     const world = { id: economy.worldId, ...village };
     const visitedCells = travelledCells(activity.pathCells, village);
@@ -529,15 +555,20 @@ async function startActivity(
     /** One-way duration of a survey or exploration (083). */
     transportMs?: number;
     offering?: Offering | null;
+    provisions?: number | undefined;
+    /** Sleeps on the way: any energy is enough to leave. */
+    rests?: boolean | undefined;
   },
 ) {
   const cohorts = await materializeCohorts(tx, economy.worldId, economy.villageId, economy.through);
-  const eligible = eligibleWorkers(cohorts, input.durationMs)
+  const eligible = eligibleWorkers(cohorts, input.rests ? 0 : input.durationMs)
     .filter((c) => (input.kind !== 'survey' && input.kind !== 'exploration') || c.cartographer)
     .filter(
       (c) =>
         (input.kind !== 'training' || !c.cartographer) && (!input.buildingId || c.avoidWorksiteId !== input.buildingId),
     );
+  // The most rested leaves first: the others would sleep sooner.
+  if (input.rests) eligible.sort((a, b) => b.energy - a.energy || b.energyProgress - a.energyProgress);
   if (eligible.reduce((n, c) => n + c.memberCount, 0) < input.workers) return false;
   const completesAt = new Date(economy.through.getTime() + input.durationMs);
   await assertSpatialCoverage(tx, economy.worldId, input.path ?? [], 'shared', 1, 'science trip');
@@ -560,6 +591,7 @@ async function startActivity(
       surveyCells: sql`${JSON.stringify(input.surveys ?? [])}::jsonb`,
       transportMs: input.transportMs ?? null,
       offering: input.offering ? JSON.stringify(input.offering) : null,
+      provisions: input.provisions ?? 0,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
@@ -849,9 +881,7 @@ export async function scienceCommand(
   } else if (command.action === 'survey' || command.action === 'explore') {
     if (levels.geography < (command.action === 'survey' ? 1 : 2))
       throw new HttpError(409, 'GEOGRAPHY_REQUIRED', 'Maîtrise géographique insuffisante.');
-    const offering = offeringOf(command.offering);
-    if (offering && !command.stopAtNeighbours)
-      throw new HttpError(400, 'OFFERING_WITHOUT_STOP', 'Une offrande suppose de s’arrêter chez les voisins.');
+    const offering = luggageOf(command);
     if (command.target.cellX >= village.widthCells || command.target.cellY >= village.heightCells)
       throw new HttpError(400, 'INVALID_SURVEY_TARGET', 'Objectif hors des coordonnées canoniques.');
     const known =
@@ -922,19 +952,30 @@ export async function scienceCommand(
       surveys: [target],
       transportMs,
       offering,
+      provisions: command.provisions,
+      rests: command.restOnTheWay,
     });
     if (!activityId)
       throw new HttpError(
         409,
         'CARTOGRAPHERS_UNAVAILABLE',
-        'Aucun cartographe disponible avec assez d’énergie pour revenir.',
+        command.restOnTheWay
+          ? 'Aucun cartographe disponible.'
+          : 'Aucun cartographe disponible avec assez d’énergie pour revenir.',
       );
     // Debited even when nobody lives on the way: the answer must not tell the player.
     if (offering) await takeOffering(tx, economy, offering);
-    if (command.stopAtNeighbours) {
-      const arrivesAt = await planVisit(tx, economy, accountId, village, { activityId, outward, transportMs });
-      if (arrivesAt) await notify(tx, economy, activityId, arrivesAt);
-    }
+    if (command.provisions) await takeOffering(tx, economy, [{ resourceCode: 'carrot', amount: command.provisions }]);
+    if (command.stopAtNeighbours)
+      await planVisit(tx, economy, accountId, village, { activityId, outward, transportMs });
+    if (command.restOnTheWay)
+      await planFatigue(
+        tx,
+        economy,
+        { id: activityId, completesAt: new Date(economy.through.getTime() + durationMs) },
+        economy.through,
+      );
+    if (command.stopAtNeighbours || command.restOnTheWay) await expeditionDeadlines(tx, economy, activityId);
     return activityId;
   } else if (command.action === 'recall') {
     const activity = await tx
@@ -963,7 +1004,8 @@ export async function scienceCommand(
       );
     // A camp is not walked: it neither lengthens the way back nor counts as the survey.
     const returning = (travelledMs: number) => travelledMs >= engaged + SURVEY_MS;
-    const elapsed = await recallVisit(tx, economy, activity, (ms) => !returning(ms));
+    const slept = sleptMs(activity.rests, economy.through);
+    const elapsed = (await recallVisit(tx, economy, activity, (ms) => !returning(ms - slept))) - slept;
     // Already returning: retain the original deadline and report.
     if (returning(elapsed)) return;
     // Walked so far, spread along the path by length; the way back takes as long.
@@ -997,7 +1039,9 @@ export async function scienceCommand(
       }
       break;
     }
-    const completesAt = new Date(economy.through.getTime() + walked);
+    // Nobody wakes a sleeping traveller: the way back starts after the rest under way.
+    const wakesAt = sleepsUntil(activity.rests, economy.through),
+      completesAt = new Date((wakesAt ?? economy.through).getTime() + walked);
     await tx
       .updateTable('scienceActivities')
       .set({
@@ -1010,7 +1054,8 @@ export async function scienceCommand(
       .where('worldId', '=', economy.worldId)
       .where('id', '=', activity.id)
       .execute();
-    await notify(tx, economy, activity.id, completesAt);
+    if (activity.stageAt && !wakesAt) await planFatigue(tx, economy, { id: activity.id, completesAt }, economy.through);
+    await expeditionDeadlines(tx, economy, activity.id);
   }
 }
 
