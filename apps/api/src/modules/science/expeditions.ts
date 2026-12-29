@@ -4,10 +4,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction, type Selectable } from 'kysely';
 import {
   ROUTE_POLICY_VERSION,
+  spawnDelta,
   type ExpeditionIntent,
   type ExpeditionReceipt,
   type RouteResult,
   type RouteQuery,
+  type TravelCell,
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
@@ -25,6 +27,7 @@ import {
   type RouteCertificate,
 } from '../navigation/route-cache.js';
 import type { WorkBell } from '../villages/sync-v2-wakeups.js';
+import { normalizeCell } from '../worlds/coordinates.js';
 type Submission = Selectable<Database['expeditionSubmissions']>;
 const isPending = (row: Submission) => row.receipt.status === 'pending';
 const base = (r: Submission) => ({
@@ -240,6 +243,51 @@ export async function expireExpeditions(db: Kysely<Database>) {
       );
   });
 }
+/** How far from a touched building its nearest free cell is looked for, in cells. */
+const BESIDE_REACH = 8;
+/** Where an exploration may end: the place itself, or the free cells nearest to it when it holds a
+ * building (Tristan, 29 December). Several at the same distance: the route takes the handiest.
+ * Water and what else cannot be walked is discarded by the route itself. */
+export async function explorationGoals(
+  db: Kysely<Database>,
+  worldId: string,
+  target: TravelCell,
+): Promise<TravelCell[]> {
+  const world = await db
+    .selectFrom('worlds')
+    .select(['widthCells', 'heightCells'])
+    .where('id', '=', worldId)
+    .executeTakeFirstOrThrow();
+  const near = (['widthCells', 'heightCells'] as const).map((size, axis) => {
+    const at = axis ? target.cellY : target.cellX;
+    return [
+      ...new Set(
+        Array.from({ length: 2 * BESIDE_REACH + 1 }, (_, i) => normalizeCell(at + i - BESIDE_REACH, world[size])),
+      ),
+    ];
+  }) as [number[], number[]];
+  const built = await db
+    .selectFrom('worldCellOccupancies')
+    .select(['cellX', 'cellY'])
+    .where('worldId', '=', worldId)
+    .where('buildingId', 'is not', null)
+    .where('cellX', 'in', near[0])
+    .where('cellY', 'in', near[1])
+    .execute();
+  const taken = new Set(built.map((c) => `${c.cellX}:${c.cellY}`));
+  if (!taken.has(`${target.cellX}:${target.cellY}`)) return [target];
+  const free = near[0]
+    .flatMap((cellX) => near[1].map((cellY) => ({ cellX, cellY })))
+    .filter((c) => !taken.has(`${c.cellX}:${c.cellY}`))
+    .map((cell) => ({
+      cell,
+      distance:
+        spawnDelta(cell.cellX, target.cellX, world.widthCells) ** 2 +
+        spawnDelta(cell.cellY, target.cellY, world.heightCells) ** 2,
+    }));
+  const nearest = Math.min(...free.map((c) => c.distance));
+  return free.length ? free.filter((c) => c.distance === nearest).map((c) => c.cell) : [target];
+}
 export interface PreparedExpedition {
   query: RouteQuery;
   revision: string;
@@ -352,13 +400,16 @@ export async function finaliseExpedition(
       result.traversalConstraintsId !== prepared.query.traversalConstraintsId ||
       !result.path.length ||
       result.path.length > 8192 ||
-      result.path.at(-1)!.cellX !== row.request.target.cellX ||
-      result.path.at(-1)!.cellY !== row.request.target.cellY
+      !prepared.query.goals.some(
+        (g) => g.kind === 'point' && g.cellX === result.path.at(-1)!.cellX && g.cellY === result.path.at(-1)!.cellY,
+      )
     )
       throw Error('Résultat de navigation incohérent');
     await sql`savepoint expedition_admission`.execute(tx);
     try {
-      const activityId = await scienceCommand(tx, economy, row.request, prepared.result.path);
+      const { cellX, cellY } = result.path.at(-1)!,
+        beside = cellX !== row.request.target.cellX || cellY !== row.request.target.cellY;
+      const activityId = await scienceCommand(tx, economy, { ...row.request, target: { cellX, cellY } }, result.path);
       if (typeof activityId !== 'string') throw Error('Admission sans activité');
       await afterAdmission?.(tx, activityId);
       const activity = await tx
@@ -377,6 +428,9 @@ export async function finaliseExpedition(
         startedAt: activity.startedAt.toISOString(),
         completesAt: activity.completesAt.toISOString(),
         effectiveTarget: activity.surveyCells[0]!,
+        ...(beside && activity.surveyCells[0]!.cellX === cellX && activity.surveyCells[0]!.cellY === cellY
+          ? { besideTarget: true as const }
+          : {}),
       });
       await sql`release savepoint expedition_admission`.execute(tx);
     } catch (error) {
@@ -499,6 +553,11 @@ export class ExpeditionCoordinator {
         const starts = (this.manifests.get(context.contextId) ?? [])
           .filter((a) => a.buildingId === hall?.id)
           .map((a) => ({ kind: 'access' as const, accessId: a.id }));
+        // A survey keeps its place: that one is known, and is a resource.
+        const goals =
+          claim.request.action === 'explore'
+            ? await explorationGoals(this.db, claim.worldId, claim.request.target)
+            : [claim.request.target];
         const query: RouteQuery = {
           worldId: claim.worldId,
           contextId: context.contextId,
@@ -506,7 +565,7 @@ export class ExpeditionCoordinator {
           movementProfileId: 'pedestrian-v1',
           traversalConstraintsId: 'none',
           starts,
-          goals: [{ kind: 'point', ...claim.request.target }],
+          goals: goals.map((cell) => ({ kind: 'point', ...cell })),
           limits: { maxNodes: 262144, maxDurationMs: 5000 },
         };
         prepared = { query, revision: context.revision, result: { kind: 'context-unavailable', visited: 0 } };

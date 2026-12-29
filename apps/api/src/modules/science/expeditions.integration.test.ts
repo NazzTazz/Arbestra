@@ -17,6 +17,7 @@ import {
   renewExpeditionLease,
   expireExpeditions,
   ExpeditionCoordinator,
+  explorationGoals,
 } from './expeditions.js';
 import { scienceCommand, completeScienceAt } from './service.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
@@ -1487,6 +1488,57 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
           .execute();
         await db.deleteFrom('scienceActivities').where('worldId', '=', world).execute();
       }
+    } finally {
+      await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', house).execute();
+      await db.deleteFrom('buildings').where('id', '=', house).execute();
+    }
+  });
+  it('goes to the nearest free cell when the place touched holds a building, across the edge of the world', async () => {
+    const house = randomUUID();
+    await db
+      .insertInto('buildings')
+      .values({
+        id: house,
+        worldId: world,
+        villageId: village,
+        buildingType: 'dwelling',
+        level: 1,
+        targetLevel: null,
+        status: 'completed',
+        constructionStartedAt: null,
+        constructionCompletesAt: null,
+        completedAt: new Date(),
+      })
+      .execute();
+    try {
+      // A row of three on the edge: the cells above and below its middle are the nearest.
+      await db
+        .insertInto('worldCellOccupancies')
+        .values(
+          [127, 0, 1].map((cellX, i) => ({
+            worldId: world,
+            buildingId: house,
+            featureId: null,
+            role: i ? ('extension' as const) : ('anchor' as const),
+            cellX,
+            cellY: 20,
+          })),
+        )
+        .execute();
+      const target = { cellX: 0, cellY: 20 };
+      expect(await explorationGoals(db, world, target)).toEqual([
+        { cellX: 0, cellY: 19 },
+        { cellX: 0, cellY: 21 },
+      ]);
+      expect(await explorationGoals(db, world, { cellX: 1, cellY: 20 })).toHaveLength(3);
+      expect(await explorationGoals(db, world, { cellX: 5, cellY: 20 })).toEqual([{ cellX: 5, cellY: 20 }]);
+      const receipt = await depart({ ...request(), target });
+      expect(receipt).toMatchObject({
+        status: 'admitted',
+        requestedTarget: target,
+        effectiveTarget: { cellX: 0, cellY: 19 },
+        besideTarget: true,
+      });
     } finally {
       await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', house).execute();
       await db.deleteFrom('buildings').where('id', '=', house).execute();
