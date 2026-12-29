@@ -155,6 +155,7 @@ import type { HarvestMode } from './halo-marker';
 import { ResourceHalos, type ResourceHaloCell } from './resource-halos';
 import { TreeHalos, treeHalos, type TreeHaloGrove } from './tree-halos';
 import { MarketBeacon } from './market-beacon';
+import { campCell, VisitorCamps, type CampView } from './visitor-camps';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 import { WorkerObstacles } from './worker-obstacles';
 
@@ -277,6 +278,8 @@ export class BabylonVillageScene {
   readonly #resourceHalos: ResourceHalos;
   readonly #treeHalos: TreeHalos;
   readonly #marketBeacon: MarketBeacon;
+  readonly #visitorCamps: VisitorCamps;
+  #onVisitorSelected: (id: string, anchor: ScreenAnchor) => void = () => {};
   /** Foot of the town hall the current beacon stands on (canonical cell, ground height). */
   #marketBeaconAnchor: { cellX: number; cellY: number; height: number } | null = null;
   readonly #levelingAreaMaterial: StandardMaterial;
@@ -954,6 +957,8 @@ export class BabylonVillageScene {
         !!building &&
         (building.type === 'town-hall' ||
           this.#state.buildingTypes.some((t) => t.code === building.type && t.productionMode === 'processing'));
+      // A tap on a tent greets its visitor; it harvests nothing behind.
+      workshopInspection ||= this.#visitorAt(event) !== null;
     }
     const harvest = this.#worldMode === 'exploitation' && first !== null && !event.shiftKey && !workshopInspection;
     const point = this.#gridPointAtPointer(event);
@@ -1169,6 +1174,11 @@ export class BabylonVillageScene {
       return;
     }
 
+    const visitorId = this.#visitorAt(event);
+    if (visitorId) {
+      this.#onVisitorSelected(visitorId, { x: event.clientX, y: event.clientY });
+      return;
+    }
     const bounds = this.#canvas.getBoundingClientRect();
     const picked = this.#scene.pick(
       event.clientX - bounds.left,
@@ -1705,6 +1715,7 @@ export class BabylonVillageScene {
     this.#treeHalos = new TreeHalos(this.#scene);
     // Prepared now, materials compiled, light in the fire cluster: a delivery creates nothing.
     this.#marketBeacon = new MarketBeacon(this.#scene);
+    this.#visitorCamps = new VisitorCamps(this.#scene, this.#workers.materials);
 
     this.#selectionMarker = MeshBuilder.CreateBox(
       'selection-marker',
@@ -1920,6 +1931,14 @@ export class BabylonVillageScene {
           const foot = this.#space.project(this.#marketBeaconAnchor);
           this.#marketBeacon.update(now, foot.x, this.#marketBeaconAnchor.height, foot.z, this.#mode !== 'world');
         }
+        if (this.#space && this.#store)
+          this.#visitorCamps.update(
+            this.#groundKey(),
+            this.#state,
+            this.#mode !== 'world',
+            this.#villageNight ? 1 : 0,
+            this.#visitorPlace,
+          );
         if (this.#gardenKit && this.#state) {
           // A harvest removes plants over time: refresh its plots four times a second.
           const inputs = [
@@ -2367,6 +2386,13 @@ export class BabylonVillageScene {
       this.#fullGardenSites = new Set(plots.filter((plot) => plot.full && !plot.harvest).map(cellKey));
       this.#workers.sync(state, Date.now() - this.#serverOffsetMs);
       this.#constructionSites.publish(state.cells);
+      const camping = Date.now() - this.#serverOffsetMs;
+      this.#visitorCamps.setCamps(
+        (state.village.visitors ?? [])
+          // In a house, the tent is folded.
+          .filter((v) => !v.answer && !v.lodgedBuildingId && Date.parse(v.leavesAt) > camping)
+          .map((v) => ({ id: v.id, cell: v.camp })),
+      );
       // Prepare the baked legacy substrate once, but project route meshes only on complete ground.
       if (this.#initialLoad.ready) this.#updateTravelPaths(state, showTravelPaths, selectedRouteId);
       else {
@@ -2692,6 +2718,34 @@ export class BabylonVillageScene {
     this.#resourceOverlayAt = 0;
   }
 
+  public setVisitorHandler(handler: (id: string, anchor: ScreenAnchor) => void): void {
+    this.#onVisitorSelected = handler;
+  }
+  /** Where a camp is drawn: a tent stands neither on a building, nor on a road, nor among trees. */
+  readonly #visitorPlace = (camp: CampView): { x: number; y: number; z: number } => {
+    const state = this.#state!,
+      roads = new Set((state.roadCells ?? []).map(cellKey)),
+      cells = this.#cells(),
+      cell = campCell(
+        camp.cell,
+        state.world,
+        (c) =>
+          cells.occupied(`${c.cellX}:${c.cellY}`) !== undefined ||
+          roads.has(cellKey(c)) ||
+          this.featuresAt(c).some((f) => f.deposit?.cleared !== true && f.deposit?.blocksCell !== false),
+      ),
+      { x, z } = this.#space!.project(cell);
+    return { x, y: this.#store!.ground(cell.cellX, cell.cellY)?.height ?? 0, z };
+  };
+  #visitorAt(event: PointerEvent): string | null {
+    const bounds = this.#canvas.getBoundingClientRect(),
+      picked = this.#scene.pick(
+        event.clientX - bounds.left,
+        event.clientY - bounds.top,
+        (mesh) => mesh.isEnabled() && typeof mesh.metadata?.visitorId === 'string',
+      );
+    return (picked.pickedMesh?.metadata?.visitorId as string | undefined) ?? null;
+  }
   public featuresAt(cell: Cell) {
     const chunk = this.#store?.chunk(this.#store.key(cell.cellX, cell.cellY));
     return (chunk?.features ?? this.#state?.region.features ?? []).filter((f) => cellKey(f) === cellKey(cell));
@@ -5861,6 +5915,7 @@ export class BabylonVillageScene {
     this.#resourceHalos.dispose();
     this.#treeHalos.dispose();
     this.#marketBeacon.dispose();
+    this.#visitorCamps.dispose();
     this.#scene.dispose();
     this.#engine.dispose();
     this.#canvas.width = 0;

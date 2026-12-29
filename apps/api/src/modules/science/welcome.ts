@@ -4,6 +4,7 @@ import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
 import type { SyncEntityReference } from '../villages/sync-v2-readers.js';
 import type { VillageEconomy } from '../villages/reconcile-economy.js';
+import { rumourOf } from './tales.js';
 import { tradeCredit, tradeDebit } from '../villages/trade-economy.js';
 
 /** A host coming back later still learns that somebody came. */
@@ -49,13 +50,14 @@ export async function visitorCommand(tx: Transaction<Database>, economy: Village
   // Reading the news of a missed visit does not make the host present.
   if (command.action === 'seen' && !present) return;
   if (!present) throw gone();
-  const changes: Partial<typeof visit> = { seenAt: visit.seenAt ?? economy.through };
+  const changes: Partial<Omit<typeof visit, 'rumour'>> = { seenAt: visit.seenAt ?? economy.through };
   if (command.action === 'lodge') {
     const home = await freeBed(tx, economy, { x: visit.campCellX, y: visit.campCellY });
     if (!home) throw new HttpError(409, 'VISITOR_NO_BED', 'Aucune maison n’a de lit libre.');
     Object.assign(changes, { lodgedAt: economy.through, lodgedBuildingId: home });
   }
   if (command.action === 'meal') await tradeDebit(tx, economy, 'carrot', VISITOR_MEAL_CARROTS);
+  const rumour = command.action === 'meal' ? await rumourOf(tx, economy.worldId, visit) : null;
   if (answer) Object.assign(changes, { answer, answeredAt: economy.through, leavesAt: economy.through });
   if ((command.action === 'lodge' || command.action === 'meal') && !visit.offeringGivenAt) {
     const { offering } = await tx
@@ -69,7 +71,7 @@ export async function visitorCommand(tx: Transaction<Database>, economy: Village
   }
   await tx
     .updateTable('scienceVisits')
-    .set(changes)
+    .set({ ...changes, ...(rumour ? { rumour: JSON.stringify(rumour) } : {}) })
     .where('worldId', '=', economy.worldId)
     .where('id', '=', visit.id)
     .execute();
@@ -115,8 +117,9 @@ export async function readVisitors(
     offering: Visitor['offering'] | null;
     offeringGivenAt: Date | null;
     seenAt: Date | null;
+    rumour: Visitor['rumour'];
   }>`select id, camp_cell_x, camp_cell_y, arrives_at, leaves_at, lodged_at, lodged_building_id, answer,
-      offering_given_at, seen_at, (select a.offering from science_activities a
+      offering_given_at, seen_at, rumour, (select a.offering from science_activities a
         where a.world_id = v.world_id and a.id = v.activity_id) as offering
     from science_visits v where world_id = ${economy.worldId} and host_village_id = ${economy.villageId}
       and id = any(${[...ids]}::uuid[]) and ${remembered(economy)} order by id`.execute(tx);
@@ -130,6 +133,7 @@ export async function readVisitors(
     answer: row.answer,
     offering: row.offering ?? [],
     offeringReceived: row.offeringGivenAt !== null,
+    rumour: row.rumour,
     seenAt: row.seenAt?.toISOString() ?? null,
   }));
 }

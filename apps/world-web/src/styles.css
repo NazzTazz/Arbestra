@@ -3026,3 +3026,58 @@ button {
 .production-panel progress {
   width: 100%;
 }
+
+/* Visitors (ui/VisitorPanel.tsx) and the bag of a departing cartographer (ui/TravelOptions.tsx). */
+.visitor-badges {
+  position: absolute;
+  z-index: 20;
+  top: max(0.6rem, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.35rem;
+}
+.visitor-badges button {
+  padding: 0.45rem 0.9rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: #fff5de;
+  background: #102027e6;
+  border: 1px solid #d8b950;
+  border-radius: 1rem;
+  cursor: pointer;
+}
+.visitor-badges span {
+  margin-right: 0.4rem;
+}
+.visitor-sheet button small {
+  display: block;
+  opacity: 0.75;
+}
+.travel-options,
+.travel-fields,
+.travel-fields fieldset {
+  display: grid;
+  gap: 0.4rem;
+}
+.travel-options {
+  margin: 0.5rem 0;
+}
+.travel-fields fieldset {
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid #ffffff23;
+  border-radius: 0.3rem;
+}
+.travel-fields label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.travel-fields input {
+  width: 5rem;
+}
+.travel-options small {
+  opacity: 0.75;
+}

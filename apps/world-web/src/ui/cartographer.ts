@@ -1,5 +1,7 @@
 import { villageTripMs, type ExpeditionReceipt, type ScienceCommand, type VillageState } from '@arbestra/contracts';
 
+import { travelPause } from './visitors';
+
 type Cell = { cellX: number; cellY: number };
 type Mission = Extract<ScienceCommand, { action: 'survey' | 'explore' }>;
 type View = Pick<VillageState, 'world' | 'science'> & {
@@ -30,10 +32,13 @@ const admission = (activityId: string, departures: readonly Departure[]) =>
 /** The server found no way to the place. */
 const NO_WAY = ['DESTINATION_UNREACHABLE', 'SURVEY_ROUTE_UNAVAILABLE'];
 
-/** « 45 s », « 4 min »: never less than what is left. */
+/** « 45 s », « 4 min », « 48 h »: never less than what is left. */
 export function countdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
-  return seconds < 60 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`;
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.ceil(seconds / 60);
+  // Camps and nights on the way are counted in hours.
+  return minutes < 120 ? `${minutes} min` : `${Math.ceil(minutes / 60)} h`;
 }
 
 /**
@@ -79,10 +84,11 @@ export function cartographerOffer(
   const travelling = activities.find(
     (a) => abroad(a.kind) && a.target && same(admission(a.id, departures)?.requestedTarget ?? a.target, target),
   );
+  const pause = travelling && travelPause(travelling, now);
   if (travelling)
     return {
       kind: 'engaged',
-      message: `Un cartographe est en route · retour dans ${countdown(Date.parse(travelling.completesAt) - now)}.`,
+      message: `Un cartographe est en route · retour dans ${countdown(Date.parse(travelling.completesAt) - now)}.${pause ? ` ${pause}` : ''}`,
     };
   if (departures.some((d) => open(d) && same((d.receipt?.requestedTarget ?? d.intent?.target)!, target)))
     return { kind: 'engaged', message: 'Le cartographe prépare son départ…' };

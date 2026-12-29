@@ -21,6 +21,7 @@ import { worldActivePaths } from '../villages/infrastructure.js';
 import { constructBuildingArea } from '../villages/legacy-commands.fixture.js';
 import { readPrivateScopeSnapshot } from '../villages/sync-v2-readers.js';
 import { visitorCommand } from './welcome.js';
+import { rumourOf } from './tales.js';
 import { CAMP_MS } from './visits.js';
 
 const url = testDatabaseUrl(),
@@ -829,6 +830,89 @@ describe.sequential('a host and its visitor', () => {
         .where('villageId', '=', host.village)
         .execute(),
     ).toHaveLength(1);
+  });
+
+  it('tells its player who received it, once home and not before', async () => {
+    const { id, visitId, arrivesAt, completesAt } = await camping();
+    const tales = (through: Date) =>
+      db
+        .transaction()
+        .execute(async (tx) => (await scienceSnapshot(tx, await economyAt(tx, traveller, through))).voyages);
+    await welcome('lodge', visitId, at(arrivesAt, HOUR));
+    await welcome('meal', visitId, at(arrivesAt, 2 * HOUR));
+    expect(await tales(at(completesAt, 2 * HOUR - 1000))).toBeUndefined();
+    const { name } = await db
+      .selectFrom('villages')
+      .select('name')
+      .where('id', '=', host.village)
+      .executeTakeFirstOrThrow();
+    const home = at(completesAt, 2 * HOUR);
+    expect(await tales(home)).toEqual([
+      {
+        activityId: id,
+        villageId: traveller.village,
+        returnedAt: home.toISOString(),
+        hostName: name,
+        lodged: true,
+        answer: 'meal',
+        offering: 'given',
+      },
+    ]);
+    expect(await tales(at(home, 8 * 24 * HOUR))).toBeUndefined();
+  });
+
+  it('tells of the nearest rock of its way, never of one close to its own village', async () => {
+    const id = await depart(traveller);
+    await db
+      .updateTable('scienceActivities')
+      .set({
+        pathCells: sql`${JSON.stringify([8, 44, 80, 44, 8].map((cellX) => ({ cellX, cellY: 8 })))}::jsonb`,
+      })
+      .where('id', '=', id)
+      .execute();
+    const rocks: string[] = [];
+    const rock = async (cellX: number, cellY: number) => {
+      const featureId = randomUUID();
+      rocks.push(featureId);
+      await db
+        .insertInto('worldFeatures')
+        .values({ id: featureId, worldId: world, featureTypeCode: 'stone_outcrop', state: 'available', variantSeed: 1 })
+        .execute();
+      await db
+        .insertInto('stoneDeposits')
+        .values({
+          worldId: world,
+          featureId,
+          cellX,
+          cellY,
+          initialAmount: 100,
+          remainingAmount: 100,
+          reservedAmount: 0,
+          revision: 1,
+          updatedAt: new Date(),
+        })
+        .execute();
+    };
+    const told = (campCellX: number) =>
+      db
+        .transaction()
+        .execute((tx) =>
+          rumourOf(tx, world, { activityId: id, accountId: traveller.account, campCellX, campCellY: 8 }),
+        );
+    try {
+      // 28 cells from the traveller's town hall.
+      await rock(36, 10);
+      expect(await told(60)).toBeNull();
+      await rock(48, 14);
+      await rock(56, 14);
+      expect(await told(80)).toEqual({ resourceCode: 'stone', direction: 'west', distance: 20 });
+      // Not reached yet at the camp.
+      await rock(100, 8);
+      expect(await told(44)).toBeNull();
+    } finally {
+      await db.deleteFrom('stoneDeposits').where('featureId', 'in', rocks).execute();
+      await db.deleteFrom('worldFeatures').where('id', 'in', rocks).execute();
+    }
   });
 
   it('lets the visitor go with its offering', async () => {

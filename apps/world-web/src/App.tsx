@@ -55,6 +55,9 @@ import { previewExploitation } from './api/client';
 import type { ExploitationRequest, ExploitationPreview } from '@arbestra/contracts';
 import { type GameNotification } from './ui/NotificationStack';
 import { OracleJournal } from './ui/OracleJournal';
+import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
+import { TravelOptions } from './ui/TravelOptions';
+import { departureOptions, fitLuggage, NO_LUGGAGE, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
 import { HarvestCancelButton, WoodModeBubble, WoodModeIndicator } from './ui/WoodGestureHud';
@@ -358,10 +361,34 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     for (const news of departureNews(waitingDepartures.current, expeditions.entries, now))
       pushNotification(news.message, news.tone);
   }, [expeditions.entries, pushNotification]);
+  const [luggage, setLuggage] = useState(NO_LUGGAGE);
   function sendCartographer(command: Parameters<typeof expeditions.submit>[0]) {
-    if (!expeditions.submit(command))
+    // The stock may have moved since the bag was packed.
+    const packed = fitLuggage(luggage, state?.village.resources ?? []);
+    if (!expeditions.submit({ ...command, ...departureOptions(packed) }))
       pushNotification('Quatre départs se préparent déjà. Réessaie dans un instant.', 'warning');
+    // An offering is chosen for one departure, the stop remains.
+    else setLuggage({ ...NO_LUGGAGE, stop: luggage.stop });
   }
+  const travelOptions = state && (
+    <TravelOptions luggage={luggage} resources={state.village.resources} onChange={setLuggage} />
+  );
+  const [selectedVisitorId, setSelectedVisitorId] = useState<string | null>(null);
+  const greeted = useRef(new Set<string>());
+  const greetVisitor = villageV2.visitor;
+  // The host is there: its screen shows the visitor. Said once per visit, again if it failed.
+  useEffect(() => {
+    if (!initialReady || arrivalActive || !villageV2.villageReady || document.hidden) return;
+    const now = Date.now() + offsetRef.current;
+    for (const visitor of state?.village.visitors ?? []) {
+      if (visitor.seenAt || !waits(visitor, now) || greeted.current.has(visitor.id)) continue;
+      greeted.current.add(visitor.id);
+      pushNotification('Oracle — Un voyageur a posé son sac près de chez vous.');
+      void Promise.resolve()
+        .then(() => greetVisitor({ visitId: visitor.id, action: 'seen' }))
+        .catch(() => greeted.current.delete(visitor.id));
+    }
+  }, [state, initialReady, arrivalActive, villageV2.villageReady, greetVisitor, pushNotification]);
   // Road cells are V2-native: the tool waits for the V2 village session.
   const roadCellsApi = useMemo(
     () => (villageV2.villageReady ? { command: villageV2.roadCells, preview: villageV2.previewRoadCells } : null),
@@ -910,6 +937,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     !depositDetails.eligibility.inRange &&
     !depositDetails.eligibility.protected &&
     depositDetails.eligibility.onBoundary;
+  const selectedVisitor = state?.village.visitors?.find((visitor) => visitor.id === selectedVisitorId) ?? null;
   const depositCartographer =
     state && inspectedFeature && (depositUnmapped || tooFar)
       ? cartographerOffer(state, inspectedFeature, depositUnmapped, expeditions.entries, serverNow)
@@ -949,8 +977,15 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     setSelectedFeatureId(null);
     setDepositDetails(null);
     setShowJournal(false);
+    setSelectedVisitorId(null);
     setShowGardens(false);
     setMenuAnchor(null);
+  }
+  function openVisitor(id: string, anchor: ScreenAnchor) {
+    closePanels();
+    setError(null);
+    setSelectedVisitorId(id);
+    setMenuAnchor(anchor);
   }
   /** Opens the sheet of a resource, at the pointer or on the resource itself. */
   function inspectFeature(id: string, anchor?: ScreenAnchor) {
@@ -2072,6 +2107,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             onFeatureSelected={(id, anchor) => {
               if (modeRef.current === 'exploitation') inspectFeature(id, anchor);
             }}
+            onVisitorSelected={openVisitor}
             onCameraMoved={() => {}}
             onViewChanged={changeView}
           />
@@ -2082,6 +2118,16 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           collapsed={paletteCollapsed}
           onChoose={(mode) => chooseMode(mode, true)}
         />
+        {terrainView === 'village' && !arrivalActive && initialReady && (
+          <VisitorBadge
+            visitors={state.village.visitors ?? []}
+            serverNow={serverNow}
+            onOpen={(visitor) => {
+              terrainRef.current?.focusCell(visitor.camp);
+              openVisitor(visitor.id, { x: 16, y: 110 });
+            }}
+          />
+        )}
         <HarvestFeedbackLayer items={harvest.feedback} scene={terrainRef} />
         {woodToolActive && <WoodModeIndicator mode={exploitationSettings.woodMode} />}
         <WoodModeBubble bubble={woodModeBubble} />
@@ -2237,6 +2283,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               pending={pendingAction}
               serverNow={serverNow}
               error={error}
+              travelOptions={travelOptions}
               onClose={() => setShowScience(false)}
               onCommand={(command) => {
                 if (!['population', 'exploration'].includes(modeRef.current) || arrivalActive) return;
@@ -2353,9 +2400,33 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         )}
         {menuAnchor && showJournal ? (
           <WorldContextMenu anchor={menuAnchor}>
-            <OracleJournal accomplishments={state.village.accomplishments} />
+            <OracleJournal
+              accomplishments={state.village.accomplishments}
+              visits={visitPages(
+                state.village.visitors ?? [],
+                state.science?.voyages ?? [],
+                state.village.id,
+                serverNow,
+              )}
+            />
           </WorldContextMenu>
         ) : null}
+        {menuAnchor && selectedVisitor && (
+          <WorldContextMenu anchor={menuAnchor}>
+            <VisitorPanel
+              visitor={selectedVisitor}
+              resources={state.village.resources}
+              serverNow={serverNow}
+              pending={pendingAction}
+              error={error}
+              onCommand={(action) =>
+                void runAction(async () => {
+                  await villageV2.visitor({ visitId: selectedVisitor.id, action });
+                })
+              }
+            />
+          </WorldContextMenu>
+        )}
         {menuAnchor &&
           selectedBuilding &&
           (worldMode === 'exploitation' || worldMode === 'exploration') &&
@@ -2480,6 +2551,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               details={depositDetails}
               unmapped={depositUnmapped}
               cartographer={depositCartographer}
+              travelOptions={travelOptions}
               onSend={sendCartographer}
               onUniversity={() => {
                 chooseMode('exploration');

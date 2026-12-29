@@ -1,4 +1,5 @@
 import './formats.js';
+import { VoyageSchema } from './visitors.js';
 import { Type, type Static } from '@sinclair/typebox';
 import { ExpeditionStopSchema, OfferingSchema } from './expeditions.js';
 
@@ -108,6 +109,8 @@ export const ScienceStateSchema = Type.Object({
       observedAt: Type.String({ format: 'date-time' }),
     }),
   ),
+  /** Stops of the expeditions come home in the last days; absent when there is none. */
+  voyages: Type.Optional(Type.Array(VoyageSchema)),
 });
 export type ScienceState = Static<typeof ScienceStateSchema>;
 

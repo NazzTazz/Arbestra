@@ -529,6 +529,11 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     if (!current) throw Error('Synchronisation indisponible.');
     return current.discoverSupplies(buildingId, randomUUID());
   }, []);
+  const visitor = useCallback((command: Parameters<SyncV2Transport['visitor']>[0]) => {
+    const current = transport.current;
+    if (!current) throw Error('Synchronisation indisponible.');
+    return current.visitor(command, randomUUID());
+  }, []);
   const discoverCatEyes = useCallback(() => {
     const current = transport.current;
     if (!current) throw Error('Synchronisation indisponible.');
@@ -606,6 +611,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     science,
     discoverSupplies,
     discoverCatEyes,
+    visitor,
     exploit,
     trade,
     hudWorkforce,

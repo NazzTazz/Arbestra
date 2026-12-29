@@ -1,6 +1,6 @@
 # Le visiteur : un cartographe s'arrête chez le voisin
 
-29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranche 1 livrée ; étapes et accueil côté serveur (tranche 2) à relire ; le reste est proposé**.
+29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranches 1 et 2 fusionnées ; tranche 3 (ce que l'on voit) à valider en local ; le reste est proposé**.
 
 ## 1. Intention
 
@@ -119,7 +119,7 @@ Une PR par tranche. Rien ne change pour les joueurs avant la tranche 3 : le serv
 1. **Serveur, le voyage** : table des visites, offrande débitée au départ et rapportée, choix de l'arrêt, camp de 48 heures, rappel. Preuves : conservation des ressources, aucun cartographe bloqué.
    **Suite du voyage** : étapes de sommeil, carottes de route, constructions débloquées. Demandées par le client elles aussi (`restOnTheWay`), donc sans effet avant la tranche 3.
 2. **Serveur, l'accueil** : héberger, offrir un repas, laisser repartir ; retour avancé par une tâche du village voyageur ; visite publiée chez l'hôte sans l'origine. Le passage reste enregistré quand l'hôte était absent. Preuves : réponse et rappel simultanés, deux réponses simultanées, maison démolie.
-3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande et des carottes, étapes, récits, message du Grimoire à l'hôte absent. Recette de Tristan avec deux comptes, textes compris. La tente a une forme provisoire tant que le modèle n'est pas prêt.
+3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande et des carottes, étapes, récits, message du Grimoire à l'hôte absent. Recette de Tristan avec deux comptes, textes compris. Côté serveur, elle ajoute le lieu raconté pendant le repas et le récit du retour.
 4. **Suivre la fumée** : l'indice de l'Oracle et l'envoi vers le voisin inconnu le plus proche.
 5. **Comparer les cartes**, après les premiers retours.
 

@@ -1,0 +1,210 @@
+import '@babylonjs/core/Meshes/instancedMesh';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { Scene } from '@babylonjs/core/scene';
+import { CrewFigures, Held, type FigureMaterials } from './crew-figures';
+
+/** blender-elements/tente/assets/tente.glb, named after its content. */
+export const TENT_URL = '/visitors/tente-c065b8575d9b87f1.glb';
+/** How far a tent moves when something stands on its camp, in cells. */
+const REACH = 8;
+/** Visitors a village receives at once, on the server. */
+const CAPACITY = 3;
+/** The place kept free by the model, in front of the entrance, left of the map. */
+const STANDS = { x: 0.48, z: 1.08 };
+/** The canvas lets the lantern through: seen at night without a light to compute. */
+const NIGHT_GLOW = 0.45;
+const REST = { bL: 0.12, bR: -0.18, jL: 0, jR: 0, buste: 0.04, yaw: 0 };
+
+type Cell = { cellX: number; cellY: number };
+export interface CampView {
+  id: string;
+  cell: Cell;
+}
+type World = { widthCells: number; heightCells: number };
+
+/** The camp itself, or the nearest free cell once the host has built there. Nothing is reserved. */
+export function campCell(camp: Cell, world: World, taken: (cell: Cell) => boolean): Cell {
+  if (!taken(camp)) return camp;
+  const wrap = (value: number, size: number) => ((value % size) + size) % size;
+  let best: Cell | null = null,
+    nearest = Infinity;
+  for (let dy = -REACH; dy <= REACH; dy++)
+    for (let dx = -REACH; dx <= REACH; dx++) {
+      const distance = dx * dx + dy * dy;
+      if (distance >= nearest) continue;
+      const cell = { cellX: wrap(camp.cellX + dx, world.widthCells), cellY: wrap(camp.cellY + dy, world.heightCells) };
+      if (taken(cell)) continue;
+      best = cell;
+      nearest = distance;
+    }
+  return best ?? camp;
+}
+
+interface Gltf {
+  meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; indices: number; material: number }> }>;
+  materials: Array<{ pbrMetallicRoughness?: { baseColorFactor?: number[] } }>;
+  accessors: Array<{ bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }>;
+  bufferViews: Array<{ byteOffset?: number; byteStride?: number }>;
+}
+const SIZES: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+/** glTF colours are linear; the village's materials work on displayed ones. */
+const displayed = (value: number) => (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055);
+
+/** The tent's only mesh, its materials turned into vertex colours: one draw. Enough of glTF for
+ * this model (one node at the identity, no image), without the general loader. */
+export function tentGeometry(file: ArrayBuffer): VertexData {
+  const view = new DataView(file);
+  if (view.getUint32(0, true) !== 0x46546c67) throw new Error('Not a GLB file');
+  const length = view.getUint32(12, true),
+    gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 20, length))) as Gltf,
+    binary = 20 + length + 8;
+  const read = (index: number): { values: number[]; size: number } => {
+    const accessor = gltf.accessors[index]!,
+      buffer = gltf.bufferViews[accessor.bufferView]!,
+      size = SIZES[accessor.type]!,
+      [bytes, get] = {
+        5121: [1, (at: number) => view.getUint8(at)],
+        5123: [2, (at: number) => view.getUint16(at, true)],
+        5125: [4, (at: number) => view.getUint32(at, true)],
+        5126: [4, (at: number) => view.getFloat32(at, true)],
+      }[accessor.componentType] as [number, (at: number) => number],
+      // Colours come as normalized integers.
+      scale =
+        accessor.type === 'SCALAR'
+          ? 1
+          : accessor.componentType === 5121
+            ? 1 / 255
+            : accessor.componentType === 5123
+              ? 1 / 65535
+              : 1,
+      stride = buffer.byteStride ?? size * bytes,
+      from = binary + (buffer.byteOffset ?? 0) + (accessor.byteOffset ?? 0),
+      values: number[] = [];
+    for (let i = 0; i < accessor.count; i++)
+      for (let k = 0; k < size; k++) values.push(get(from + i * stride + k * bytes) * scale);
+    return { values, size };
+  };
+  const positions: number[] = [],
+    normals: number[] = [],
+    colors: number[] = [],
+    indices: number[] = [];
+  for (const primitive of gltf.meshes[0]!.primitives) {
+    const first = positions.length / 3,
+      { values: at } = read(primitive.attributes.POSITION!),
+      { values: normal } = read(primitive.attributes.NORMAL!),
+      { values: colour, size } = read(primitive.attributes.COLOR_0!),
+      tint = gltf.materials[primitive.material]!.pbrMetallicRoughness?.baseColorFactor ?? [1, 1, 1];
+    // From a right-handed frame to the scene's: X mirrored.
+    for (let i = 0; i < at.length; i += 3) {
+      positions.push(-at[i]!, at[i + 1]!, at[i + 2]!);
+      normals.push(-normal[i]!, normal[i + 1]!, normal[i + 2]!);
+      const vertex = (i / 3) * size;
+      for (let k = 0; k < 3; k++) colors.push(displayed(Math.min(1, colour[vertex + k]! * tint[k]!)));
+      colors.push(1);
+    }
+    for (const index of read(primitive.indices).values) indices.push(first + index);
+  }
+  const data = new VertexData();
+  Object.assign(data, { positions, normals, colors, indices });
+  return data;
+}
+
+/** The tents of the visitors camping in the village, each with its traveller. Placed when a visitor
+ * or the ground changes: a frame without any change costs one comparison. */
+export class VisitorCamps {
+  readonly #tents: InstancedMesh[] = [];
+  #source: Mesh | null = null;
+  #material: StandardMaterial | null = null;
+  #figures: CrewFigures | null = null;
+  #requested = false;
+  #disposed = false;
+  #camps: readonly CampView[] = [];
+  #placed: unknown[] = [];
+  #loads = 0;
+
+  constructor(
+    private readonly scene: Scene,
+    private readonly materials: FigureMaterials,
+    private readonly fetchTent: () => Promise<ArrayBuffer> = async () => {
+      const response = await fetch(TENT_URL, { cache: 'force-cache' });
+      if (!response.ok) throw new Error(`Tent HTTP ${response.status}`);
+      return response.arrayBuffer();
+    },
+  ) {}
+
+  /** Nothing is loaded, not even the model, before the first visitor. */
+  setCamps(camps: readonly CampView[]): void {
+    this.#camps = camps.slice(0, CAPACITY);
+    if (!camps.length || this.#requested) return;
+    this.#requested = true;
+    void this.fetchTent().then(
+      (file) => {
+        if (this.#disposed || this.scene.isDisposed) return;
+        const mesh = new Mesh('visitor-tent', this.scene),
+          material = new StandardMaterial('visitor-tent', this.scene);
+        tentGeometry(file).applyToMesh(mesh);
+        material.specularColor = Color3.Black();
+        mesh.material = this.#material = material;
+        mesh.isVisible = false;
+        mesh.isPickable = false;
+        this.#source = mesh;
+        this.#figures = new CrewFigures(this.scene, this.materials, CAPACITY);
+        this.#loads++;
+      },
+      (error) => {
+        // Asked again at the next change of the village.
+        this.#requested = false;
+        console.error('Visitor tent failed', error);
+      },
+    );
+  }
+
+  /** `ground`: what the places depend on; `place`: called for each camp only when it changes. */
+  update(
+    ground: string,
+    state: unknown,
+    shown: boolean,
+    night: number,
+    place: (camp: CampView) => { x: number; y: number; z: number },
+  ): void {
+    if (!this.#source) return;
+    const glow = night * NIGHT_GLOW;
+    if (this.#material && this.#material.emissiveColor.r !== glow) this.#material.emissiveColor.set(glow, glow, glow);
+    const inputs = [this.#camps, ground, state, shown, this.#loads];
+    if (inputs.every((value, i) => value === this.#placed[i])) return;
+    this.#placed = inputs;
+    const camps = shown ? this.#camps : [];
+    while (this.#tents.length < camps.length) {
+      const tent = this.#source.createInstance(`visitor-tent-${this.#tents.length}`);
+      tent.isPickable = true;
+      this.#tents.push(tent);
+    }
+    this.#tents.forEach((tent, i) => {
+      const camp = camps[i];
+      tent.setEnabled(camp !== undefined);
+      if (!camp) return;
+      const at = place(camp);
+      tent.position.copyFromFloats(at.x, at.y, at.z);
+      tent.metadata = { visitorId: camp.id };
+      this.#figures!.add({ x: at.x + STANDS.x, y: at.y, z: at.z + STANDS.z }, 0.35, REST, look(camp.id), Held.Nothing);
+    });
+    this.#figures!.flush();
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#figures?.dispose();
+    this.#source?.dispose(false, true);
+  }
+}
+
+/** Always the same face for the same visitor. */
+function look(id: string) {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return { skin: hash % 3, clothes: (hash >> 3) % 5, hair: (hash >> 6) % 3, style: (hash >> 9) % 3 };
+}

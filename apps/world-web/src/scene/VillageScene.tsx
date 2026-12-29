@@ -72,6 +72,7 @@ interface VillageSceneProps {
   onWorldGestureCancelled?: () => void;
   onSiteSelected: (siteId: string, anchor: ScreenAnchor, inspect?: boolean) => void;
   onFeatureSelected?: (featureId: string, anchor: ScreenAnchor) => void;
+  onVisitorSelected?: (visitorId: string, anchor: ScreenAnchor) => void;
   onCameraMoved: () => void;
   onArrivalActive?: (active: boolean) => void;
   onEyesFound?: () => void;
@@ -191,6 +192,7 @@ export function VillageScene({
   onSiteSelected,
   onCameraMoved,
   onFeatureSelected,
+  onVisitorSelected,
   onViewChanged,
   onArrivalActive,
   onEyesFound,
@@ -210,6 +212,8 @@ export function VillageScene({
   const selectionHandlerRef = useRef(onSiteSelected);
   const featureHandlerRef = useRef(onFeatureSelected);
   featureHandlerRef.current = onFeatureSelected;
+  const visitorHandlerRef = useRef(onVisitorSelected);
+  visitorHandlerRef.current = onVisitorSelected;
   const cameraHandlerRef = useRef(onCameraMoved);
   const viewHandlerRef = useRef(onViewChanged);
   const areaHandlerRef = useRef(onAreaGesture);
@@ -255,6 +259,7 @@ export function VillageScene({
       transport,
     );
     sceneRef.current = scene;
+    scene.setVisitorHandler((id, anchor) => visitorHandlerRef.current?.(id, anchor));
     const stopObservation = transport?.readOnly ? () => {} : observationCameraReader(() => scene.observationPose());
     return () => {
       stopObservation();

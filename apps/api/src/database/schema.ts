@@ -858,6 +858,8 @@ export interface Database {
     answeredAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
     offeringGivenAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
     seenAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+    /** Told over the meal (094). */
+    rumour: JSONColumnType<import('@arbestra/contracts').Rumour | null, string | null | undefined, string | null>;
     /** The traveller's village has taken the departure into account. */
     settledAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   };

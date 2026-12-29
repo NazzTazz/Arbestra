@@ -1,4 +1,5 @@
 import './formats.js';
+import { VisitorSchema } from './visitors.js';
 import { Rc1FeatureGeometrySchema } from './rc1-runtime.js';
 import { Type, type Static } from '@sinclair/typebox';
 import { ExtractionPoolSchema } from './hud-workforce.js';
@@ -423,6 +424,8 @@ export const VillageStateSchema = Type.Object({
     exploitationOrders: Type.Optional(Type.Array(ExploitationOrderSchema)),
     processingOrders: Type.Optional(Type.Array(ProcessingOrderSchema)),
     market: Type.Optional(MarketStateSchema),
+    /** Travellers received, waiting or lately gone; absent when there is none. */
+    visitors: Type.Optional(Type.Array(VisitorSchema)),
   }),
   buildingTypes: Type.Array(BuildingTypeDefinitionSchema),
   travelRoutes: Type.Array(

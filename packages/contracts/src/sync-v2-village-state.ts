@@ -170,6 +170,7 @@ export function villageStateFromSyncV2(
     (a, b) => byTime(b.startedAt, a.startedAt) || a.id.localeCompare(b.id),
     20,
   );
+  const visitors = list('visitors').sort((a, b) => byTime(a.arrivesAt, b.arrivesAt) || a.id.localeCompare(b.id));
   const townHall = [...buildings.values()].find((row) => row.type === 'town-hall');
   const villageState: Village = {
     id: identity.id,
@@ -203,6 +204,7 @@ export function villageStateFromSyncV2(
       .sort((a, b) => byTime(b.confirmedAt, a.confirmedAt))
       .slice(0, 32),
     processingOrders: processing,
+    ...(visitors.length ? { visitors } : {}),
     market: {
       ...presentation.market,
       exchanges,

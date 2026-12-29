@@ -2,6 +2,7 @@ import type { Building, BuildingTypeDefinition, DepositDetails, VillageState } f
 import type { GroveTreeRow } from '../scene/BabylonVillageScene';
 import { woodQueueCounts } from '../scene/wood-queue';
 import type { CartographerOffer } from './cartographer';
+import type { ReactNode } from 'react';
 
 const TREE_STATES: Record<GroveTreeRow['state'], string> = {
   standing: 'debout',
@@ -191,12 +192,14 @@ export function BuildingPanel({
 function CartographerLine({
   offer,
   invitation,
+  options,
   pending,
   onSend,
   onUniversity,
 }: {
   offer: CartographerOffer;
   invitation: string;
+  options: ReactNode;
   pending: boolean;
   onSend: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
   onUniversity: () => void;
@@ -205,6 +208,7 @@ function CartographerLine({
     return (
       <>
         <p>{invitation}</p>
+        {options}
         <button type="button" disabled={pending} onClick={() => onSend(offer.command)}>
           Envoyer un cartographe
         </button>
@@ -227,6 +231,7 @@ export function DepositPanel({
   trees = null,
   unmapped = false,
   cartographer = null,
+  travelOptions = null,
   loading,
   pending,
   onPrepare,
@@ -239,6 +244,8 @@ export function DepositPanel({
   unmapped?: boolean;
   /** What a cartographer can do for a resource that is unknown or too far; null when none is needed. */
   cartographer?: CartographerOffer | null;
+  /** Choices of the departure, shown when one is possible. */
+  travelOptions?: ReactNode;
   loading: boolean;
   pending: boolean;
   onPrepare: (family: 'wood' | 'stone', woodMode?: 'cut' | 'clear') => void;
@@ -252,6 +259,7 @@ export function DepositPanel({
         {cartographer && (
           <CartographerLine
             offer={cartographer}
+            options={travelOptions}
             invitation="Un cartographe peut aller la reconnaître."
             pending={pending}
             onSend={onSend}
@@ -285,6 +293,7 @@ export function DepositPanel({
         <p>{format(details.deposit.availableAmount)} disponibles</p>
         <CartographerLine
           offer={cartographer}
+          options={travelOptions}
           invitation="C’est trop loin. Un cartographe peut relever ce lieu, pour que tes habitants y travaillent."
           pending={pending}
           onSend={onSend}

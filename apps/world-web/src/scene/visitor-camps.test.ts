@@ -1,0 +1,89 @@
+import { readFileSync } from 'node:fs';
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import { Scene } from '@babylonjs/core/scene';
+import { describe, expect, it, vi } from 'vitest';
+import { campCell, TENT_URL, tentGeometry, VisitorCamps } from './visitor-camps';
+
+const bytes = () => {
+  const file = readFileSync(new URL(`../../public${TENT_URL}`, import.meta.url));
+  return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
+};
+const world = { widthCells: 2048, heightCells: 1024 };
+
+describe('campCell', () => {
+  it('keeps the camp while it is free, then takes the nearest free cell, across the edge of the world', () => {
+    const camp = { cellX: 0, cellY: 0 };
+    expect(campCell(camp, world, () => false)).toBe(camp);
+    const built = new Set(['0:0', '1:0', '0:1', '0:1023']);
+    expect(campCell(camp, world, (c) => built.has(`${c.cellX}:${c.cellY}`))).toEqual({ cellX: 2047, cellY: 0 });
+    expect(campCell(camp, world, () => true)).toBe(camp);
+  });
+});
+
+describe('tentGeometry', () => {
+  it('reads the whole model, faces outwards, standing on its cell, with its own colours', () => {
+    const { positions, normals, colors, indices } = tentGeometry(bytes());
+    expect(indices!.length / 3).toBe(470);
+    const xs = Array.from(positions!).filter((_, i) => i % 3 !== 1);
+    expect(Math.max(...xs.map(Math.abs))).toBeLessThan(1.25);
+    expect(Math.min(...Array.from(positions!).filter((_, i) => i % 3 === 1))).toBeGreaterThanOrEqual(-0.01);
+    const computed: number[] = [];
+    VertexData.ComputeNormals(positions, indices, computed);
+    let agree = 0;
+    for (let i = 0; i < computed.length; i += 3)
+      if (computed[i]! * normals![i]! + computed[i + 1]! * normals![i + 1]! + computed[i + 2]! * normals![i + 2]! > 0)
+        agree++;
+    expect(agree / (computed.length / 3)).toBeGreaterThan(0.98);
+    // The canvas is orange, and nothing is left white for want of its vertex colours.
+    expect([colors![0], colors![1], colors![2]].map((v) => Math.round(v! * 100))).toEqual([100, 53, 0]);
+    let white = 0;
+    for (let i = 0; i < colors!.length; i += 4)
+      if (Math.min(colors![i]!, colors![i + 1]!, colors![i + 2]!) > 0.98) white++;
+    expect(white).toBe(0);
+  });
+});
+
+describe('VisitorCamps', () => {
+  it('loads nothing without a visitor, and places its tents only when something changes', async () => {
+    const scene = new Scene(new NullEngine()),
+      material = new StandardMaterial('m', scene),
+      fetchTent = vi.fn(async () => bytes()),
+      camps = new VisitorCamps(
+        scene,
+        {
+          skin: [material],
+          clothes: [material],
+          hair: [material],
+          pants: material,
+          white: material,
+          stone: material,
+          timber: material,
+        },
+        fetchTent,
+      ),
+      place = vi.fn(() => ({ x: 5, y: 1, z: 7 })),
+      state = {};
+    camps.setCamps([]);
+    camps.update('g', state, true, 0, place);
+    expect(fetchTent).not.toHaveBeenCalled();
+    camps.setCamps([{ id: 'a', cell: { cellX: 1, cellY: 1 } }]);
+    await vi.waitFor(() => {
+      camps.update('g', state, true, 0, place);
+      expect(place).toHaveBeenCalledTimes(1);
+    });
+    for (let frame = 0; frame < 300; frame++) camps.update('g', state, true, frame / 300, place);
+    expect(place).toHaveBeenCalledTimes(1);
+    const tent = scene.getMeshByName('visitor-tent-0')!;
+    expect(tent.metadata).toEqual({ visitorId: 'a' });
+    expect(tent.position.asArray()).toEqual([5, 1, 7]);
+    camps.update('moved', state, true, 0, place);
+    expect(place).toHaveBeenCalledTimes(2);
+    camps.setCamps([]);
+    camps.update('moved', state, true, 0, place);
+    expect(tent.isEnabled()).toBe(false);
+    expect(fetchTent).toHaveBeenCalledTimes(1);
+    camps.dispose();
+  });
+});

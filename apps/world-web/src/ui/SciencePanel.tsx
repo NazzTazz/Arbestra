@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ScienceCommand, ScienceState, ExpeditionReceipt } from '@arbestra/contracts';
-import { MISSION_CEILING_SECONDS } from './cartographer';
+import { countdown, MISSION_CEILING_SECONDS } from './cartographer';
+import { travelPause } from './visitors';
 
 const names = { mathematics: 'Mathématiques', geography: 'Géographie', astronomy: 'Astronomie' };
 const statuses = {
@@ -29,6 +30,7 @@ export function SciencePanel({
   expeditions,
   serverNow,
   error,
+  travelOptions = null,
   onCommand,
   onClose,
 }: {
@@ -42,6 +44,8 @@ export function SciencePanel({
   hall: { cellX: number; cellY: number };
   /** The last resource inspected, surveyed or not, with the budget its mission needs. */
   place: { cellX: number; cellY: number; budgetSeconds: number } | null;
+  /** Choices of a departure, shared with the sheet of a resource. */
+  travelOptions?: ReactNode;
   onCommand: (command: ScienceCommand) => void;
   onClose: () => void;
 }) {
@@ -235,6 +239,7 @@ export function SciencePanel({
               />
             </label>
           </div>
+          {travelOptions}
           <button
             type="button"
             disabled={pending || !science.cartographers}
@@ -276,7 +281,7 @@ export function SciencePanel({
             .map((a) => (
               <p key={a.id}>
                 {a.kind === 'training' ? 'Formation' : 'Expédition'} ·{' '}
-                {Math.max(0, Math.ceil((Date.parse(a.completesAt) - serverNow) / 1000))} s restantes{' '}
+                {countdown(Date.parse(a.completesAt) - serverNow)} restantes. {travelPause(a, serverNow)}{' '}
                 {a.kind !== 'training' && a.villageId === villageId && (
                   <button
                     disabled={pending}

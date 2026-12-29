@@ -18,6 +18,7 @@ import {
   type ExploitationRequest,
   type ChangeExtractionWorksiteRequest,
   type ScienceCommand,
+  type VisitorCommand,
   type TradeCommand,
   type VillageCommandConfirmationV2,
   type HeldPresentation,
@@ -594,6 +595,10 @@ export class SyncV2Transport {
   /** Town-hall supplies discovery; a retry is idempotent on the server. */
   discoverSupplies(buildingId: string, commandId: string): Promise<VillageCommandConfirmationV2> {
     return this.gesture(`/buildings/${encodeURIComponent(buildingId)}/discover-supplies`, commandId);
+  }
+  /** A host's gesture towards its visitor; repeating it changes nothing more. */
+  visitor(command: VisitorCommand, commandId: string): Promise<VillageCommandConfirmationV2> {
+    return this.gesture('/visitors', commandId, command);
   }
   discoverCatEyes(commandId: string): Promise<VillageCommandConfirmationV2> {
     return this.gesture('/discover-cat-eyes', commandId);
