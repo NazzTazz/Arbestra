@@ -32,6 +32,8 @@ export interface FigureLook {
   /** Index in HAIR_STYLES. */
   style: number;
 }
+/** A figurine's origin above its soles: added to the ground it stands on. */
+export const FEET = 0.215;
 /** What a builder holds. */
 export const Held = { Nothing: 0, Mallet: 10, Block: 11, Plank: 12, Brush: 13 } as const;
 export type Held = (typeof Held)[keyof typeof Held];

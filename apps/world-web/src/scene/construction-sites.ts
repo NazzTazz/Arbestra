@@ -41,7 +41,7 @@ import {
   type Yard,
 } from './construction-yard';
 import { refreshStaticHierarchy } from './static-transforms';
-import { CrewFigures, Held, REBEL_CLOTHES, type FigureLook, type FigureMaterials } from './crew-figures';
+import { CrewFigures, FEET, Held, REBEL_CLOTHES, type FigureLook, type FigureMaterials } from './crew-figures';
 import { HAIR_STYLES } from './worker-figure';
 import { ease, gestureSeed, mixPose, newPose, StrikePlan, walkPose, type Pose } from './worker-gestures';
 import { workerAppearance } from './worker-motion';
@@ -64,8 +64,6 @@ const REBEL = 5,
   CREWS = 6;
 /** Room for one figure, its load and the frame of lag of the frustum planes. */
 const FIGURE_REACH = 0.9;
-/** A figurine's origin above its soles. */
-const FEET = 0.215;
 /** Above this a builder stands on the scaffold, not on the terrain. */
 const CLIMBED = 0.5;
 /** Works further apart than this never meet. */

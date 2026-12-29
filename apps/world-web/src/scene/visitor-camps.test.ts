@@ -4,6 +4,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Scene } from '@babylonjs/core/scene';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import kit from './villager-kit.json';
+import { villagerPieceData } from './worker-figure';
 import { campCell, TENT_URL, tentGeometry, VisitorCamps } from './visitor-camps';
 
 const bytes = () => {
@@ -106,6 +108,14 @@ describe('VisitorCamps', () => {
     const tent = scene.getMeshByName('visitor-tent-0')!;
     expect(tent.metadata).toEqual({ visitorId: 'a' });
     expect(tent.position.asArray()).toEqual([5, 1, 7]);
+    // The traveller stands on the ground: buried to the waist, it had no legs (Tristan, 29 December).
+    const traveller = scene.getMeshByName('construction-crews')! as unknown as {
+        _thinInstanceDataStorage: { matrixData: Float32Array };
+      },
+      leg = Array.from(villagerPieceData('jambe').positions!).filter((_, i) => i % 3 === 1),
+      soles = traveller._thinInstanceDataStorage.matrixData[13]! + kit.pivots.leg[1]! + Math.min(...leg);
+    expect(soles).toBeGreaterThanOrEqual(1);
+    expect(soles).toBeLessThan(1.03);
     // One camp fire in front of the traveller, never rebuilt by a frame, burning only at night.
     const hearths = () => scene.meshes.filter((m) => m.name === 'brazier-masonry' && !m.isDisposed());
     expect(hearths()).toHaveLength(1);

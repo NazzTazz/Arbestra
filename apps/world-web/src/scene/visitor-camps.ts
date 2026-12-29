@@ -7,7 +7,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { Scene } from '@babylonjs/core/scene';
-import { CrewFigures, Held, type FigureMaterials } from './crew-figures';
+import { CrewFigures, FEET, Held, type FigureMaterials } from './crew-figures';
 import { VillageBraziers } from './village-braziers';
 
 /** blender-elements/tente/assets/tente.glb, named after its content. */
@@ -250,7 +250,13 @@ export class VisitorCamps {
         seed: look(camp.id).skin / 3,
         renderKey: `camp:${camp.id}`,
       });
-      this.#figures!.add({ x: at.x + STANDS.x, y: at.y, z: at.z + STANDS.z }, 0.35, REST, look(camp.id), Held.Nothing);
+      this.#figures!.add(
+        { x: at.x + STANDS.x, y: at.y + FEET, z: at.z + STANDS.z },
+        0.35,
+        REST,
+        look(camp.id),
+        Held.Nothing,
+      );
     });
     this.#figures!.flush();
     this.#fires!.updatePoints(fires);
