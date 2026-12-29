@@ -1,5 +1,7 @@
 # Outil de terraformation — 2 novembre 2026
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.11.04.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [construction spatiale](architecture/spatial-construction.md).
+
 Statut : **à valider** (recette navigateur, §7.8, §7.9 et §7.13). Les §7.10 à §7.12 (2 novembre, plus tard encore) ajoutent l'annulation par geste inverse, la fusion des pages d'eau et le halo rouge des arbres et rochers. Le §7.9 (2 novembre, plus tard) rend le trait vivant : le sol change pendant le geste. Le §7 (décisions du 2 novembre au soir) remplace le délai de 10 s, la paire Annuler/Confirmer de la terraformation, le tout-ou-rien, les diagonales du réticule et le message regroupé par geste ; les §2 à §6 restent l'historique de la première version. Prolonge [SPEC-TERRAFORMATION-INSTANTANEE.md](SPEC-TERRAFORMATION-INSTANTANEE.md). Statuts : **validé** (Tristan), **proposé** (choix de l'implémentation dans le cadre validé), **ouvert**.
 
 ## 1. Décisions validées (Tristan, 2 novembre)

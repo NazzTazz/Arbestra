@@ -16,7 +16,7 @@ La console utilise les tables et le rôle PostgreSQL existants. Elle ne crée au
 
 ## Lectures et charge
 
-Le correctif de scheduler du 21 octobre, dont le statut de publication figure dans le [rapport d'incident alpha](../old/INCIDENT-ALPHA-WORKER-2026-10-21.md), calcule le délai de reprise après l'échec et augmente les délais successifs jusqu'à cinq minutes. Une tâche en erreur conserve intention, échéance et compteur ; seules ses propres erreurs différées ralentissent. Ce délai ne déclare pas une destination inaccessible et ne remplace pas la correction de sa navigation.
+Le correctif de scheduler du 21 octobre, dont le statut de publication figure dans le [rapport d'incident alpha](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/old/INCIDENT-ALPHA-WORKER-2026-10-21.md), calcule le délai de reprise après l'échec et augmente les délais successifs jusqu'à cinq minutes. Une tâche en erreur conserve intention, échéance et compteur ; seules ses propres erreurs différées ralentissent. Ce délai ne déclare pas une destination inaccessible et ne remplace pas la correction de sa navigation.
 
 Depuis la migration 089, le scheduler et la préparation des expéditions ne sondent plus la base : ils dorment jusqu'à un signal PostgreSQL (`arbestra_scheduled_tasks`, `arbestra_expeditions`) ou jusqu'à la prochaine échéance connue. Les signaux arrivent par la connexion LISTEN de la synchro V2. Un signal n'est jamais une garantie : un passage de sécurité a lieu toutes les 5 s, et les deux boucles reprennent leur intervalle court (`SCHEDULED_TASK_POLL_INTERVAL_MS`, 250 ms pour les expéditions) tant que cette connexion est coupée. Une expédition en préparation garde aussi son contrôle toutes les 250 ms.
 

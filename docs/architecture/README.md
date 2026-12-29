@@ -1,6 +1,6 @@
 # Architecture : index
 
-Index court, mis à jour le 2 décembre 2026. Il dit où lire, pas où en est chaque chantier : l'état courant est dans la [reprise](../../SESSION-HANDOFF.md), les versions déployées dans le [changelog](../CHANGELOG-ALPHA.md). L'ancien index, avec ses paragraphes datés de septembre à novembre, est [archivé](../old/INDEX-ARCHITECTURE-2026-11-04.md).
+Index court, mis à jour le 2 décembre 2026. Il dit où lire, pas où en est chaque chantier : l'état courant est dans la [reprise](../../SESSION-HANDOFF.md), les versions déployées dans le [changelog](../CHANGELOG-ALPHA.md). L'ancien index, avec ses paragraphes datés de septembre à novembre, est [archivé](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/old/INDEX-ARCHITECTURE-2026-11-04.md).
 
 Une spec décrit une cible à sa date, le code prouve l'existant. Beaucoup d'en-têtes de documents portent encore un statut d'époque (« implémenté dans le worktree », « à valider ») : ne pas s'y fier sans vérifier.
 
@@ -65,4 +65,4 @@ Le premier lien de chaque domaine est le point d'entrée actuel.
 
 ## Historique
 
-Rapports, incidents, contre-recettes, anciens handoffs et specs remplacées : [docs/old/](../old/README.md). Détail des tranches jusqu'au 30 octobre : [archive du 30 octobre](../HANDOFF-ARCHIVE-2026-10-30.md) et [celle du 23](../HANDOFF-ARCHIVE-2026-10-23.md).
+Sortis de `main` le 29 décembre 2026 ; tout reste lisible au commit `54d3002`. Rapports, incidents, contre-recettes, anciens handoffs et specs remplacées : [index de `docs/old/`](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/old/README.md). Détail des tranches jusqu'au 30 octobre : [archive du 30 octobre](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/HANDOFF-ARCHIVE-2026-10-30.md) et [celle du 23](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/HANDOFF-ARCHIVE-2026-10-23.md).

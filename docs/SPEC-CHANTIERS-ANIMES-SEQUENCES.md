@@ -1,5 +1,7 @@
 # Chantiers localement animés : séquences, réactions et lisibilité
 
+> **Document figé** le 29 décembre 2026 : réalisé en partie fin octobre 2026 ; l’arbre ajouté du §6 a été refusé en recette. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : le code et [bois par arbre](SPEC-BOIS-ARBRE-UNITE.md).
+
 Date : 25 octobre 2026. Base relue : `wip/v2-commandes-bornees`, `9d4eefb`.
 
 Statut : **spécification proposée, arbitrages de Tristan intégrés, implémentation non autorisée par cette rédaction.**

@@ -1,5 +1,7 @@
 # Démolition — 29 octobre 2026, révisée le 31 octobre
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.31.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : le §9 de ce document et ses [décisions](DECISIONS-DEMOLITION-2026-10-30.md).
+
 Statut : serveur et client **livrés le 31 octobre, à valider** par Tristan en recette sur le dev (§9.6). Statuts : **validé** (décision de Tristan), **proposé** (recommandation à confirmer), **ouvert** (décision manquante), **hors périmètre**.
 
 **Révision du 31 octobre (Tristan, validée)** : la démolition est **immédiate** pour toutes les cibles, sans durée ni villageois ; un délai d'annulation côté client précède l'envoi ([décisions](DECISIONS-DEMOLITION-2026-10-30.md)). Le §9 remplace les §3 à §5, écrits avant les cases de route (S1) et les ancrages (S4), et conservés pour l'historique.

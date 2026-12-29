@@ -1,6 +1,8 @@
 # Terraformation instantanée — 31 octobre 2026
 
-Statut : **à valider** par Tristan en recette sur le dev (§8). Remplace, pour les nouveaux gestes, le chantier de nivellement de [SPEC-TERRAFORMATION-LIBRE.md](old/SPEC-TERRAFORMATION-LIBRE.md) et de [SPEC-NIVELLEMENT-PLACEMENT.md](old/SPEC-NIVELLEMENT-PLACEMENT.md). Décisions : [DECISIONS-TERRAFORMATION-2026-10-31.md](DECISIONS-TERRAFORMATION-2026-10-31.md). Statuts : **validé** (Tristan), **proposé** (recommandation dans le cadre validé), **hors périmètre**.
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.31.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : geste et délai remplacés par l’[outil de terraformation](SPEC-TERRAFORMATION-OUTIL.md) ; [construction spatiale](architecture/spatial-construction.md).
+
+Statut : **à valider** par Tristan en recette sur le dev (§8). Remplace, pour les nouveaux gestes, le chantier de nivellement de [SPEC-TERRAFORMATION-LIBRE.md](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/old/SPEC-TERRAFORMATION-LIBRE.md) et de [SPEC-NIVELLEMENT-PLACEMENT.md](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/old/SPEC-NIVELLEMENT-PLACEMENT.md). Décisions : [DECISIONS-TERRAFORMATION-2026-10-31.md](DECISIONS-TERRAFORMATION-2026-10-31.md). Statuts : **validé** (Tristan), **proposé** (recommandation dans le cadre validé), **hors périmètre**.
 
 ## 1. Validé
 

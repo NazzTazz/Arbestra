@@ -1,5 +1,7 @@
 # Bosquets : souches, repousse et abattage du vrai arbre
 
+> **Document figé** le 29 décembre 2026 : livré fin octobre 2026, puis remplacé en partie : la repousse et le seuil de 10 % n’existent plus. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [bois par arbre](SPEC-BOIS-ARBRE-UNITE.md) et [économie](architecture/economy.md).
+
 Date : 27 octobre 2026. Base : `wip/v2-commandes-bornees`, `378ac2e`.
 
 Statut : **arbitrages de Tristan intégrés le 27 octobre, implémentation autorisée.** Remplace, pour le bois, l'« arbre accessoire » de [SPEC-CHANTIERS-ANIMES-SEQUENCES.md](SPEC-CHANTIERS-ANIMES-SEQUENCES.md) §6 : l'arbre ajouté en tranche 3 était un leurre, refusé en recette.
