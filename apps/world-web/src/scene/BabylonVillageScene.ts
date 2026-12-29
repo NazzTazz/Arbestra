@@ -230,6 +230,8 @@ export const WATER_SURFACE_VEIL = 'rgba(78, 140, 196, 0.5)';
 
 /** Looking far away: near the ground, as low as the zoom allows (#updateCameraProfile). */
 const LOOKOUT_VIEW = { radius: 9, beta: 1.35 };
+/** Looking at the horizon itself: higher above the ground, and the sky in a third of the view. */
+const HORIZON_VIEW = { radius: 9, beta: 1.5, lift: 2.4 };
 export class BabylonVillageScene {
   readonly #engine: Engine;
   readonly #scene: Scene;
@@ -891,10 +893,12 @@ export class BabylonVillageScene {
     radius: number;
     height: number;
     /** Close and low view (« Inspecter »): final radius and angle. */
-    close?: { radius: number; beta: number; fromBeta: number };
+    close?: { radius: number; beta: number; fromBeta: number; lift?: number };
     turn?: { from: number; by: number };
   } | null = null;
   #lastCameraRadius: number | null = null;
+  /** Set by a look at the horizon, until the next zoom: the view may go lower than usual. */
+  #horizonLook = false;
   #initialCameraFramed = false;
   #e2eCells: Array<{ id: string; x: number; z: number; cellX: number; cellY: number }> = [];
   #e2eFeatures: Array<{ id: string; x: number; z: number }> = [];
@@ -5579,7 +5583,7 @@ export class BabylonVillageScene {
   }
   /** `towards`: also turn until this direction of the map is straight ahead, and come down
    * close to the ground: from higher up, the zoom keeps the view on the village. */
-  public focusCell(cell: Cell, towards?: { x: number; y: number }): void {
+  public focusCell(cell: Cell, towards?: { x: number; y: number }, horizon = false): void {
     const from = this.viewCenter();
     if (!from || this.#mode !== 'village' || this.#arrival || this.#flyover || this.#transition.active) return;
     this.cancelGesture();
@@ -5590,6 +5594,7 @@ export class BabylonVillageScene {
     this.#camera.inertialRadiusOffset = 0;
     this.#camera.inertialAlphaOffset = 0;
     this.#camera.inertialBetaOffset = 0;
+    this.#horizonLook = horizon && towards !== undefined;
     this.#cameraFocus = {
       from,
       to: cell,
@@ -5600,7 +5605,7 @@ export class BabylonVillageScene {
       ...(towards
         ? {
             turn: { from: this.#camera.alpha, by: turnTowards(this.#camera.alpha, towards) },
-            close: { ...LOOKOUT_VIEW, fromBeta: this.#camera.beta },
+            close: { ...(horizon ? HORIZON_VIEW : LOOKOUT_VIEW), fromBeta: this.#camera.beta },
           }
         : {}),
     };
@@ -5611,7 +5616,9 @@ export class BabylonVillageScene {
     const progress = focus.duration ? (now - focus.at) / focus.duration : 1;
     const target = cameraFocusAt(focus.from, focus.to, this.#space.width, this.#space.height, progress),
       p = this.#space.project(target);
-    const height = Math.max(0.45, (this.#store?.ground(focus.to.cellX, focus.to.cellY)?.height ?? 0) + 0.35);
+    const height =
+      Math.max(0.45, (this.#store?.ground(focus.to.cellX, focus.to.cellY)?.height ?? 0) + 0.35) +
+      (focus.close?.lift ?? 0);
     this.#camera.target.set(p.x, focus.height + (height - focus.height) * target.eased, p.z);
     const radius = focus.close?.radius ?? 42;
     this.#camera.radius = focus.radius + (radius - focus.radius) * target.eased;
@@ -5620,7 +5627,9 @@ export class BabylonVillageScene {
       // Lower the view within the close-zoom limit of #updateCameraProfile,
       // which then sees no radius change to correct.
       const minimum = this.#camera.lowerRadiusLimit ?? 8,
-        limit = 0.95 + 0.4 * Math.max(0, Math.min(1, (42 - this.#camera.radius) / (42 - minimum)));
+        limit = this.#horizonLook
+          ? HORIZON_VIEW.beta
+          : 0.95 + 0.4 * Math.max(0, Math.min(1, (42 - this.#camera.radius) / (42 - minimum)));
       this.#camera.upperBetaLimit = Math.max(this.#camera.upperBetaLimit ?? 0.95, limit);
       this.#camera.beta = Math.min(
         limit,
@@ -5966,7 +5975,8 @@ export class BabylonVillageScene {
     const minimum = this.#camera.lowerRadiusLimit ?? 8;
     const maximum = this.#camera.upperRadiusLimit ?? 680;
     const closeZoom = Math.max(0, Math.min(1, (42 - this.#camera.radius) / (42 - minimum)));
-    this.#camera.upperBetaLimit = 0.95 + 0.4 * closeZoom;
+    if (this.#lastCameraRadius !== this.#camera.radius) this.#horizonLook = false;
+    this.#camera.upperBetaLimit = this.#horizonLook ? HORIZON_VIEW.beta : 0.95 + 0.4 * closeZoom;
     const profileAt = (radius: number): { beta: number; fov: number } => {
       const ratio = Math.max(0, Math.min(1, (radius - minimum) / (maximum - minimum)));
       const eased = ratio * ratio * (3 - 2 * ratio);

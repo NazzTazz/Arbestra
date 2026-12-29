@@ -2,7 +2,17 @@
 
 Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de la plus récente à la plus ancienne. Chaque version couvre les commits depuis le tag alpha précédent ; la première (alpha-2026.10.16.1) regroupe l'historique antérieur, soit le socle de l'alpha.
 
-Mis à jour le 27 décembre 2026.
+Mis à jour le 29 décembre 2026.
+
+## alpha-2026.12.29.1 — 29 décembre 2026
+
+- **Suivre la fumée** : une fumée à l'horizon montre la direction du voisin le plus proche jamais rencontré. Avec Géographie 2, un cartographe peut la suivre ; le voisin est connu à son retour.
+- **Visiteurs** : un cartographe qui passe près d'un village y campe, 48 heures au plus. L'hôte peut l'héberger, lui offrir un repas (2 carottes) ou le laisser repartir ; un repas donne un récit et une direction à regarder. L'hôte absent trouve un mot dans le Grimoire.
+- **Sac du cartographe** : une offrande (200 unités au plus) et des carottes de route (50 au plus). Fatigué, il dort en chemin. Une offrande que personne ne reçoit revient avec lui.
+- **Destination sur la carte** : on touche un lieu pour y envoyer un cartographe ; toucher un bâtiment choisit la case libre la plus proche.
+- **Boussole** de la vue régions, fondée sur les deux équateurs du monde.
+- **Pendant une amélioration**, un bâtiment garde sa portée et ses alentours visibles ; la fiche d'un gisement se remplit au retour du cartographe ; la terre des jardins a la même couleur de près et de loin.
+- *Technique :* lectures du village, trajets et tâches de fond plus légers pour le serveur ; migrations 088 à 095. Ne pas revenir en arrière après la première visite : défaire 091 et 092 perdrait les offrandes et les carottes en route.
 
 ## alpha-2026.12.27.1 — 27 décembre 2026
 

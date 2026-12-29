@@ -1,6 +1,6 @@
 # Le visiteur : un cartographe s'arrête chez le voisin
 
-29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranches 1 et 2 fusionnées ; tranche 3 (ce que l'on voit) à valider en local ; le reste est proposé**.
+29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranches 1 à 3 fusionnées ; règles de la tranche 4 (suivre la fumée) validées le 29 décembre, à valider en local ; la tranche 5 est proposée**.
 
 ## 1. Intention
 
@@ -97,6 +97,15 @@ L'échantillon est petit, mais il va dans le même sens : **les courtes sorties 
 Limites : seuls les bâtiments encore debout sont comptés ; les villages ont des constructions jusqu'à une centaine de cases de leur mairie, donc un camp se place près du bâtiment croisé, pas près de la mairie.
 
 **Proposé pour provoquer la rencontre** : l'Oracle signale une fumée. « On voit de la fumée vers l'est. Quelqu'un fait cuire quelque chose, ou brûle sa maison. » Le joueur peut envoyer un cartographe **« Suivre la fumée »** : il va vers le voisin le plus proche qu'il n'a pas encore rencontré. Le joueur n'en connaît que la direction, jamais les coordonnées. Géographie 2 est nécessaire, comme pour toute reconnaissance aujourd'hui.
+
+**Validé par Tristan le 29 décembre (tranche 4)** :
+
+- une seule fumée à la fois, vers le voisin le plus proche jamais rencontré ; l'Oracle la signale, « Regarder par là » la montre ;
+- la voir est ouvert à tous, la suivre demande Géographie 2 ;
+- avant le départ, le client ne reçoit qu'une direction approximative (un seizième de tour) : ni nom, ni distance, ni lieu. Une fois le cartographe parti, son trajet se voit comme celui de toute expédition ;
+- le voisin n'est prévenu de rien avant l'arrivée du voyageur ;
+- au retour, le voisin est connu, même s'il n'a pas pu recevoir le voyageur, et la fumée suivante apparaît. Rappelé en route, le cartographe ne rapporte rien ;
+- si aucun trajet n'est trouvé, la fumée se dissipe et celle du voisin suivant apparaît. Elle peut revenir sept jours plus tard (durée proposée).
 
 Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village se découvre.
 

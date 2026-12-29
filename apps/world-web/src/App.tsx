@@ -411,13 +411,15 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     if (!state || !smoke) return;
     const towards = smokeHeading(smoke.direction),
       wrap = (value: number, size: number) => ((Math.round(value) % size) + size) % size;
-    lookTowards({
-      camp: {
+    closePanels();
+    terrainRef.current?.focusCell(
+      {
         cellX: wrap(state.village.anchorCellX + 8 * towards.x, state.world.widthCells),
         cellY: wrap(state.village.anchorCellY + 8 * towards.y, state.world.heightCells),
       },
       towards,
-    });
+      true,
+    );
   }
   const [selectedVisitorId, setSelectedVisitorId] = useState<string | null>(null);
   /** Choosing on the map where a cartographer goes, then the place chosen. */

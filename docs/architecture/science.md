@@ -46,6 +46,7 @@ Migration 093, `science/welcome.ts`, `POST /api/worlds/:worldSlug/villages/:vill
 - **Récits** (`science/tales.ts`, migration 094) : au repas, `rumour` garde le gisement de pierre disponible le plus proche vu avant le camp, en huit directions et en dizaines de cases. Un gisement à moins de 32 cases d'un village du voyageur n'est jamais cité. Au retour, `ScienceState.voyages` raconte l'arrêt pendant sept jours ; avant, le voyageur sait seulement qu'il campe.
 - **Client** : `scene/visitor-camps.ts` charge la tente au premier visiteur et ne la replace que si le village ou le sol change. Une tente dont la case est prise se dessine sur la case libre la plus proche ; rien n'est écrit. Textes dans `ui/visitors.ts`.
 
+- **Fumée** (migration 095, `science/smoke.ts`) : `smokeOf` choisit le voisin sans rapport le plus proche ; `ScienceState.smoke` n'en publie que la direction. L'envoi passe par `followSmoke`, avec le village lui-même pour cible : le serveur choisit le but, puis revérifie la fumée sous le verrou scientifique du joueur. `science_activities.smoke_village_id` et `player_science.lost_smokes` ne sortent pas du serveur. Côté client, `scene/horizon-smoke.ts` garde la colonne à distance fixe du regard : elle ne donne aucune distance.
 - **Destination** : elle se choisit sur la carte (vues village et région), jamais par coordonnées (Tristan, 29 décembre). Le client calcule le budget de la mission (`missionBudgetSeconds`).
 
 ## Parcours et observations

@@ -12,6 +12,28 @@ import type { Release } from './releases.js';
  */
 export const RELEASE_NOTES: readonly Release[] = [
   {
+    id: 'alpha-2026.12.29.1',
+    date: '2026-12-29',
+    items: [
+      {
+        title: 'Il y a de la fumée au loin',
+        text: 'Quelqu’un vit par là-bas. Un cartographe peut suivre la fumée, si votre université lui a appris les grands voyages. Je connais l’adresse, mais je ne dénonce personne.',
+      },
+      {
+        title: 'On frappe à votre porte',
+        text: 'Des voyageurs viendront planter leur tente près de chez vous, deux jours au plus. Offrez un repas, un lit ou un simple au revoir. Ceux qui mangent parlent.',
+      },
+      {
+        title: 'Préparez son sac',
+        text: 'Votre cartographe peut emporter une offrande pour ses hôtes et des carottes pour la route. Quand il est fatigué, il dort. J’ai essayé de l’en dissuader.',
+      },
+      {
+        title: 'Une boussole sans nord',
+        text: 'En prenant de la hauteur, vous verrez une aiguille. Elle ne montre pas le nord : il n’y en a pas. J’avais pourtant promis d’en commander un.',
+      },
+    ],
+  },
+  {
     id: 'alpha-2026.12.27.1',
     date: '2026-12-27',
     items: [

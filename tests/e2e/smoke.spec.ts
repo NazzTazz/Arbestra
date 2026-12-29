@@ -110,7 +110,7 @@ test('une fumée se regarde, puis se suit', async ({ page }, info) => {
   await sheet.getByRole('button', { name: 'Regarder par là' }).click();
   await expect
     .poll(() => canvas.evaluate((element) => (JSON.parse(element.dataset.camera ?? '[]') as number[])[1] ?? 0))
-    .toBeGreaterThan(1.3);
+    .toBeGreaterThan(1.45);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: info.outputPath('horizon.png') });
   // Said once; the Grimoire keeps it.

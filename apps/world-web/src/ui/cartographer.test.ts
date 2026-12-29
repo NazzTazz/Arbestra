@@ -8,6 +8,7 @@ import {
   departureNews,
   missionBudgetSeconds,
   returnNews,
+  smokeOffer,
   type CartographerOffer,
   type Departure,
   wayText,
@@ -330,5 +331,27 @@ describe('the University', () => {
   it('tells how far the chosen place is', () => {
     expect(wayText(view(2), { cellX: 40, cellY: 10 })).toBe('À 30 cases du village · au moins 2 min aller-retour.');
     expect(wayText(view(2), { cellX: 10, cellY: 10 })).toBe('C’est le village.');
+  });
+});
+
+describe('smokeOffer', () => {
+  const smoky = (state: VillageState, underway = false) =>
+    ({ ...state, science: { ...state.science!, smoke: { direction: 3, underway } } }) as VillageState;
+
+  it('sends a cartographer without a place to go: the village stands for it', () => {
+    expect(smokeOffer(smoky(view(2)), [], NOW)).toEqual({
+      kind: 'ready',
+      command: {
+        action: 'explore',
+        target: { cellX: 10, cellY: 10 },
+        budgetSeconds: 86_400,
+        followSmoke: true,
+      },
+    });
+  });
+
+  it('asks for Geography 2, and sends one cartographer per smoke', () => {
+    expect(smokeOffer(smoky(view(1)), [], NOW)).toMatchObject({ kind: 'missing', university: true });
+    expect(smokeOffer(smoky(view(2), true), [], NOW)).toMatchObject({ kind: 'engaged' });
   });
 });
