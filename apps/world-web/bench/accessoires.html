@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Banc accessoires</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #1e2420;
+        color: #e8e6df;
+        font:
+          13px/1.5 system-ui,
+          sans-serif;
+      }
+      #vue {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+      aside {
+        position: fixed;
+        left: 12px;
+        top: 12px;
+        width: 250px;
+        padding: 12px 14px;
+        border-radius: 8px;
+        background: #13221ee8;
+      }
+      aside p {
+        margin: 8px 0;
+      }
+      select,
+      button {
+        font: inherit;
+      }
+      #modele {
+        max-width: 100%;
+      }
+      #etat {
+        white-space: pre-line;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="vue"></canvas>
+    <aside>
+      <strong>Banc accessoires</strong>
+      <p>
+        <label
+          >Modèle
+          <select id="modele"></select
+        ></label>
+      </p>
+      <p>
+        <label>
+          Route
+          <select id="route">
+            <option value="straight">Droit</option>
+            <option value="elbow">Angle</option>
+            <option value="t">T</option>
+            <option value="crossing">Croisement</option>
+            <option value="place">Place 3 × 3</option>
+          </select>
+        </label>
+        <label>
+          <select id="matiere" aria-label="Matière">
+            <option value="stone-1">Pierre 1</option>
+            <option value="stone-2">Pierre 2</option>
+            <option value="rubble">Cailloux</option>
+            <option value="earth">Terre</option>
+          </select>
+        </label>
+      </p>
+      <p>
+        <button data-distance="6">Près</button>
+        <button data-distance="35">En jeu</button>
+        <button data-distance="110">Loin</button>
+      </p>
+      <p>
+        <label><input id="nuit" type="checkbox" /> Nuit</label>
+        <label><input id="grille" type="checkbox" checked /> Grille</label>
+        <label><input id="serie" type="checkbox" /> En série</label>
+      </p>
+      <p id="etat" role="status"></p>
+      <small>Glisser un .glb ici, ou l'enregistrer dans bench/assets/accessoires : la page le recharge.</small>
+    </aside>
+    <script type="module" src="./accessoires.ts"></script>
+  </body>
+</html>

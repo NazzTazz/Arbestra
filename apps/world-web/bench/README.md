@@ -77,3 +77,22 @@ Le squelette classique n'est pas viable au-delà de quelques dizaines d'unités 
 
 - **Le fichier d'origine de Quaternius**, exporté par FBX2glTF, a un squelette **mal lu par Babylon** : le maillage est déformé même au repos. Réexporté par Blender (`assets/cheval-lod0.glb`), il s'affiche correctement. Tous les modèles animés devront donc passer par l'exporteur glTF de Blender.
 - **Le modèle a 7 matériaux**, donc 7 maillages chez Babylon. Pour le jeu, il faudra les fusionner en un seul matériau à couleurs de sommets, ce qui donnera un appel de dessin par niveau de détail.
+
+# Banc accessoires : un modèle Blender à côté d'une vraie route
+
+Pour les buissons, le tonneau et les places du [ticket 37](https://github.com/NazzTazz/Arbestra/issues/37). La page montre un `.glb` à côté d'une route, d'un brasero et d'un villageois du jeu, **sans API ni base de données**.
+
+```bash
+corepack pnpm install
+corepack pnpm --filter "./packages/**" build
+corepack pnpm --filter @arbestra/world-web dev
+```
+
+Puis ouvrir `http://localhost:5174/bench/accessoires.html`.
+
+- **Depuis Blender** : exporter en `.glb` dans `apps/world-web/bench/assets/accessoires/`. La page recharge le modèle à chaque enregistrement. Glisser un `.glb` dans la fenêtre marche aussi.
+- **Échelle** : une case fait 2,5 unités, donc 2,5 m dans Blender. Le modèle est centré sur l'origine, posé au sol (sa base à zéro). La page prévient si la base flotte ou si l'objet dépasse une case.
+- **Couleurs** : la page convertit les couleurs de linéaire vers sRGB et utilise le matériau simple du jeu. Le convertisseur qui livrera ces modèles devra faire la même conversion, sinon ils seront trop sombres en jeu ([ticket 103](https://github.com/NazzTazz/Arbestra/issues/103)).
+- **Éclairage** : approchant, pour juger une forme et une couleur. La validation finale se fait dans le village.
+
+Paramètres d'URL : `?modele=tonneau.glb`, `&distance=35`, `&nuit`, `&serie`, `&route=t`.
