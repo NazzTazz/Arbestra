@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   WorkerTraffic,
   workerRoles,
@@ -527,5 +527,60 @@ describe('walking at the cost of roads (navigation T1, decision 8)', () => {
     const share = ((crossed[1]! - crossed[0]!) * WORKER_STEP) / seconds;
     expect(share).toBeGreaterThan(0.3);
     expect(share).toBeLessThan(0.34);
+  });
+});
+
+describe('the plan of the passages of long ways', () => {
+  /** Zigzags crossing each other: many bends, some within reach of another way. */
+  const way = (seed: number, length: number): WorkerPoint[] => {
+    let x = seed * 3,
+      z = seed,
+      state = seed * 7919 + 17;
+    return Array.from({ length }, () => {
+      state = (state * 48271) % 2147483647;
+      x += [0, 0.7, 2.5][state % 3]!;
+      z += [-2.5, 0, 0.9, 2.5][(state >> 3) % 4]!;
+      return { x, z, width: state % 11 ? 0.8 : 0.5, key: `${x.toFixed(3)}:${z.toFixed(3)}` };
+    });
+  };
+
+  it('puts together the points within reach of one another, and no others', () => {
+    const t = new WorkerTraffic();
+    t.rebuild([1, 2, 3, 4].map((seed) => way(seed, 60)));
+    const passages = [...t.passages.values()];
+    expect(passages.length).toBeGreaterThan(10);
+    expect(passages.some((p) => p.points.length > 3)).toBe(true);
+    const apart = (a: WorkerPoint, b: WorkerPoint) => Math.hypot(a.x - b.x, a.z - b.z);
+    let touching = 0;
+    passages.forEach((passage, i) => {
+      const reached = new Set([passage.points[0]!]);
+      for (const from of reached) for (const p of passage.points) if (apart(from, p) < 1.1) reached.add(p);
+      expect(reached.size).toBe(new Set(passage.points).size);
+      for (const other of passages.slice(i + 1))
+        for (const p of passage.points) for (const q of other.points) if (apart(p, q) < 1.1) touching++;
+    });
+    expect(touching).toBe(0);
+  });
+
+  it('compares a point with its surroundings only, and does not plan the same ways twice', () => {
+    const t = new WorkerTraffic(),
+      ways = () => [1, 2, 3].map((seed) => way(seed, 800)),
+      distances = vi.spyOn(Math, 'hypot');
+    try {
+      t.rebuild(ways());
+      expect(distances.mock.calls.length).toBeLessThan(2400 * 40);
+      const planned = [...t.passages.values()];
+      distances.mockClear();
+      t.rebuild(ways());
+      expect(distances).not.toHaveBeenCalled();
+      [...t.passages.values()].forEach((p, i) => expect(p).toBe(planned[i]));
+    } finally {
+      distances.mockRestore();
+    }
+    // Carried elsewhere with the origin, the plan is made again.
+    const before = [...t.passages.values()][0]!;
+    t.shift(5, 0);
+    t.rebuild(ways());
+    expect([...t.passages.values()][0]).not.toBe(before);
   });
 });
