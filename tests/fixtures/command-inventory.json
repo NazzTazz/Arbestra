@@ -722,6 +722,13 @@
   },
   {
     "method": "POST",
+    "url": "/api/worlds/:worldSlug/villages/:villageId/visitors",
+    "actions": ["dismiss", "lodge", "meal", "seen"],
+    "lot": "G",
+    "role": "mutation"
+  },
+  {
+    "method": "POST",
     "url": "/api/worlds/:worldSlug/villages/:villageId/worksites/:worksiteId",
     "actions": ["pause", "resume", "set-cap", "stop"],
     "lot": "E",

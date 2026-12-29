@@ -16,6 +16,7 @@ it('covers command families without capturing previews, camera publications or r
     'processing',
     'market/trades',
     'science',
+    'visitors',
     'road-cells',
     'road-anchors',
     'demolitions',
