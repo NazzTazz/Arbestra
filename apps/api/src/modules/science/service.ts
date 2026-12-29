@@ -1,3 +1,4 @@
+import { readVoyages } from './tales.js';
 import { devTime } from '../operations/dev-timing.js';
 import { readVillageExteriorBlocks } from '../worlds/building-exterior.js';
 import { segmentCost, spawnDelta, travelledCells } from '@arbestra/contracts';
@@ -1125,7 +1126,8 @@ export async function scienceSnapshot(
       .where('status', '=', 'in-progress')
       .orderBy('startedAt')
       .execute();
-    const camps = await readCamps(tx, economy.worldId, expeditionIds(activities));
+    const camps = await readCamps(tx, economy.worldId, expeditionIds(activities)),
+      voyages = await readVoyages(tx, economy.worldId, accountId, economy.through);
     const campuses = await tx
       .selectFrom('buildings')
       .innerJoin('villages', 'villages.id', 'buildings.villageId')
@@ -1230,6 +1232,7 @@ export async function scienceSnapshot(
         anchor: { cellX: r.anchorCellX, cellY: r.anchorCellY },
         observedAt: r.observedAt.toISOString(),
       })),
+      ...(voyages.length ? { voyages } : {}),
     };
   });
 }

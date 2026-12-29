@@ -10,6 +10,7 @@ import {
   returnNews,
   type CartographerOffer,
   type Departure,
+  wayText,
 } from './cartographer';
 import { DepositPanel } from './PlayerPanels';
 import { SciencePanel } from './SciencePanel';
@@ -125,7 +126,7 @@ describe('what the sheet of a resource offers', () => {
   it('waits for the cartographer in training instead of asking for one', () => {
     const training = activity({ kind: 'training', target: null, completesAt: at(130) });
     expect(offer(view(2, [], [training]))).toMatchObject({
-      message: 'Ton cartographe est en formation, prêt dans 3 min.',
+      message: 'Votre cartographe est en formation, prêt dans 3 min.',
       university: false,
     });
     // One trained elsewhere does not count.
@@ -136,7 +137,7 @@ describe('what the sheet of a resource offers', () => {
       asleep = cohort({ id: 'c2', activity: 'resting' });
     expect(offer(view(2, [away, asleep]))).toEqual({
       kind: 'missing',
-      message: 'Tes cartographes sont en mission ou se reposent.',
+      message: 'Vos cartographes sont en mission ou se reposent.',
       university: false,
     });
     expect(offer(view(2, [away, asleep, cohort({ id: 'c3' })])).kind).toBe('ready');
@@ -188,6 +189,15 @@ describe('what is announced wherever the player is', () => {
       { message: 'Cartographe parti · retour dans 4 min', tone: 'default' },
     ]);
     expect(departureNews(waiting, [{ receipt: admitted() }], NOW)).toEqual([]);
+  });
+  it('calls neither cut short nor missed a mission that ends beside the building touched', () => {
+    const beside = { ...admitted({ cellX: target.cellX + 1, cellY: target.cellY }), besideTarget: true as const };
+    expect(departureNews(new Set(['e1']), [{ receipt: beside as ExpeditionReceipt }], NOW)).toEqual([
+      { message: 'Cartographe parti · retour dans 4 min', tone: 'default' },
+    ]);
+    expect(returnNews(view(2, [], [activity()]), view(2), [{ receipt: beside as ExpeditionReceipt }])).toEqual([
+      { message: 'Cartographe rentré · lieu relevé', tone: 'default' },
+    ]);
   });
   it('warns when the way is too long for the mission', () => {
     expect(departureNews(new Set(['e1']), [{ receipt: admitted(halfway) }], NOW)).toEqual([
@@ -297,26 +307,28 @@ it('opens the sheet from a gesture only when it touched one resource, known or n
 });
 
 describe('the University', () => {
-  const panel = (place: { cellX: number; cellY: number; budgetSeconds: number } | null) =>
+  const panel = (level: 1 | 2) =>
     renderToStaticMarkup(
       createElement(SciencePanel, {
-        science: view(2).science!,
+        science: view(level).science!,
         villageId: 'v1',
         buildingId: null,
-        hall: { cellX: 10, cellY: 10 },
-        place,
         pending: false,
         expeditions: [],
         serverNow: NOW,
         error: null,
+        onSend: () => {},
         onCommand: () => {},
         onClose: () => {},
       }),
     );
-  it('takes the last resource inspected, and never offers the town hall as a selected place', () => {
-    const chosen = panel({ ...target, budgetSeconds: 860 });
-    expect(chosen).toContain('Utiliser le lieu sélectionné · 40, 10');
-    expect(chosen).toMatch(/value="40"[\s\S]*value="10"[\s\S]*value="15"/);
-    expect(panel(null)).not.toContain('Utiliser le lieu sélectionné');
+  it('never asks for coordinates: the place is chosen on the map', () => {
+    expect(panel(2)).toContain('Vous choisissez l’endroit sur la carte.');
+    expect(panel(2)).not.toContain('type="number"');
+    expect(panel(1)).toContain('touche-la en Exploitation');
+  });
+  it('tells how far the chosen place is', () => {
+    expect(wayText(view(2), { cellX: 40, cellY: 10 })).toBe('À 30 cases du village · au moins 2 min aller-retour.');
+    expect(wayText(view(2), { cellX: 10, cellY: 10 })).toBe('C’est le village.');
   });
 });

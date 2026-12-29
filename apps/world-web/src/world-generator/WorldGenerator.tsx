@@ -821,7 +821,7 @@ export function WorldGenerator() {
               <div className="generator-empty">
                 {selectedCandidate?.status === 'ready'
                   ? 'Chargement du candidat sélectionné…'
-                  : 'Choisis un candidat prêt pour l’inspecter.'}
+                  : 'Choisissez un candidat prêt pour l’inspecter.'}
               </div>
             )}
             <p className="generator-note">

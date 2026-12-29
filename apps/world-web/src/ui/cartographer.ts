@@ -1,4 +1,12 @@
-import { villageTripMs, type ExpeditionReceipt, type ScienceCommand, type VillageState } from '@arbestra/contracts';
+import {
+  villageTripMs,
+  wrappedDistance,
+  type ExpeditionReceipt,
+  type ScienceCommand,
+  type VillageState,
+} from '@arbestra/contracts';
+
+import { travelPause } from './visitors';
 
 type Cell = { cellX: number; cellY: number };
 type Mission = Extract<ScienceCommand, { action: 'survey' | 'explore' }>;
@@ -16,6 +24,9 @@ export type Departure = {
 };
 
 const same = (a: Cell, b: Cell) => a.cellX === b.cellX && a.cellY === b.cellY;
+/** The place asked for, or next to the building that stands on it. */
+const goesAllTheWay = (r: Extract<ExpeditionReceipt, { status: 'admitted' }>) =>
+  r.besideTarget === true || same(r.effectiveTarget, r.requestedTarget);
 const abroad = (kind: string) => kind === 'survey' || kind === 'exploration';
 
 /**
@@ -30,10 +41,13 @@ const admission = (activityId: string, departures: readonly Departure[]) =>
 /** The server found no way to the place. */
 const NO_WAY = ['DESTINATION_UNREACHABLE', 'SURVEY_ROUTE_UNAVAILABLE'];
 
-/** « 45 s », « 4 min »: never less than what is left. */
+/** « 45 s », « 4 min », « 48 h »: never less than what is left. */
 export function countdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
-  return seconds < 60 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`;
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.ceil(seconds / 60);
+  // Camps and nights on the way are counted in hours.
+  return minutes < 120 ? `${minutes} min` : `${Math.ceil(minutes / 60)} h`;
 }
 
 /**
@@ -79,10 +93,11 @@ export function cartographerOffer(
   const travelling = activities.find(
     (a) => abroad(a.kind) && a.target && same(admission(a.id, departures)?.requestedTarget ?? a.target, target),
   );
+  const pause = travelling && travelPause(travelling, now);
   if (travelling)
     return {
       kind: 'engaged',
-      message: `Un cartographe est en route · retour dans ${countdown(Date.parse(travelling.completesAt) - now)}.`,
+      message: `Un cartographe est en route · retour dans ${countdown(Date.parse(travelling.completesAt) - now)}.${pause ? ` ${pause}` : ''}`,
     };
   if (departures.some((d) => open(d) && same((d.receipt?.requestedTarget ?? d.intent?.target)!, target)))
     return { kind: 'engaged', message: 'Le cartographe prépare son départ…' };
@@ -106,7 +121,7 @@ export function cartographerOffer(
     return training
       ? {
           kind: 'missing',
-          message: `Ton cartographe est en formation, prêt dans ${countdown(Date.parse(training.completesAt) - now)}.`,
+          message: `Votre cartographe est en formation, prêt dans ${countdown(Date.parse(training.completesAt) - now)}.`,
           university: false,
         }
       : {
@@ -118,7 +133,7 @@ export function cartographerOffer(
   if (!cartographers.some((c) => c.activity === 'idle' && !c.assignmentId))
     return {
       kind: 'missing',
-      message: 'Tes cartographes sont en mission ou se reposent.',
+      message: 'Vos cartographes sont en mission ou se reposent.',
       university: false,
     };
   return {
@@ -129,6 +144,16 @@ export function cartographerOffer(
       budgetSeconds: missionBudgetSeconds(state, target),
     },
   };
+}
+
+/** « À 52 cases du village · au moins 3 min aller-retour ». */
+export function wayText(state: View, target: Cell): string {
+  const hall = { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY },
+    x = wrappedDistance(target.cellX, hall.cellX, state.world.widthCells),
+    y = wrappedDistance(target.cellY, hall.cellY, state.world.heightCells),
+    cells = Math.round(Math.hypot(x, y));
+  if (!cells) return 'C’est le village.';
+  return `À ${cells} cases du village · au moins ${countdown(2 * villageTripMs(hall, target, state.world) + 60_000)} aller-retour.`;
 }
 
 /** Not answered yet: sent, waiting for its receipt, or to be sent again. */
@@ -163,7 +188,7 @@ export function departureNews(waiting: Set<string>, departures: readonly Departu
             : (refused?.message ?? d.message ?? 'Départ impossible.'),
         tone: 'warning',
       });
-    } else if (same(receipt.effectiveTarget, receipt.requestedTarget))
+    } else if (goesAllTheWay(receipt))
       news.push({
         message: `Cartographe parti · retour dans ${countdown(Date.parse(receipt.completesAt) - now)}`,
         tone: 'default',
@@ -190,8 +215,7 @@ export function returnNews(previous: View | null, next: View, departures: readon
       const sent = admission(a.id, departures);
       // The village only receives the last receipts: without it, nothing says whether it got there.
       if (!sent) return { message: 'Cartographe rentré', tone: 'default' };
-      if (same(sent.effectiveTarget, sent.requestedTarget))
-        return { message: 'Cartographe rentré · lieu relevé', tone: 'default' };
+      if (goesAllTheWay(sent)) return { message: 'Cartographe rentré · lieu relevé', tone: 'default' };
       const still = a.kind === 'exploration' ? 'inconnue' : 'hors de portée';
       return {
         message: `Cartographe rentré · il n’est pas allé jusqu’au bout, la ressource reste ${still}`,

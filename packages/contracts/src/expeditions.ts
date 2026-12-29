@@ -49,6 +49,8 @@ export const ExpeditionReceiptSchema = Type.Union([
     startedAt: Type.String({ format: 'date-time' }),
     completesAt: Type.String({ format: 'date-time' }),
     effectiveTarget: point,
+    /** The place asked for holds a building: the mission goes all the way to the free cell next to it. */
+    besideTarget: Type.Optional(Type.Literal(true)),
   }),
   Type.Object({
     ...base,

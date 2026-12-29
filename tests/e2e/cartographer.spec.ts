@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createDatabase } from '../../apps/api/src/database/connection';
 import { resetE2eState } from '../../apps/api/src/database/reset-e2e';
 import { DEVELOPMENT_IDS } from '../../apps/api/src/database/seed';
+import { knowVillageLands } from '../../apps/api/src/modules/science/known-lands.fixture';
 import { testDatabaseUrl } from '../../apps/api/src/database/test-environment';
 import { chooseMode, openVillage } from './world-interactions';
 
@@ -95,6 +96,7 @@ async function prepare() {
           })),
         )
         .execute();
+      await knowVillageLands(tx, DEVELOPMENT_IDS.village);
       const inhabitants = await tx
         .selectFrom('populationCohorts')
         .selectAll()
@@ -233,6 +235,13 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
 }, testInfo) => {
   await prepare();
   const sheet = await openSheet(page, isMobile);
+  // The bag of the departure (ticket #94): the stop is ticked beforehand, the rest is chosen.
+  await expect(sheet.getByRole('checkbox', { name: 'S’arrêter chez les voisins' })).toBeChecked();
+  await sheet.getByRole('button', { name: 'Son sac' }).click();
+  await sheet.getByLabel('Bois brut').fill('250');
+  await expect(sheet.getByLabel('Bois brut')).toHaveValue('200');
+  await sheet.getByLabel('Carottes de route').fill('5');
+  await page.screenshot({ path: testInfo.outputPath('sac.png') });
   await page.screenshot({ path: testInfo.outputPath('cartographer-sheet.png') });
   await sheet.getByRole('button', { name: 'Envoyer un cartographe' }).click();
   await expect(page.getByText(/Cartographe parti · retour dans \d+ min/).first()).toBeVisible({ timeout: 60_000 });
@@ -272,4 +281,108 @@ test('une mission trop courte dit au retour que la ressource reste inconnue', as
   });
   await expect(page.getByText('lieu relevé')).toHaveCount(0);
   await expect(sheet).toContainText('Ressource non relevée');
+});
+
+/** A finished University on the nearest free ground of the village; returns its middle. */
+async function addUniversity() {
+  return withDatabase((db) =>
+    db.transaction().execute(async (tx) => {
+      const { anchorCellX, anchorCellY } = await tx
+        .selectFrom('villages')
+        .select(['anchorCellX', 'anchorCellY'])
+        .where('id', '=', DEVELOPMENT_IDS.village)
+        .executeTakeFirstOrThrow();
+      const taken = new Set(
+        (
+          await tx
+            .selectFrom('worldCellOccupancies')
+            .select(['cellX', 'cellY'])
+            .where('worldId', '=', scope.worldId)
+            .where('cellX', '>', anchorCellX - 30)
+            .where('cellX', '<', anchorCellX + 30)
+            .where('cellY', '>', anchorCellY - 30)
+            .where('cellY', '<', anchorCellY + 30)
+            .execute()
+        ).map((c) => `${c.cellX}:${c.cellY}`),
+      );
+      const cells = (x: number, y: number) =>
+        Array.from({ length: 30 }, (_, i) => ({ cellX: x + (i % 5), cellY: y + Math.floor(i / 5) }));
+      const spots = [];
+      for (let y = -16; y <= 11; y++) for (let x = -16; x <= 12; x++) spots.push({ x, y });
+      const spot = spots
+        .filter(({ x, y }) => Math.max(Math.abs(x + 2), Math.abs(y + 2)) > 5)
+        .sort((a, b) => Math.hypot(a.x + 2, a.y + 2) - Math.hypot(b.x + 2, b.y + 2))
+        .find(({ x, y }) => cells(anchorCellX + x, anchorCellY + y).every((c) => !taken.has(`${c.cellX}:${c.cellY}`)))!;
+      const origin = { cellX: anchorCellX + spot.x, cellY: anchorCellY + spot.y };
+      const { id } = await tx
+        .insertInto('buildings')
+        .values({
+          worldId: scope.worldId,
+          villageId: DEVELOPMENT_IDS.village,
+          buildingType: 'university',
+          level: 1,
+          status: 'completed',
+          completedAt: new Date(),
+          constructionStartedAt: null,
+          constructionCompletesAt: null,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await tx
+        .insertInto('worldCellOccupancies')
+        .values(
+          cells(origin.cellX, origin.cellY).map((c, i) => ({
+            worldId: scope.worldId,
+            ...c,
+            buildingId: id,
+            featureId: null,
+            role: i ? ('extension' as const) : ('anchor' as const),
+          })),
+        )
+        .execute();
+      return { cellX: origin.cellX + 2, cellY: origin.cellY + 2.5 };
+    }),
+  );
+}
+
+test('depuis l’université, la destination se choisit sur la carte, sans coordonnées', async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  await prepare();
+  const middle = await addUniversity();
+  const canvas = await openVillage(page);
+  await expect(canvas).toHaveAttribute('data-world-interaction-ready', 'true', { timeout: 40_000 });
+  const tap = (x: number, y: number) => (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  const box = (await canvas.boundingBox())!,
+    centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const knowledge = page.getByRole('dialog', { name: 'Arbre des connaissances' });
+  await canvas.evaluate((el, target) => el.dispatchEvent(new CustomEvent('terrain-camera', { detail: target })), {
+    ...middle,
+    radius: 60,
+    beta: 0.35,
+    alpha: -Math.PI / 2,
+  });
+  await page.waitForTimeout(1_000);
+  // Its middle is a courtyard: from there, up to the main building.
+  for (let up = 0; up <= 220 && !(await knowledge.isVisible()); up += 20) {
+    await tap(centre.x, centre.y - up);
+    await page.waitForTimeout(250);
+  }
+  await expect(knowledge).toBeVisible();
+  await expect(knowledge.getByRole('spinbutton')).toHaveCount(0);
+  await knowledge.getByRole('button', { name: /Envoyer un cartographe/ }).click();
+
+  await expect(canvas).toHaveAttribute('data-view-mode', 'region', { timeout: 20_000 });
+  const guide = page.getByText('Touchez l’endroit où envoyer votre cartographe.');
+  await expect(guide).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await tap(centre.x + box.width * 0.2, centre.y - 60);
+  const sheet = page.getByTestId('world-context-menu');
+  await expect(sheet).toContainText(/À \d+ cases du village · au moins \d+ min aller-retour/);
+  await page.screenshot({ path: testInfo.outputPath('destination.png') });
+  await sheet.getByRole('button', { name: 'Envoyer un cartographe' }).click();
+  await expect(page.getByText(/Cartographe parti/).first()).toBeVisible({ timeout: 60_000 });
+  await expect(guide).toBeHidden();
+  await expect(canvas).toHaveAttribute('data-view-mode', 'village', { timeout: 20_000 });
 });

@@ -22,7 +22,7 @@ import {
   WOOD_PER_TREE,
 } from '@arbestra/contracts';
 import { InhabitantCamera } from './inhabitant-camera';
-import { cameraFocusAt } from './camera-focus';
+import { cameraFocusAt, turnTowards } from './camera-focus';
 import { buildStonemason, buildStonemasonFire } from './stonemason-factory';
 import { buildProceduralBuildingLod, buildCachedProceduralBuildingLod } from './building-lod-procedural';
 import { buildTownHallMarket } from './town-hall-market-factory';
@@ -155,6 +155,8 @@ import type { HarvestMode } from './halo-marker';
 import { ResourceHalos, type ResourceHaloCell } from './resource-halos';
 import { TreeHalos, treeHalos, type TreeHaloGrove } from './tree-halos';
 import { MarketBeacon } from './market-beacon';
+import { DestinationMarker } from './destination-marker';
+import { campCell, VisitorCamps, type CampGround } from './visitor-camps';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 import { WorkerObstacles } from './worker-obstacles';
 
@@ -224,6 +226,8 @@ function sameInputs(previous: readonly unknown[], next: readonly unknown[]): boo
 /** Surface tint of water, under its ripples; multiplied by the material alpha. */
 export const WATER_SURFACE_VEIL = 'rgba(78, 140, 196, 0.5)';
 
+/** Looking far away: near the ground, as low as the zoom allows (#updateCameraProfile). */
+const LOOKOUT_VIEW = { radius: 9, beta: 1.35 };
 export class BabylonVillageScene {
   readonly #engine: Engine;
   readonly #scene: Scene;
@@ -277,6 +281,11 @@ export class BabylonVillageScene {
   readonly #resourceHalos: ResourceHalos;
   readonly #treeHalos: TreeHalos;
   readonly #marketBeacon: MarketBeacon;
+  readonly #visitorCamps: VisitorCamps;
+  readonly #destinationMarker: DestinationMarker;
+  #destinationPick: ((cell: Cell, anchor: ScreenAnchor) => void) | null = null;
+  #destinationDown: { x: number; y: number; pointerId: number } | null = null;
+  #onVisitorSelected: (id: string, anchor: ScreenAnchor) => void = () => {};
   /** Foot of the town hall the current beacon stands on (canonical cell, ground height). */
   #marketBeaconAnchor: { cellX: number; cellY: number; height: number } | null = null;
   readonly #levelingAreaMaterial: StandardMaterial;
@@ -880,6 +889,7 @@ export class BabylonVillageScene {
     height: number;
     /** Close and low view (« Inspecter »): final radius and angle. */
     close?: { radius: number; beta: number; fromBeta: number };
+    turn?: { from: number; by: number };
   } | null = null;
   #lastCameraRadius: number | null = null;
   #initialCameraFramed = false;
@@ -917,6 +927,14 @@ export class BabylonVillageScene {
     }
     if (this.#inhabitantCamera.mode === 'pov' || this.#inhabitantCamera.mode === 'free') return;
     if (this.#transition.active || this.#arrival || this.#flyover) return;
+    if (this.#destinationPick && this.#mode !== 'world') {
+      // Moving, turning and zooming the map stay possible: only a tap chooses.
+      this.#destinationDown =
+        event.isPrimary && event.button === 0
+          ? { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+          : null;
+      return;
+    }
     if (!event.isPrimary) {
       this.#handlePointerCancel();
       return;
@@ -954,6 +972,8 @@ export class BabylonVillageScene {
         !!building &&
         (building.type === 'town-hall' ||
           this.#state.buildingTypes.some((t) => t.code === building.type && t.productionMode === 'processing'));
+      // A tap on a tent greets its visitor; it harvests nothing behind.
+      workshopInspection ||= this.#visitorAt(event) !== null;
     }
     const harvest = this.#worldMode === 'exploitation' && first !== null && !event.shiftKey && !workshopInspection;
     const point = this.#gridPointAtPointer(event);
@@ -1107,6 +1127,15 @@ export class BabylonVillageScene {
       return;
     }
     if (this.#transition.active) return;
+    const chosen = this.#destinationDown;
+    this.#destinationDown = null;
+    if (chosen && this.#destinationPick) {
+      if (chosen.pointerId !== event.pointerId || Math.hypot(event.clientX - chosen.x, event.clientY - chosen.y) >= 8)
+        return;
+      const cell = this.#endsOnWorldSurface(event) ? this.#mapCellAt(event) : null;
+      if (cell) this.#destinationPick(cell, { x: event.clientX, y: event.clientY });
+      return;
+    }
     if (!this.#pointerDown || this.#pointerDown.pointerId !== event.pointerId) return;
     if (this.#mode === 'world') {
       const gesture = this.#pointerDown;
@@ -1169,6 +1198,11 @@ export class BabylonVillageScene {
       return;
     }
 
+    const visitorId = this.#visitorAt(event);
+    if (visitorId) {
+      this.#onVisitorSelected(visitorId, { x: event.clientX, y: event.clientY });
+      return;
+    }
     const bounds = this.#canvas.getBoundingClientRect();
     const picked = this.#scene.pick(
       event.clientX - bounds.left,
@@ -1375,7 +1409,7 @@ export class BabylonVillageScene {
       Object.defineProperty(canvas, 'arbestraTreeScreens', { configurable: true, value: () => this.#treeScreens() });
       Object.defineProperty(canvas, 'arbestraFocusCell', {
         configurable: true,
-        value: (cell: Cell) => this.focusCell(cell),
+        value: (cell: Cell, towards?: { x: number; y: number }) => this.focusCell(cell, towards),
       });
       // Where to press for a cell outside the village, whose `cellScreens` lists only its own.
       Object.defineProperty(canvas, 'arbestraProjectCell', {
@@ -1705,6 +1739,8 @@ export class BabylonVillageScene {
     this.#treeHalos = new TreeHalos(this.#scene);
     // Prepared now, materials compiled, light in the fire cluster: a delivery creates nothing.
     this.#marketBeacon = new MarketBeacon(this.#scene);
+    this.#visitorCamps = new VisitorCamps(this.#scene, this.#workers.materials);
+    this.#destinationMarker = new DestinationMarker(this.#scene);
 
     this.#selectionMarker = MeshBuilder.CreateBox(
       'selection-marker',
@@ -1920,6 +1956,17 @@ export class BabylonVillageScene {
           const foot = this.#space.project(this.#marketBeaconAnchor);
           this.#marketBeacon.update(now, foot.x, this.#marketBeaconAnchor.height, foot.z, this.#mode !== 'world');
         }
+        this.#destinationMarker.update(this.#camera.radius);
+        if (this.#space && this.#store)
+          this.#visitorCamps.update(
+            this.#groundKey(),
+            this.#state,
+            this.#travelDerived,
+            this.#mode !== 'world',
+            this.#villageNight ? 1 : 0,
+            this.#visitorGround,
+          );
+        this.#visitorCamps.animate(now, this.#villageNight);
         if (this.#gardenKit && this.#state) {
           // A harvest removes plants over time: refresh its plots four times a second.
           const inputs = [
@@ -2367,6 +2414,13 @@ export class BabylonVillageScene {
       this.#fullGardenSites = new Set(plots.filter((plot) => plot.full && !plot.harvest).map(cellKey));
       this.#workers.sync(state, Date.now() - this.#serverOffsetMs);
       this.#constructionSites.publish(state.cells);
+      const camping = Date.now() - this.#serverOffsetMs;
+      this.#visitorCamps.setCamps(
+        (state.village.visitors ?? [])
+          // In a house, the tent is folded.
+          .filter((v) => !v.answer && !v.lodgedBuildingId && Date.parse(v.leavesAt) > camping)
+          .map((v) => ({ id: v.id, cell: v.camp })),
+      );
       // Prepare the baked legacy substrate once, but project route meshes only on complete ground.
       if (this.#initialLoad.ready) this.#updateTravelPaths(state, showTravelPaths, selectedRouteId);
       else {
@@ -2603,6 +2657,42 @@ export class BabylonVillageScene {
     };
   }
 
+  /** The cell under the pointer in the village and region views, terrain drawn there or not. */
+  #mapCellAt(event: PointerEvent): Cell | null {
+    let point = this.#pickGridPoint(event);
+    if (!point && this.#space) {
+      const bounds = this.#canvas.getBoundingClientRect(),
+        ray = this.#scene.createPickingRay(
+          event.clientX - bounds.left,
+          event.clientY - bounds.top,
+          Matrix.Identity(),
+          this.#camera,
+        ),
+        distance = -ray.origin.y / ray.direction.y;
+      if (Number.isFinite(distance) && distance > 0)
+        point = this.#space.inverse(
+          ray.origin.x + ray.direction.x * distance,
+          ray.origin.z + ray.direction.z * distance,
+        );
+    }
+    if (!point || !this.#state) return null;
+    const { widthCells, heightCells } = this.#state.world,
+      wrap = (value: number, size: number) => ((Math.round(value) % size) + size) % size;
+    return { cellX: wrap(point.cellX, widthCells), cellY: wrap(point.cellY, heightCells) };
+  }
+  /** While set, a tap on the map chooses a place instead of what stands there. */
+  public setDestinationPick(pick: ((cell: Cell, anchor: ScreenAnchor) => void) | null): void {
+    if (pick) this.cancelGesture();
+    this.#destinationPick = pick;
+    this.#destinationDown = null;
+  }
+  public markDestination(cell: Cell | null): void {
+    const at = cell && this.#space?.project(cell);
+    this.#destinationMarker.place(
+      at ? { x: at.x, y: this.#store?.ground(cell.cellX, cell.cellY)?.height ?? 0, z: at.z } : null,
+    );
+  }
+
   /** Timed as « Survol · recherche de case » when the statistics are on; a plain call otherwise. */
   #gridPointAtPointer(event: PointerEvent): Cell | null {
     return statisticsEnabled() ? clientTime('hover', () => this.#pickGridPoint(event)) : this.#pickGridPoint(event);
@@ -2692,6 +2782,65 @@ export class BabylonVillageScene {
     this.#resourceOverlayAt = 0;
   }
 
+  public setVisitorHandler(handler: (id: string, anchor: ScreenAnchor) => void): void {
+    this.#onVisitorSelected = handler;
+  }
+  /** Where a camp is drawn: a tent stands neither on a building, nor on a road, nor among trees. */
+  readonly #visitorGround: CampGround = {
+    place: (camp) => {
+      const cells = this.#cells(),
+        cell = campCell(
+          camp.cell,
+          this.#state!.world,
+          (c) =>
+            cells.occupied(`${c.cellX}:${c.cellY}`) !== undefined ||
+            this.#visitorRoads().has(cellKey(c)) ||
+            this.featuresAt(c).some((f) => f.deposit?.cleared !== true && f.deposit?.blocksCell !== false),
+        ),
+        { x, z } = this.#space!.project(cell);
+      return { x, y: this.#store!.ground(cell.cellX, cell.cellY)?.height ?? 0, z, cell };
+    },
+    walkable: (cell) => {
+      this.#visitorObstacles.update(this.#state!);
+      return (
+        !this.#visitorObstacles.blocked(cell.cellX, cell.cellY, null) &&
+        this.#store!.ground(cell.cellX, cell.cellY)?.code === 1
+      );
+    },
+    road: (cell) => this.#visitorRoads().has(cellKey(cell)),
+    height: (x, z) => {
+      const { cellX, cellY } = this.#space!.inverse(x, z);
+      return this.#store!.ground(cellX, cellY)?.height ?? null;
+    },
+    world: () => this.#state!.world,
+  };
+  readonly #visitorObstacles = new WorkerObstacles();
+  #visitorRoadCells: { inputs: unknown[]; cells: Set<string> } | null = null;
+  /** Roads and paths, listed again only when they change. */
+  #visitorRoads(): Set<string> {
+    const roads = this.#state!.roadCells,
+      routes = this.#travelDerived?.displayRoutes,
+      inputs = [roads, routes];
+    if (!this.#visitorRoadCells || !sameInputs(this.#visitorRoadCells.inputs, inputs))
+      this.#visitorRoadCells = {
+        inputs,
+        cells: new Set([...(roads ?? []).map(cellKey), ...(routes ?? []).flatMap((route) => route.cells.map(cellKey))]),
+      };
+    return this.#visitorRoadCells.cells;
+  }
+  /** Its host reads its sheet: the visitor comes to its tent. */
+  public callVisitor(id: string | null): void {
+    this.#visitorCamps.call(id);
+  }
+  #visitorAt(event: PointerEvent): string | null {
+    const bounds = this.#canvas.getBoundingClientRect(),
+      picked = this.#scene.pick(
+        event.clientX - bounds.left,
+        event.clientY - bounds.top,
+        (mesh) => mesh.isEnabled() && typeof mesh.metadata?.visitorId === 'string',
+      );
+    return (picked.pickedMesh?.metadata?.visitorId as string | undefined) ?? null;
+  }
   public featuresAt(cell: Cell) {
     const chunk = this.#store?.chunk(this.#store.key(cell.cellX, cell.cellY));
     return (chunk?.features ?? this.#state?.region.features ?? []).filter((f) => cellKey(f) === cellKey(cell));
@@ -5403,7 +5552,9 @@ export class BabylonVillageScene {
   public releaseTerrain(keys: readonly string[]): void {
     this.#store?.release(keys);
   }
-  public focusCell(cell: Cell): void {
+  /** `towards`: also turn until this direction of the map is straight ahead, and come down
+   * close to the ground: from higher up, the zoom keeps the view on the village. */
+  public focusCell(cell: Cell, towards?: { x: number; y: number }): void {
     const from = this.viewCenter();
     if (!from || this.#mode !== 'village' || this.#arrival || this.#flyover || this.#transition.active) return;
     this.cancelGesture();
@@ -5421,6 +5572,12 @@ export class BabylonVillageScene {
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 650,
       radius: this.#camera.radius,
       height: this.#camera.target.y,
+      ...(towards
+        ? {
+            turn: { from: this.#camera.alpha, by: turnTowards(this.#camera.alpha, towards) },
+            close: { ...LOOKOUT_VIEW, fromBeta: this.#camera.beta },
+          }
+        : {}),
     };
   }
   #updateCameraFocus(now: number): void {
@@ -5433,6 +5590,7 @@ export class BabylonVillageScene {
     this.#camera.target.set(p.x, focus.height + (height - focus.height) * target.eased, p.z);
     const radius = focus.close?.radius ?? 42;
     this.#camera.radius = focus.radius + (radius - focus.radius) * target.eased;
+    if (focus.turn) this.#camera.alpha = focus.turn.from + focus.turn.by * target.eased;
     if (focus.close) {
       // Lower the view within the close-zoom limit of #updateCameraProfile,
       // which then sees no radius change to correct.
@@ -5861,6 +6019,8 @@ export class BabylonVillageScene {
     this.#resourceHalos.dispose();
     this.#treeHalos.dispose();
     this.#marketBeacon.dispose();
+    this.#visitorCamps.dispose();
+    this.#destinationMarker.dispose();
     this.#scene.dispose();
     this.#engine.dispose();
     this.#canvas.width = 0;

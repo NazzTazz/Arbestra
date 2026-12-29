@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ScienceCommand, ScienceState, ExpeditionReceipt } from '@arbestra/contracts';
-import { MISSION_CEILING_SECONDS } from './cartographer';
+import { countdown } from './cartographer';
+import { travelPause } from './visitors';
 
 const names = { mathematics: 'Mathématiques', geography: 'Géographie', astronomy: 'Astronomie' };
 const statuses = {
@@ -23,12 +24,11 @@ export function SciencePanel({
   science,
   villageId,
   buildingId,
-  hall,
-  place,
   pending,
   expeditions,
   serverNow,
   error,
+  onSend,
   onCommand,
   onClose,
 }: {
@@ -39,18 +39,14 @@ export function SciencePanel({
   expeditions: ReadonlyArray<{ receipt?: ExpeditionReceipt; message?: string; intent?: { commandId: string } }>;
   serverNow: number;
   error: string | null;
-  hall: { cellX: number; cellY: number };
-  /** The last resource inspected, surveyed or not, with the budget its mission needs. */
-  place: { cellX: number; cellY: number; budgetSeconds: number } | null;
+  /** Chooses on the map where a cartographer goes. */
+  onSend: () => void;
   onCommand: (command: ScienceCommand) => void;
   onClose: () => void;
 }) {
   const campuses = science.universities.filter((u) => u.villageId === villageId);
   const [chosen, setChosen] = useState(buildingId ?? campuses[0]?.buildingId ?? '');
   const [workers, setWorkers] = useState(1);
-  const [x, setX] = useState((place ?? hall).cellX),
-    [y, setY] = useState((place ?? hall).cellY),
-    [budget, setBudget] = useState(Math.ceil((place?.budgetSeconds ?? MISSION_CEILING_SECONDS) / 60));
   const campus = campuses.find((u) => u.buildingId === chosen) ?? campuses[0];
   return (
     <section className="science-panel" role="dialog" aria-label="Arbre des connaissances">
@@ -65,7 +61,7 @@ export function SciencePanel({
       </header>
       {error && <p className="error">{error}</p>}
       {!campus ? (
-        <p>Construis une Université pour ouvrir des centres de recherche et de formation.</p>
+        <p>Construisez une Université pour ouvrir des centres de recherche et de formation.</p>
       ) : (
         <div className="science-capacity">
           <label>
@@ -121,7 +117,7 @@ export function SciencePanel({
                       <h4>{p.title}</h4>
                       <p>
                         {p.status === 'acquired' && p.code === 'astronomy-1'
-                          ? 'Le modèle du monde annulaire est établi. Tu peux dézoomer librement ; les terres inconnues restent à relever.'
+                          ? 'Le modèle du monde annulaire est établi. Vous pouvez dézoomer librement ; les terres inconnues restent à relever.'
                           : p.description}
                       </p>
                       {sources.length > 0 && (
@@ -184,18 +180,6 @@ export function SciencePanel({
           <p>
             {science.cartographers} cartographe(s) formé(s) · {science.surveyedPlaces} lieux relevés
           </p>
-          {place && (
-            <button
-              type="button"
-              onClick={() => {
-                setX(place.cellX);
-                setY(place.cellY);
-                setBudget(Math.ceil(place.budgetSeconds / 60));
-              }}
-            >
-              Utiliser le lieu sélectionné · {place.cellX}, {place.cellY}
-            </button>
-          )}
           {campus && (
             <button
               type="button"
@@ -205,78 +189,33 @@ export function SciencePanel({
               Former un cartographe · 10 min
             </button>
           )}
-          <div className="science-target">
-            <label>
-              Case X{' '}
-              <input
-                type="number"
-                min="0"
-                value={x}
-                onChange={(e) => setX(Math.max(0, Math.floor(Number(e.target.value))))}
-              />
-            </label>
-            <label>
-              Case Y{' '}
-              <input
-                type="number"
-                min="0"
-                value={y}
-                onChange={(e) => setY(Math.max(0, Math.floor(Number(e.target.value))))}
-              />
-            </label>
-            <label>
-              Budget total (min){' '}
-              <input
-                type="number"
-                min="1"
-                max="1440"
-                value={budget}
-                onChange={(e) => setBudget(Math.max(1, Math.min(1440, Number(e.target.value))))}
-              />
-            </label>
-          </div>
-          <button
-            type="button"
-            disabled={pending || !science.cartographers}
-            onClick={() =>
-              onCommand({ action: 'survey', target: { cellX: x, cellY: y }, budgetSeconds: Math.round(budget * 60) })
-            }
-          >
-            Relever un lieu repéré
-          </button>
-          {science.levels.geography >= 2 && (
-            <button
-              type="button"
-              disabled={pending || !science.cartographers}
-              onClick={() =>
-                onCommand({ action: 'explore', target: { cellX: x, cellY: y }, budgetSeconds: Math.round(budget * 60) })
-              }
-            >
-              Reconnaître vers cet objectif
+          {science.levels.geography >= 2 ? (
+            <button type="button" disabled={!science.cartographers} onClick={onSend}>
+              Envoyer un cartographe
+              <small>Vous choisissez l’endroit sur la carte.</small>
             </button>
+          ) : (
+            <p>
+              Pour faire relever une ressource trop lointaine, touche-la en Exploitation. Géographie 2 permet d’explorer
+              n’importe où.
+            </p>
           )}
           {expeditions.map((item, i) => (
             <p key={item.receipt?.commandId ?? item.intent?.commandId ?? i}>
               {item.receipt?.status === 'admitted'
-                ? 'Expédition partie · destination prévue : ' +
-                  item.receipt.effectiveTarget.cellX +
-                  ', ' +
-                  item.receipt.effectiveTarget.cellY
+                ? 'Cartographe parti.'
                 : item.receipt?.status === 'failed' || item.receipt?.status === 'rejected'
                   ? item.receipt.message
                   : (item.message ?? 'Préparation de l’expédition…')}
             </p>
           ))}
-          <p>
-            60 s de relevé, 1 s par case de trajet. Le budget réserve le retour ; les rapports arrivent avec le
-            cartographe.
-          </p>
+          <p>Une minute sur place, une seconde par case de trajet. Les nouvelles arrivent avec le cartographe.</p>
           {science.activities
             .filter((a) => ['survey', 'exploration', 'training'].includes(a.kind))
             .map((a) => (
               <p key={a.id}>
                 {a.kind === 'training' ? 'Formation' : 'Expédition'} ·{' '}
-                {Math.max(0, Math.ceil((Date.parse(a.completesAt) - serverNow) / 1000))} s restantes{' '}
+                {countdown(Date.parse(a.completesAt) - serverNow)} restantes. {travelPause(a, serverNow)}{' '}
                 {a.kind !== 'training' && a.villageId === villageId && (
                   <button
                     disabled={pending}

@@ -43,6 +43,7 @@ import * as cohortStatementTriggersMigration from './migrations/090_cohort_state
 import * as scienceVisitsMigration from './migrations/091_science_visits.js';
 import * as scienceStagesMigration from './migrations/092_science_stages.js';
 import * as scienceVisitWelcomeMigration from './migrations/093_science_visit_welcome.js';
+import * as scienceVisitRumourMigration from './migrations/094_science_visit_rumour.js';
 import * as levelingMigration from './migrations/047_leveling.js';
 import * as populationGrowthMigration from './migrations/043_population_growth.js';
 import * as asyncExpeditionsMigration from './migrations/042_async_expeditions.js';
@@ -194,6 +195,7 @@ const migrationProvider: MigrationProvider = {
       '091_science_visits': scienceVisitsMigration,
       '092_science_stages': scienceStagesMigration,
       '093_science_visit_welcome': scienceVisitWelcomeMigration,
+      '094_science_visit_rumour': scienceVisitRumourMigration,
     };
   },
 };

@@ -1,6 +1,6 @@
 # Le visiteur : un cartographe s'arrête chez le voisin
 
-29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranche 1 livrée ; étapes et accueil côté serveur (tranche 2) à relire ; le reste est proposé**.
+29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranches 1 et 2 fusionnées ; tranche 3 (ce que l'on voit) à valider en local ; le reste est proposé**.
 
 ## 1. Intention
 
@@ -20,7 +20,11 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 - une offrande que personne n'a reçue **revient avec le cartographe** ;
 - l'arrêt chez les voisins est **au choix du voyageur, coché d'avance** ;
 - le visiteur campe dans **une petite tente**, que Tristan modélise ;
-- l'hôte peut choisir de **l'héberger dans une maison en dur** ; le jeu choisit la maison, la plus proche qui a un lit libre.
+- l'hôte peut choisir de **l'héberger dans une maison en dur** ; le jeu choisit la maison, la plus proche qui a un lit libre ;
+- **le jour, le voyageur se promène** dans le village, à huit cases au plus de sa tente ; quand l'hôte la touche, **il arrive en courant** ;
+- **la nuit, il dort dans sa tente**, couché, visible par l'entrée, un feu de camp allumé devant ; quand l'hôte la touche, **il sort** ;
+- toucher un bâtiment pour y envoyer un cartographe choisit **la case libre la plus proche** ;
+- **aucun point cardinal dans les textes** : la carte tourne et le monde est un tore. Le récit du repas donne la distance, et un bouton « Regarder par là » descend la caméra près du campement et la tourne vers l'horizon, dans la bonne direction.
 
 Le reste de cette page est **proposé**.
 
@@ -44,13 +48,13 @@ Le reste de cette page est **proposé**.
 ### L'hôte
 
 1. Une notification, puis un repère qui reste tant que le visiteur est là : « Un voyageur a posé son sac près de chez vous. Il a l'air d'avoir des choses à raconter. »
-2. Dans le village, une petite tente et son occupant, visibles de jour comme de nuit. On le touche pour ouvrir sa fiche.
+2. Dans le village, une petite tente, visible de jour comme de nuit. On la touche pour ouvrir la fiche du voyageur, qui la rejoint tant que la fiche est ouverte.
 3. **L'héberger**, s'il reste une place dans une maison : la tente est repliée et le visiteur s'installe. Ce n'est pas la réponse finale : il reste jusqu'au geste suivant, ou jusqu'à la fin des 48 heures. Il repart l'énergie pleine.
 4. Un seul de ces gestes par visite, hébergé ou non :
 
 | Geste | Pour l'hôte | Pour le voyageur |
 |---|---|---|
-| **Offrir un repas** (2 carottes) | un récit qui contient **une vraie information** : la direction et la distance approximative d'un lieu vu en route | son cartographe récupère 2 points d'énergie, comme pour deux repas |
+| **Offrir un repas** (2 carottes) | un récit qui contient **une vraie information** : la direction et la distance approximative d'un lieu vu en route (la direction se montre, elle ne s'écrit pas) | son cartographe récupère 2 points d'énergie, comme pour deux repas |
 | **Comparer les cartes** | les cases vues en route par le voyageur, dans la limite du §4 | les cases connues de l'hôte à 48 cases autour du camp |
 | **Le laisser repartir** | rien, l'offrande repart avec lui | il reprend sa route aussitôt |
 
@@ -119,7 +123,7 @@ Une PR par tranche. Rien ne change pour les joueurs avant la tranche 3 : le serv
 1. **Serveur, le voyage** : table des visites, offrande débitée au départ et rapportée, choix de l'arrêt, camp de 48 heures, rappel. Preuves : conservation des ressources, aucun cartographe bloqué.
    **Suite du voyage** : étapes de sommeil, carottes de route, constructions débloquées. Demandées par le client elles aussi (`restOnTheWay`), donc sans effet avant la tranche 3.
 2. **Serveur, l'accueil** : héberger, offrir un repas, laisser repartir ; retour avancé par une tâche du village voyageur ; visite publiée chez l'hôte sans l'origine. Le passage reste enregistré quand l'hôte était absent. Preuves : réponse et rappel simultanés, deux réponses simultanées, maison démolie.
-3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande et des carottes, étapes, récits, message du Grimoire à l'hôte absent. Recette de Tristan avec deux comptes, textes compris. La tente a une forme provisoire tant que le modèle n'est pas prêt.
+3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande et des carottes, étapes, récits, message du Grimoire à l'hôte absent. Recette de Tristan avec deux comptes, textes compris. Côté serveur, elle ajoute le lieu raconté pendant le repas et le récit du retour.
 4. **Suivre la fumée** : l'indice de l'Oracle et l'envoi vers le voisin inconnu le plus proche.
 5. **Comparer les cartes**, après les premiers retours.
 
@@ -129,7 +133,7 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 
 ## 8. Exemples de récits
 
-- *Pour l'hôte, après un repas* : « Il a mangé pour trois. Entre deux bouchées, il a parlé d'un gros rocher gris, à une centaine de cases au nord. Il avait l'air sérieux. Il avait surtout de la soupe dans la barbe. »
+- *Pour l'hôte, après un repas* : « Il a mangé pour trois. Entre deux bouchées, il a parlé d'un gros rocher gris, à une centaine de cases, « par là-bas ». Il avait l'air sérieux. Il avait surtout de la soupe dans la barbe. »
 - *Pour le voyageur, bien reçu* : « Votre cartographe est rentré. Un village inconnu lui a offert à dîner. Il demande pourquoi, ici, on ne fait jamais ça. »
 - *Pour le voyageur, sans réponse* : « Il a campé deux jours devant un village endormi. Il en a profité pour compter les étoiles. Il s'est trompé. »
 - *Pour l'hôte, quand il l'héberge* : « Il a plié sa tente en quatre secondes. Il a mis une heure à la faire rentrer dans son sac. »

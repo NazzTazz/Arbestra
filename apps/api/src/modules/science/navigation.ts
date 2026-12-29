@@ -111,6 +111,6 @@ export async function sciencePath(
   throw new HttpError(
     409,
     'SURVEY_ROUTE_UNAVAILABLE',
-    'Aucun itinéraire praticable dans le budget de calcul. Choisis un objectif intermédiaire.',
+    'Aucun itinéraire praticable dans le budget de calcul. Choisissez un objectif intermédiaire.',
   );
 }

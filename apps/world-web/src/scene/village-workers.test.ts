@@ -2053,3 +2053,52 @@ it('keeps a wood team at its felled tree when the scene origin moves and the sit
     f.dispose();
   }
 });
+
+it('stops a camping cartographer where it stands, unseen, then takes the same walk again', () => {
+  const f = fixture();
+  try {
+    const state = snapshot();
+    state.village.extractions = [];
+    state.village.worksites = [];
+    state.world.widthCells = 2048;
+    state.world.heightCells = 1024;
+    const path = [0, 1, 4, 12].map((cellY) => ({ cellX: 0, cellY })),
+      at = (ms: number) => new Date(epoch + ms).toISOString();
+    state.science = {
+      activities: [
+        {
+          id: 'survey',
+          villageId: 'village',
+          kind: 'exploration',
+          path: [...path, ...path.slice().reverse()],
+          startedAt: at(0),
+          transportMs: 12_000,
+          // 12 s out, 6 s of survey, 12 s back, and a camp of 20 s on the way out.
+          completesAt: at(50_000),
+          camp: { arrivesAt: at(3000), leavesAt: at(23_000) },
+        },
+      ],
+    } as unknown as NonNullable<VillageState['science']>;
+    f.view.sync(state, epoch);
+    for (let t = 0; t < 3000; t += 16) f.view.animate(epoch + t, true);
+    const figure = f.view.figures[0]!,
+      camped = { ...actorOf(figure).position };
+    expect(figure.root.isEnabled()).toBe(true);
+    expect(camped.z).toBeGreaterThan(1);
+    for (let t = 3000; t < 23_000; t += 16) {
+      f.view.animate(epoch + t, true);
+      expect(figure.root.isEnabled()).toBe(false);
+    }
+    expect(actorOf(figure).position).toEqual(camped);
+    let before: typeof figure.root.position | null = null;
+    for (let t = 23_008; t < 34_000; t += 16) {
+      f.view.animate(epoch + t, true);
+      if (before) expect(figure.root.position.subtract(before).length()).toBeLessThan(0.1);
+      before = figure.root.position.clone();
+    }
+    expect(figure.root.isEnabled()).toBe(true);
+    expect(f.view.metrics.layouts[0]?.phases).toEqual(['work']);
+  } finally {
+    f.dispose();
+  }
+});

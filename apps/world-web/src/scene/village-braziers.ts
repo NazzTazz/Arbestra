@@ -301,6 +301,22 @@ const FLAME_PARTICLES = 24;
 /** Flame emitter of one fire, relative to its brazier point (unchanged since 30 October). */
 const FLAME_LIFT = 0.1;
 
+/** What burns: every fire of a group is alike. */
+export interface FireKind {
+  hearth: (scene: Scene, stone: Material) => Mesh;
+  /** Light intensity, and its height above the ground. */
+  light: number;
+  lightHeight: number;
+  /** Size of the flames, 1 for a brazier. */
+  flame: number;
+}
+const BRAZIER: FireKind = {
+  hearth: (scene, stone) => brazierMasonry(scene, stone, 'brazier-masonry-template'),
+  light: 0.9,
+  lightHeight: 0.16,
+  flame: 1,
+};
+
 export class VillageBraziers {
   #items: Array<{
     key: string;
@@ -337,7 +353,10 @@ export class VillageBraziers {
   #masonry: Mesh | null = null;
   readonly #stone: StandardMaterial;
   readonly #fire: DynamicTexture;
-  constructor(private readonly scene: Scene) {
+  constructor(
+    private readonly scene: Scene,
+    private readonly kind: FireKind = BRAZIER,
+  ) {
     this.#stone = new StandardMaterial('brazier-limestone', scene);
     this.#stone.diffuseColor = Color3.FromHexString('#c4c7cb');
     this.#stone.specularColor = Color3.Black();
@@ -452,7 +471,7 @@ export class VillageBraziers {
       // mesh (≈250 fires × 10 000 meshes). The cluster ignores a light's enabled
       // state, so only the bounded fallback joins the scene and starts disabled.
       const name = `brazier-light-${index}`,
-        at = new Vector3(p.x, p.y + 0.16, p.z);
+        at = new Vector3(p.x, p.y + this.kind.lightHeight, p.z);
       // Until a fire learns that the cluster is unsupported, lights are built for it.
       let light = brazierLight(!this.#clusterChecked || this.#cluster !== null, name, at, this.scene);
       if (!this.#clusterChecked) {
@@ -546,7 +565,7 @@ export class VillageBraziers {
         for (const item of this.#items)
           if (item.local) {
             Vector3.TransformCoordinatesToRef(item.local, world, item.light.position);
-            item.light.position.y += 0.16;
+            item.light.position.y += this.kind.lightHeight;
           }
       }
     }
@@ -557,7 +576,7 @@ export class VillageBraziers {
       const flicker = 1 + 0.12 * Math.sin(t * 0.011 + phase) + 0.07 * Math.sin(t * 0.027 + phase * 2.3);
       for (const mesh of item.meshes) mesh.setEnabled(alpha > 0);
       rate += (29 + 9 * Math.sin(t * 0.0047 + phase)) * alpha;
-      item.light.intensity = night ? 0.9 * flicker * alpha : 0;
+      item.light.intensity = night ? this.kind.light * flicker * alpha : 0;
     }
     if (this.#flames) this.#flames.emitRate = rate;
     this.#burn(night && this.#items.length > 0);
@@ -610,13 +629,13 @@ export class VillageBraziers {
     flames.particleEmitterType = emitter;
     flames.emitter = Vector3.Zero();
     flames.particleTexture = this.#fire;
-    flames.minEmitPower = flames.maxEmitPower = 1;
+    flames.minEmitPower = flames.maxEmitPower = this.kind.flame;
     flames.emitRate = 0;
     flames.minLifeTime = 0.22;
     flames.maxLifeTime = 0.45;
     flames.updateSpeed = 1 / 60;
-    flames.minSize = 0.03;
-    flames.maxSize = 0.053;
+    flames.minSize = 0.03 * this.kind.flame;
+    flames.maxSize = 0.053 * this.kind.flame;
     flames.minScaleX = 0.275;
     flames.maxScaleX = 0.4;
     flames.minScaleY = 1.1;
@@ -633,7 +652,7 @@ export class VillageBraziers {
   }
   #masonryTemplate(): Mesh {
     if (this.#masonry) return this.#masonry;
-    this.#masonry = brazierMasonry(this.scene, this.#stone, 'brazier-masonry-template');
+    this.#masonry = this.kind.hearth(this.scene, this.#stone);
     // Instances share their source's visibility; the template itself is never drawn.
     this.#masonry.isVisible = false;
     return this.#masonry;

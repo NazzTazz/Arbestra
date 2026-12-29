@@ -72,6 +72,9 @@ interface VillageSceneProps {
   onWorldGestureCancelled?: () => void;
   onSiteSelected: (siteId: string, anchor: ScreenAnchor, inspect?: boolean) => void;
   onFeatureSelected?: (featureId: string, anchor: ScreenAnchor) => void;
+  onVisitorSelected?: (visitorId: string, anchor: ScreenAnchor) => void;
+  /** The visitor whose sheet is open: it comes to its tent. */
+  calledVisitorId?: string | null;
   onCameraMoved: () => void;
   onArrivalActive?: (active: boolean) => void;
   onEyesFound?: () => void;
@@ -106,7 +109,7 @@ export interface TerrainHandle {
   roadAnchorPreviewAdd: (vertices: readonly { vertexX: number; vertexY: number }[], refused?: boolean) => void;
   roadAnchorPreviewTone: (tone: 'place' | 'remove' | 'invalid') => void;
   roadAnchorPreviewClear: () => void;
-  focusCell: (cell: Cell) => void;
+  focusCell: (cell: Cell, towards?: { x: number; y: number }) => void;
   /** Close and low camera over a cell (the Oracle's « Inspecter »). */
   inspectCell: (cell: Cell) => void;
   /** « Inspecter » on a terraforming refusal: the camera, and three red pulses of the obstacle. */
@@ -145,6 +148,10 @@ export interface TerrainHandle {
   groveTrees: (featureId: string) => GroveTreeRow[] | null;
   acceptDeposit: (deposit: StoneDeposit) => void;
   showVillage: () => void;
+  showRegion: () => void;
+  /** While set, a tap on the village or region view chooses a place. */
+  pickDestination: (pick: ((cell: Cell, anchor: ScreenAnchor) => void) | null) => void;
+  markDestination: (cell: Cell | null) => void;
   projectCell: (cell: Cell) => ScreenAnchor | null;
   /** The screen point above one rendered tree of a grove, or null. */
   projectTree: (featureId: string, treeIndex: number) => ScreenAnchor | null;
@@ -191,6 +198,8 @@ export function VillageScene({
   onSiteSelected,
   onCameraMoved,
   onFeatureSelected,
+  onVisitorSelected,
+  calledVisitorId = null,
   onViewChanged,
   onArrivalActive,
   onEyesFound,
@@ -210,6 +219,8 @@ export function VillageScene({
   const selectionHandlerRef = useRef(onSiteSelected);
   const featureHandlerRef = useRef(onFeatureSelected);
   featureHandlerRef.current = onFeatureSelected;
+  const visitorHandlerRef = useRef(onVisitorSelected);
+  visitorHandlerRef.current = onVisitorSelected;
   const cameraHandlerRef = useRef(onCameraMoved);
   const viewHandlerRef = useRef(onViewChanged);
   const areaHandlerRef = useRef(onAreaGesture);
@@ -255,6 +266,7 @@ export function VillageScene({
       transport,
     );
     sceneRef.current = scene;
+    scene.setVisitorHandler((id, anchor) => visitorHandlerRef.current?.(id, anchor));
     const stopObservation = transport?.readOnly ? () => {} : observationCameraReader(() => scene.observationPose());
     return () => {
       stopObservation();
@@ -321,9 +333,12 @@ export function VillageScene({
       acceptDeposit: (deposit) => sceneRef.current?.acceptDeposit(deposit),
       projectPopulation: (id) => sceneRef.current?.projectPopulation(id) ?? null,
       showVillage: () => sceneRef.current?.showVillage(),
+      showRegion: () => sceneRef.current?.showRegion(),
+      pickDestination: (pick) => sceneRef.current?.setDestinationPick(pick),
+      markDestination: (cell) => sceneRef.current?.markDestination(cell),
       projectCell: (cell) => sceneRef.current?.projectCell(cell) ?? null,
       projectTree: (featureId, treeIndex) => sceneRef.current?.projectTree(featureId, treeIndex) ?? null,
-      focusCell: (cell) => sceneRef.current?.focusCell(cell),
+      focusCell: (cell, towards) => sceneRef.current?.focusCell(cell, towards),
       inspectCell: (cell) => sceneRef.current?.inspectCell(cell),
       inspectObstacle: (cell, obstacle) => sceneRef.current?.inspectObstacle(cell, obstacle),
       predictTerrain: (vertices) => sceneRef.current?.predictTerrain(vertices) ?? [],
@@ -353,6 +368,9 @@ export function VillageScene({
   useEffect(() => {
     sceneRef.current?.setWorldMode(worldMode);
   }, [worldMode, state.world.id, BabylonVillageScene]);
+  useEffect(() => {
+    sceneRef.current?.callVisitor(calledVisitorId);
+  }, [calledVisitorId, state.world.id, BabylonVillageScene]);
   useEffect(() => {
     sceneRef.current?.setNoclip(noclip);
   }, [noclip, state.world.id, BabylonVillageScene]);

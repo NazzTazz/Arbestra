@@ -1,4 +1,5 @@
 import type { VillageAccomplishment } from '@arbestra/contracts';
+import type { GrimoirePage, Lookout } from './visitors';
 
 const entries: Record<string, { title: string; description: string }> = {
   'first-woodcut': {
@@ -19,32 +20,52 @@ const entries: Record<string, { title: string; description: string }> = {
   },
 };
 
-export function OracleJournal({ accomplishments }: { accomplishments: VillageAccomplishment[] }) {
+const NO_PAGES: readonly GrimoirePage[] = [];
+/** Accomplishments and recent visits, the latest first. */
+export function OracleJournal({
+  accomplishments,
+  visits = NO_PAGES,
+  onLook,
+}: {
+  accomplishments: VillageAccomplishment[];
+  visits?: readonly GrimoirePage[];
+  onLook?: ((lookout: Lookout) => void) | undefined;
+}) {
+  const pages: GrimoirePage[] = [
+    ...visits,
+    ...accomplishments.map((accomplishment) => ({
+      id: accomplishment.code,
+      ...(entries[accomplishment.code] ?? {
+        title: 'Accomplissement',
+        description: 'Une nouvelle page a été écrite.',
+      }),
+      at: accomplishment.completedAt,
+    })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return (
     <div className="oracle-journal">
       <span>L'Oracle</span>
       <strong>Grimoire du village</strong>
-      {accomplishments.length === 0 ? (
+      {pages.length === 0 ? (
         <p>Le grimoire ne porte encore aucune trace.</p>
       ) : (
         <ol>
-          {accomplishments.map((accomplishment) => {
-            const entry = entries[accomplishment.code] ?? {
-              title: 'Accomplissement',
-              description: 'Une nouvelle page a été écrite.',
-            };
-            return (
-              <li key={accomplishment.code}>
-                <strong>{entry.title}</strong>
-                <p>{entry.description}</p>
-                <time dateTime={accomplishment.completedAt}>
-                  {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(
-                    new Date(accomplishment.completedAt),
-                  )}
-                </time>
-              </li>
-            );
-          })}
+          {pages.map((page) => (
+            <li key={page.id}>
+              <strong>{page.title}</strong>
+              <p>{page.description}</p>
+              {page.lookout && onLook && (
+                <button type="button" onClick={() => onLook(page.lookout!)}>
+                  Regarder par là
+                </button>
+              )}
+              <time dateTime={page.at}>
+                {new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(
+                  new Date(page.at),
+                )}
+              </time>
+            </li>
+          ))}
         </ol>
       )}
     </div>

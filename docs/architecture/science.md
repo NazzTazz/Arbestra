@@ -43,6 +43,11 @@ Migration 093, `science/welcome.ts`, `POST /api/worlds/:worldSlug/villages/:vill
 - **Lit** : la maison la plus proche avec un couchage libre, jamais l'hôtel de ville. L'attribution des lits aux habitants ignore le visiteur : il n'en prive personne.
 - **Publication** : composant privé `visitors` du flux de l'hôte, à partir de l'arrivée et jusqu'à sept jours après le départ. Aucun identifiant du voyageur, ni de son expédition.
 
+- **Récits** (`science/tales.ts`, migration 094) : au repas, `rumour` garde le gisement de pierre disponible le plus proche vu avant le camp, en huit directions et en dizaines de cases. Un gisement à moins de 32 cases d'un village du voyageur n'est jamais cité. Au retour, `ScienceState.voyages` raconte l'arrêt pendant sept jours ; avant, le voyageur sait seulement qu'il campe.
+- **Client** : `scene/visitor-camps.ts` charge la tente au premier visiteur et ne la replace que si le village ou le sol change. Une tente dont la case est prise se dessine sur la case libre la plus proche ; rien n'est écrit. Textes dans `ui/visitors.ts`.
+
+- **Destination** : elle se choisit sur la carte (vues village et région), jamais par coordonnées (Tristan, 29 décembre). Le client calcule le budget de la mission (`missionBudgetSeconds`).
+
 ## Parcours et observations
 
 Un cartographe formé parcourt un itinéraire sur le terrain praticable réel, avec aller/relevé/retour dans son budget. Rapports intégrés uniquement au retour : cellules réellement visitées, lieu effectivement relevé, éventuel extérieur de village. Un rappel ne révèle pas le reste de l’objectif. Les implantations étrangères sont des rapports datés, sans flux de bâtiments ou d’occupations live. Les gisements connus restent actualisables ; le modèle scientifique ne change pas la règle de construction historique.

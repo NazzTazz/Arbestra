@@ -162,7 +162,17 @@ interface Mission {
   village?: boolean;
   /** Nothing delivered yet: the team comes from its houses (decision 29), not from the hall. */
   fromHomes?: boolean;
+  /** Camp and nights of a cartographer: `completesAt` leaves them out, and so does its clock. */
+  pauses?: Pause[];
 }
+interface Pause {
+  from: number;
+  to: number;
+}
+const asleep = (m: Mission, now: number) => m.pauses?.some((pause) => pause.from <= now && now < pause.to) ?? false;
+/** The hour of a mission that stops walking while it camps or sleeps. */
+export const walkedTime = (pauses: readonly Pause[] | undefined, now: number) =>
+  pauses?.reduce((time, { from, to }) => time - Math.max(0, Math.min(now, to) - from), now) ?? now;
 /** The ways of one mission, read when its team leaves. */
 interface MissionWalks {
   /** To each place of work: the first from the hall, the next ones from the previous plot. */
@@ -469,6 +479,12 @@ export class VillageWorkers {
       )
         continue;
       const path = activity.path.slice(0, Math.ceil(activity.path.length / 2));
+      const pauses = [
+        ...(activity.camp
+          ? [{ from: Date.parse(activity.camp.arrivesAt), to: Date.parse(activity.camp.leavesAt) }]
+          : []),
+        ...(activity.rests ?? []).map((rest) => ({ from: Date.parse(rest.startsAt), to: Date.parse(rest.endsAt) })),
+      ];
       missions.push({
         id: activity.id,
         key: `${identity}:${activity.id}`,
@@ -478,7 +494,8 @@ export class VillageWorkers {
         path,
         target: path[path.length - 1]!,
         startedAt: Date.parse(activity.startedAt),
-        completesAt: Date.parse(activity.completesAt),
+        completesAt: walkedTime(pauses, Date.parse(activity.completesAt)),
+        ...(pauses.length ? { pauses } : {}),
         // Fixed at the admission since 10 November (roads shorten travel); older trips derive it.
         transportMs: activity.transportMs ?? travelDuration(path, state.world),
       });
@@ -783,7 +800,7 @@ export class VillageWorkers {
         continue;
       }
       this.#pending.delete(key);
-      this.#groups.set(key, this.#create(mission, now));
+      this.#groups.set(key, this.#create(mission, walkedTime(mission.pauses, now)));
       this.#graphDirty = true;
     }
   }
@@ -2268,7 +2285,8 @@ export class VillageWorkers {
     this.#lastNow = now;
     if (resumed) {
       this.#traffic.reset();
-      for (const g of this.#groups.values()) for (const p of g.people) this.#reconstructPerson(p, g, now);
+      for (const g of this.#groups.values())
+        for (const p of g.people) this.#reconstructPerson(p, g, walkedTime(g.mission.pauses, now));
       this.#graphDirty = true;
     }
     this.#accumulator = resumed ? 0 : this.#accumulator + Math.min(elapsed, 0.133);
@@ -2291,12 +2309,13 @@ export class VillageWorkers {
     }
     // Active waits are visible waits. Only obsolete visual tails expire.
     // Each person fades independently, and an obsolete decision can be cancelled.
-    for (const g of this.#groups.values())
+    for (const g of this.#groups.values()) {
+      const time = walkedTime(g.mission.pauses, now);
       for (const p of g.people) {
         const obsolete =
           p.phase !== 'done' &&
-          ((g.retired && now - g.mission.completesAt > WORKER_REBUILD_MS) ||
-            now - g.mission.completesAt > Math.max(30_000, g.mission.transportMs * 2));
+          ((g.retired && time - g.mission.completesAt > WORKER_REBUILD_MS) ||
+            time - g.mission.completesAt > Math.max(30_000, g.mission.transportMs * 2));
         if (!obsolete) {
           p.retireAt = null;
           continue;
@@ -2309,6 +2328,7 @@ export class VillageWorkers {
           p.valid = false;
         }
       }
+    }
     let steps = 0;
     const budget = this.hooks.stepBudgetMs,
       clock = this.hooks.clock ?? (() => performance.now()),
@@ -2320,10 +2340,13 @@ export class VillageWorkers {
       }
       const actors: TrafficActor[] = [],
         stationary: WorkerPoint[] = [];
-      for (const g of this.#groups.values())
+      for (const g of this.#groups.values()) {
+        // Under its tent: it takes no step and stands in nobody's way.
+        if (asleep(g.mission, now)) continue;
+        const time = walkedTime(g.mission.pauses, now);
         for (const p of g.people) {
           p.previous = { ...p.actor.position };
-          if (this.hooks.ground(p.actor.position) !== null) this.#transition(p, g, now);
+          if (this.hooks.ground(p.actor.position) !== null) this.#transition(p, g, time);
           if (
             ['outbound', 'install', 'rotate', 'inbound'].includes(p.phase) ||
             (p.phase === 'work' &&
@@ -2334,6 +2357,7 @@ export class VillageWorkers {
             actors.push(p.actor);
           else if (p.phase === 'work' || p.phase === 'load') stationary.push(p.actor.position);
         }
+      }
       const tradeIds = new Set(
         [...this.#groups.values()].filter((g) => g.mission.resource === 'trade').map((g) => g.mission.id),
       );
@@ -2356,11 +2380,16 @@ export class VillageWorkers {
         if (this.#latest.get(key)?.id === g.mission.id) this.#latest.delete(key);
         continue;
       }
+      if (asleep(g.mission, now)) {
+        g.root.setEnabled(false);
+        for (const p of g.people) p.root.setEnabled(false);
+        continue;
+      }
       const working = g.people.some((p) => p.phase === 'work' || p.phase === 'load');
       g.root.setEnabled(working && g.layout.variant !== 'blocked');
       const detailed = this.hooks.detailed(g.layout.approach),
         animateLimbs = detailed || now - this.#lastAnimation > 120;
-      for (const p of g.people) this.#renderPerson(p, g, now, animateLimbs);
+      for (const p of g.people) this.#renderPerson(p, g, walkedTime(g.mission.pauses, now), animateLimbs);
       const span = this.#workWindow(g),
         t = (now - span.start) / 1000,
         sawing = teamActivity(g.seed, g.mission.resource, g.mission.count, 'saw', t) === 'saw';
