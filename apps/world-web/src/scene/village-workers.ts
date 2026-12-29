@@ -335,6 +335,8 @@ const WORKER_HATS: Record<Mission['resource'], VillagerHat | null> = {
 const scratchPose = newPose();
 /** Body margin of exit connectors over the traffic's swept clearance. */
 const EXIT_MARGIN = 0.03;
+/** How far a home's doorway can move under a walker indoors (two cells and a half): a connector is searched within it only. */
+const DOORWAY_REACH = 6.5;
 /** Two-man saw blade: centre height above the ground, its lower edge on the trunk's top (0.375 m). */
 const SAW_BLADE = { y: 0.4, height: 0.055 };
 
@@ -1628,10 +1630,18 @@ export class VillageWorkers {
     this.#graphDirty = true;
   }
   shift(x: number, z: number) {
+    // One set for the whole village: the walkers share the points of their walks, with each other,
+    // with the walks kept for the next publication and with the itineraries they take at their next
+    // door. Moved once per walker, the next door of eight walkers stood 560 m from them after one
+    // chunk border, and each looked for a way there every second (recette of 29 December 2026).
+    const points = new Set<WorkerPoint>();
+    for (const { visit } of this.#leisure.visits.values())
+      for (const q of visit ? [...visit.path, ...(visit.back ?? [])] : []) points.add(q);
+    for (const m of this.#latest.values()) for (const leg of m.leisure ?? []) for (const q of leg.path) points.add(q);
     for (const g of this.#groups.values()) {
       // Connector endpoints can alias route points or stations; translate once.
       const template = this.#templates.get(g.layout);
-      const points = new Set<WorkerPoint>([
+      for (const q of [
         ...g.route,
         ...g.homes.flatMap((home) => home?.route ?? []),
         ...(g.back ?? []),
@@ -1645,11 +1655,14 @@ export class VillageWorkers {
         // The felled tree is kept in scene coordinates: a layout rebuilt after
         // the rebase stands around it (recette of 23 November 2026).
         ...(g.wood?.tree ? [g.wood.tree] : []),
-      ]);
-      for (const q of points) {
-        q.x -= x;
-        q.z -= z;
-      }
+      ])
+        points.add(q);
+    }
+    for (const q of points) {
+      q.x -= x;
+      q.z -= z;
+    }
+    for (const g of this.#groups.values()) {
       g.root.position.x -= x;
       g.root.position.z -= z;
       for (const p of g.people) {
@@ -1982,14 +1995,21 @@ export class VillageWorkers {
           indoors = p.actor.path[p.actor.path.length - 1];
         // Indoors behind a double door, the next leg starts on the exit lane.
         if (indoors?.lane && door.lane) p.actor.position = { x: door.x, z: door.z };
-        // A changed doorway needs a real connector; retain the reached position.
-        if (Math.hypot(door.x - p.actor.position.x, door.z - p.actor.position.z) > 0.01) {
-          const connector = worksiteConnector(p.actor.position, door, door, (q, r) => this.hooks.free(q, r, null));
-          if (!connector) {
-            p.phaseAt = now + 1000;
-            return;
+        // A changed doorway needs a real connector; retain the reached position. The walker is
+        // indoors and unseen: with no way to a door close by, or a door further than a doorway
+        // moves, it leaves by the door itself. One search, never the same one again a second later.
+        const gap = Math.hypot(door.x - p.actor.position.x, door.z - p.actor.position.z);
+        if (gap > 0.01) {
+          const connector =
+            gap <= DOORWAY_REACH
+              ? worksiteConnector(p.actor.position, door, door, (q, r) => this.hooks.free(q, r, null))
+              : null;
+          if (connector) g.route = [...connector, ...g.route.slice(1)];
+          else {
+            p.actor.position = { x: door.x, z: door.z };
+            p.last = { ...p.actor.position };
+            p.previous = { ...p.actor.position };
           }
-          g.route = [...connector, ...g.route.slice(1)];
         }
         p.phase = 'outbound';
         p.phaseAt = now;

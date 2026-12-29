@@ -888,6 +888,100 @@ it('defers a changed leisure itinerary until the reached door without moving on 
   }
 });
 
+// Recette of 29 December 2026: the walkers of a village share the points of their walks. Moved once
+// per walker at each origin shift, the next door of eight walkers stood 560 m away: each looked for a
+// way there every second, tens of thousands of room tests a frame.
+it.each(['the walks they walk', 'the walks of a later publication'])(
+  'moves the walks leisure walkers share once per origin shift: %s',
+  (walks) => {
+    const free = vi.fn(() => true);
+    let geometry = 'ground-1';
+    const f = fixture(free, { leisureVersion: () => geometry });
+    try {
+      f.view.sync(idleSnapshot(), epoch);
+      f.view.animate(epoch, true);
+      expect(f.view.figures).toHaveLength(8);
+      if (walks === 'the walks of a later publication') {
+        geometry = 'ground-2';
+        f.view.sync(idleSnapshot(), epoch + 500);
+      }
+      f.view.animate(epoch + 1000, true);
+      f.rebase(80);
+      free.mockClear();
+      let left = 0,
+        furthest = 0;
+      const outside = f.view.figures.map((figure) => actorOf(figure).visible);
+      // Long enough for every walker to walk a leg, stay indoors and leave by the next one.
+      for (let t = 1033; t < 90_000; t += 33) {
+        f.view.animate(epoch + t, true);
+        f.view.figures.forEach((figure, i) => {
+          const a = actorOf(figure);
+          if (!a.visible) return;
+          if (!outside[i]) left++;
+          furthest = Math.max(furthest, Math.abs(a.position.x + 80), Math.abs(a.position.z - 2) - 2);
+        });
+        f.view.figures.forEach((figure, i) => (outside[i] = actorOf(figure).visible));
+      }
+      // Every walker left a door after the shift, and none of them left the village street.
+      expect(left).toBeGreaterThanOrEqual(8);
+      expect(furthest).toBeLessThan(1.5);
+      expect(free.mock.calls.length).toBeLessThan(50);
+    } finally {
+      f.dispose();
+    }
+  },
+);
+it('leaves by a door it finds no way to at once, and never looks for that way again', () => {
+  // The street between the door reached and the changed door is closed: no connector crosses it.
+  const free = vi.fn((p: WorkerPoint) => !(p.x > 0.5 && p.x < 1.5));
+  const f = fixture(free);
+  try {
+    const state = idleSnapshot(1);
+    let now = epoch;
+    for (; now < epoch + 120000; now += 1000) {
+      f.view.sync(state, now);
+      f.view.animate(now, true);
+      if (f.view.metrics.layouts[0]?.phases[0] === 'outbound') break;
+      f.view.dispose();
+    }
+    const a = actorOf(f.view.figures[0]!),
+      reached = a.path.at(-1)!;
+    a.distance = a.path.reduce(
+      (n, p, i) => (i ? n + Math.hypot(p.x - a.path[i - 1]!.x, p.z - a.path[i - 1]!.z) : 0),
+      0,
+    );
+    a.position = { x: reached.x, z: reached.z };
+    a.done = true;
+    f.view.animate(now + 33, true);
+    expect(f.view.metrics.layouts[0]?.phases[0]).toBe('inside');
+    // Both doors move two cells east while the walker is indoors.
+    const next = idleSnapshot(1);
+    for (const cell of next.cells) cell.cellX = 2;
+    next.travelRoutes[0]!.destination.cellX = 2;
+    next.travelRoutes[0]!.cells = next.travelRoutes[0]!.cells.map((c) => ({ ...c, cellX: 2 }));
+    f.view.sync(next, now + 66);
+    free.mockClear();
+    let leftAt: number | null = null,
+      searched = 0;
+    for (let t = 99; t < 120_000; t += 33) {
+      f.view.animate(now + t, true);
+      if (leftAt === null && f.view.metrics.layouts[0]?.phases[0] === 'outbound') {
+        leftAt = t;
+        searched = free.mock.calls.length;
+        expect(Math.abs(a.position.x - 2)).toBeLessThan(0.5);
+      }
+    }
+    // It left as soon as its stay indoors ended (30 s at most), after one bounded search.
+    expect(leftAt).not.toBeNull();
+    expect(leftAt!).toBeLessThan(31_000);
+    expect(searched).toBeGreaterThan(0);
+    expect(searched).toBeLessThan(400);
+    expect(free.mock.calls.length).toBeLessThan(searched + 400);
+  } finally {
+    f.dispose();
+  }
+});
+
 it('reconnects a changed survey route from the current actor through a shared road junction', () => {
   const f = fixture();
   try {
