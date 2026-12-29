@@ -20,6 +20,14 @@ export const ScienceProgramStatusSchema = Type.Union([
   Type.Literal('acquired'),
 ]);
 const PointSchema = Type.Object({ cellX: Type.Integer({ minimum: 0 }), cellY: Type.Integer({ minimum: 0 }) });
+/** Smoke on the horizon: a neighbour this player has never met. Neither who, nor how far. */
+export const SmokeSchema = Type.Object({
+  /** Sixteenths of a turn on the map, from the east towards the south. */
+  direction: Type.Integer({ minimum: 0, maximum: 15 }),
+  /** A cartographer is following it. */
+  underway: Type.Boolean(),
+});
+export type Smoke = Static<typeof SmokeSchema>;
 export const ScienceStateSchema = Type.Object({
   serverTime: Type.String({ format: 'date-time' }),
   levels: Type.Object({
@@ -111,6 +119,8 @@ export const ScienceStateSchema = Type.Object({
   ),
   /** Stops of the expeditions come home in the last days; absent when there is none. */
   voyages: Type.Optional(Type.Array(VoyageSchema)),
+  /** Absent when every neighbour is known. */
+  smoke: Type.Optional(SmokeSchema),
 });
 export type ScienceState = Static<typeof ScienceStateSchema>;
 

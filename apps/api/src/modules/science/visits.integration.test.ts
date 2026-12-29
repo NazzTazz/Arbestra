@@ -15,8 +15,9 @@ import type { Database } from '../../database/schema.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
 import { beginVillageEconomy, reconcileVillageEconomy } from '../villages/reconcile-economy.js';
 import { navigationRevision } from '../navigation/context.js';
-import { acquireExpedition, finaliseExpedition, receiveExpedition } from './expeditions.js';
-import { scienceCommand, scienceSnapshot } from './service.js';
+import { acquireExpedition, ExpeditionCoordinator, finaliseExpedition, receiveExpedition } from './expeditions.js';
+import { LOST_SMOKE_MS, smokeOf } from './smoke.js';
+import { admitScience, scienceCommand, scienceSnapshot } from './service.js';
 import { worldActivePaths } from '../villages/infrastructure.js';
 import { constructBuildingArea } from '../villages/legacy-commands.fixture.js';
 import { readPrivateScopeSnapshot } from '../villages/sync-v2-readers.js';
@@ -293,6 +294,7 @@ beforeEach(async () => {
   // The places seen stay: thousands of rows, that no test reads.
   await db.deleteFrom('scienceVisits').where('worldId', '=', world).execute();
   await db.deleteFrom('scienceVillageReports').where('worldId', '=', world).execute();
+  await db.updateTable('playerScience').set({ lostSmokes: '{}' }).where('worldId', '=', world).execute();
   await db
     .updateTable('scienceActivities')
     .set({ status: 'completed', completedAt: new Date() })
@@ -1244,5 +1246,150 @@ describe.sequential('the order of an expedition with an offering', () => {
     ).rejects.toThrow('injected after the debit');
     expect(await stock(traveller)).toMatchObject(FULL);
     expect(await db.selectFrom('scienceVisits').select('id').where('worldId', '=', world).execute()).toEqual([]);
+  });
+});
+
+describe.sequential('the smoke of a neighbour never met', () => {
+  const snapshot = async (who: Traveller, through?: Date) =>
+    db.transaction().execute(async (tx) => scienceSnapshot(tx, await economyAt(tx, who, through), true));
+  const smokeAt = (who: Traveller, through = new Date()) =>
+    smokeOf(db, { worldId: world, villageId: who.village }, through);
+  const meet = (who: Traveller, villageId: string) =>
+    db
+      .insertInto('scienceVillageReports')
+      .values({
+        worldId: world,
+        accountId: who.account,
+        villageId,
+        name: 'Known',
+        anchorCellX: 1,
+        anchorCellY: 1,
+        observedAt: new Date(),
+        blocks: '[]',
+      })
+      .execute();
+  const ask = (who: Traveller, options: Partial<ExpeditionIntent> = {}) =>
+    receiveExpedition(db, who.account, slug, who.village, {
+      commandId: randomUUID(),
+      action: 'explore',
+      target: { cellX: 8, cellY: who.y },
+      budgetSeconds: 86_400,
+      restOnTheWay: true,
+      stopAtNeighbours: true,
+      followSmoke: true,
+      ...options,
+    });
+  const receiptOf = async (commandId: string) =>
+    (
+      await db
+        .selectFrom('expeditionSubmissions')
+        .select('receipt')
+        .where('commandId', '=', commandId)
+        .executeTakeFirstOrThrow()
+    ).receipt;
+  /** The real preparation, or one whose route search ends as told. */
+  async function prepare(result?: { kind: 'unreachable'; reason: 'no-path'; visited: number }) {
+    const coordinator = result
+      ? new ExpeditionCoordinator(db, {
+          available: 1,
+          run: async (build) => {
+            await build({ contexts: new Set(), sources: new Set() });
+            return result;
+          },
+          close: async () => {},
+        })
+      : new ExpeditionCoordinator(db, undefined, (error) => {
+          throw error;
+        });
+    try {
+      await coordinator.process((await acquireExpedition(db))!);
+    } finally {
+      await coordinator.close();
+    }
+  }
+
+  // Its surroundings are known before any departure, as in the game: too long for an admission.
+  beforeAll(() =>
+    db.transaction().execute(async (tx) => {
+      await admitScience(tx, await economyAt(tx, traveller));
+    }),
+  );
+
+  it('tells a direction and nothing else, from the nearest neighbour never met', async () => {
+    // The other traveller is twenty cells away, down the map; the host is further.
+    const { smoke } = await snapshot(traveller);
+    expect(smoke).toEqual({ direction: 4, underway: false });
+    await meet(traveller, other.village);
+    expect((await snapshot(traveller)).smoke).toEqual({ direction: 1, underway: false });
+    await meet(traveller, host.village);
+    expect(await snapshot(traveller)).not.toHaveProperty('smoke');
+  });
+
+  it('is followed to the neighbour, met at the return, and gives way to the next one', async () => {
+    const { commandId } = await ask(traveller);
+    await prepare();
+    const receipt = await receiptOf(commandId);
+    expect(receipt).toMatchObject({ status: 'admitted', requestedTarget: { cellX: 8, cellY: 8 } });
+    expect(JSON.stringify(receipt)).not.toContain(other.village);
+    const id = (receipt as { activityId: string }).activityId;
+    expect(await visitOf(id)).toMatchObject({ status: 'planned', hostVillageId: other.village });
+    const seen = await snapshot(traveller);
+    expect(seen.smoke).toEqual({ direction: 4, underway: true });
+    expect(JSON.stringify(seen)).not.toContain(other.village);
+    // One cartographer per smoke.
+    const again = await ask(traveller);
+    await prepare();
+    expect(await receiptOf(again.commandId)).toMatchObject({ status: 'rejected', code: 'SMOKE_FOLLOWED' });
+    const { arrivesAt } = (await visitOf(id))!;
+    await reach(traveller, arrivesAt);
+    const home = (await activityOf(id)).completesAt;
+    await reach(traveller, home);
+    const back = await snapshot(traveller, at(home, 1000));
+    expect(back.villageReports.map((report) => report.villageId)).toEqual([other.village]);
+    expect(back.smoke).toEqual({ direction: 1, underway: false });
+  });
+
+  it('meets a neighbour even without stopping, but not when recalled on the way', async () => {
+    const first = await ask(traveller, { stopAtNeighbours: false });
+    await prepare();
+    const recalled = ((await receiptOf(first.commandId)) as { activityId: string }).activityId;
+    await recall(traveller, recalled, at((await activityOf(recalled)).startedAt, 2000));
+    const early = (await activityOf(recalled)).completesAt;
+    await reach(traveller, early);
+    expect(await snapshot(traveller, early)).toMatchObject({
+      villageReports: [],
+      smoke: { direction: 4, underway: false },
+    });
+    await db.updateTable('populationCohorts').set({ energy: 10 }).where('id', '=', traveller.cohort).execute();
+    const second = await ask(traveller, { stopAtNeighbours: false });
+    // The village went ahead of the clock: the preparation starts from there.
+    await prepare();
+    const receipt = await receiptOf(second.commandId);
+    expect(receipt).toMatchObject({ status: 'admitted' });
+    const { completesAt } = await activityOf((receipt as { activityId: string }).activityId);
+    await reach(traveller, completesAt);
+    expect((await snapshot(traveller, completesAt)).villageReports).toHaveLength(1);
+  });
+
+  it('is lost for a week when no way leads there, and the next one shows', async () => {
+    const { commandId } = await ask(traveller);
+    await prepare({ kind: 'unreachable', reason: 'no-path', visited: 1 });
+    expect(await receiptOf(commandId)).toMatchObject({ status: 'failed', code: 'SMOKE_LOST' });
+    expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null });
+    expect(await smokeAt(traveller)).toMatchObject({ villageId: host.village });
+    expect(await smokeAt(traveller, at(new Date(), LOST_SMOKE_MS + 60_000))).toMatchObject({
+      villageId: other.village,
+    });
+  });
+
+  it('is only followed with Geography 2', async () => {
+    const levels = db.updateTable('sciencePrograms').where('worldId', '=', world).where('code', '=', 'geography-2');
+    await levels.set({ acquiredAt: null }).execute();
+    try {
+      await expect(ask(traveller)).rejects.toMatchObject({ code: 'GEOGRAPHY_REQUIRED' });
+      expect((await snapshot(traveller)).smoke).toBeDefined();
+    } finally {
+      await levels.set({ acquiredAt: new Date() }).execute();
+    }
   });
 });

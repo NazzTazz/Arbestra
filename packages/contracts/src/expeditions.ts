@@ -21,6 +21,9 @@ export const ExpeditionStopSchema = {
   restOnTheWay: Type.Optional(Type.Boolean()),
   /** Carrots eaten when tired, before sleeping; those left come back. */
   provisions: Type.Optional(Type.Integer({ minimum: 0, maximum: PROVISIONS_MAX_AMOUNT })),
+  /** An exploration towards the smoke seen from the village. The server alone knows where it leads:
+   * `target` is then the village itself. */
+  followSmoke: Type.Optional(Type.Boolean()),
 };
 const point = Type.Object({ cellX: Type.Integer({ minimum: 0 }), cellY: Type.Integer({ minimum: 0 }) });
 export const ExpeditionIntentSchema = Type.Object({

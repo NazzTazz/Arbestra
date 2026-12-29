@@ -157,6 +157,7 @@ import { ResourceHalos, type ResourceHaloCell } from './resource-halos';
 import { TreeHalos, treeHalos, type TreeHaloGrove } from './tree-halos';
 import { MarketBeacon } from './market-beacon';
 import { DestinationMarker } from './destination-marker';
+import { HorizonSmoke } from './horizon-smoke';
 import { campCell, VisitorCamps, type CampGround } from './visitor-camps';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 import { WorkerObstacles } from './worker-obstacles';
@@ -283,6 +284,7 @@ export class BabylonVillageScene {
   readonly #treeHalos: TreeHalos;
   readonly #marketBeacon: MarketBeacon;
   readonly #visitorCamps: VisitorCamps;
+  readonly #smoke: HorizonSmoke;
   readonly #destinationMarker: DestinationMarker;
   #destinationPick: ((cell: Cell, anchor: ScreenAnchor) => void) | null = null;
   #destinationDown: { x: number; y: number; pointerId: number } | null = null;
@@ -1740,6 +1742,7 @@ export class BabylonVillageScene {
     this.#treeHalos = new TreeHalos(this.#scene);
     // Prepared now, materials compiled, light in the fire cluster: a delivery creates nothing.
     this.#marketBeacon = new MarketBeacon(this.#scene);
+    this.#smoke = new HorizonSmoke(this.#scene);
     this.#visitorCamps = new VisitorCamps(this.#scene, this.#workers.materials);
     this.#destinationMarker = new DestinationMarker(this.#scene);
 
@@ -1959,6 +1962,7 @@ export class BabylonVillageScene {
         }
         this.#destinationMarker.update(this.#camera.radius);
         this.#updateCompass();
+        this.#smoke.update(now, this.#camera.target, this.#mode === 'village' && !this.#arrival, this.#villageNight);
         if (this.#space && this.#store)
           this.#visitorCamps.update(
             this.#groundKey(),
@@ -2844,6 +2848,10 @@ export class BabylonVillageScene {
         cells: new Set([...(roads ?? []).map(cellKey), ...(routes ?? []).flatMap((route) => route.cells.map(cellKey))]),
       };
     return this.#visitorRoadCells.cells;
+  }
+  /** Smoke of a neighbour never met, in sixteenths of a turn; null when there is none. */
+  public setSmoke(direction: number | null): void {
+    this.#smoke.set(direction);
   }
   /** Its host reads its sheet: the visitor comes to its tent. */
   public callVisitor(id: string | null): void {
@@ -6037,6 +6045,7 @@ export class BabylonVillageScene {
     this.#treeHalos.dispose();
     this.#marketBeacon.dispose();
     this.#visitorCamps.dispose();
+    this.#smoke.dispose();
     this.#destinationMarker.dispose();
     this.#scene.dispose();
     this.#engine.dispose();

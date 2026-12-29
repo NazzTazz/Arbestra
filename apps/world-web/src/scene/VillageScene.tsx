@@ -76,6 +76,8 @@ interface VillageSceneProps {
   onVisitorSelected?: (visitorId: string, anchor: ScreenAnchor) => void;
   /** The visitor whose sheet is open: it comes to its tent. */
   calledVisitorId?: string | null;
+  /** Smoke of a neighbour never met, in sixteenths of a turn. */
+  smokeDirection?: number | null;
   onCameraMoved: () => void;
   onArrivalActive?: (active: boolean) => void;
   onEyesFound?: () => void;
@@ -202,6 +204,7 @@ export function VillageScene({
   onFeatureSelected,
   onVisitorSelected,
   calledVisitorId = null,
+  smokeDirection = null,
   onViewChanged,
   onArrivalActive,
   onEyesFound,
@@ -374,6 +377,9 @@ export function VillageScene({
   useEffect(() => {
     sceneRef.current?.callVisitor(calledVisitorId);
   }, [calledVisitorId, state.world.id, BabylonVillageScene]);
+  useEffect(() => {
+    sceneRef.current?.setSmoke(smokeDirection);
+  }, [smokeDirection, state.world.id, BabylonVillageScene]);
   useEffect(() => {
     sceneRef.current?.setNoclip(noclip);
   }, [noclip, state.world.id, BabylonVillageScene]);

@@ -15,7 +15,8 @@ import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
 import { ownedVillage } from '../villages/service.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
-import { scienceCommand } from './service.js';
+import { levelsFor, lockScience, scienceCommand } from './service.js';
+import { loseSmoke, smokeOf, type SmokeSource } from './smoke.js';
 import { luggageOf } from './visits.js';
 import { NavigationCompute, type NavigationExecutor } from '../navigation/compute.js';
 import { loadNavigationContext, navigationRevision, type NavigationData } from '../navigation/context.js';
@@ -72,6 +73,7 @@ export async function receiveExpedition(
     ...(offering ? { offering } : {}),
     ...(input.restOnTheWay ? { restOnTheWay: true } : {}),
     ...(input.provisions ? { provisions: input.provisions } : {}),
+    ...(input.followSmoke ? { followSmoke: true } : {}),
   };
   const duplicate = (row: Submission) => {
     if (row.accountId !== accountId || !isDeepStrictEqual(row.request, request))
@@ -114,6 +116,13 @@ export async function receiveExpedition(
     // Retries are reads and do not join the serialised admission queue.
     const previous = await existing();
     if (previous) return duplicate(previous);
+    // Refused here: without a target of its own, a refusal after the route would tell where it leads.
+    if (request.followSmoke) {
+      if (request.action !== 'explore')
+        throw new HttpError(400, 'INVALID_SURVEY_TARGET', 'Une fumée se suit, elle ne se relève pas.');
+      if ((await levelsFor(tx, v.worldId, accountId)).geography < 2)
+        throw new HttpError(409, 'GEOGRAPHY_REQUIRED', 'Maîtrise géographique insuffisante.');
+    }
     // Serialise only new submissions, then recheck a concurrent identical insert.
     // This also makes the global quota atomic across API instances.
     await sql`select pg_advisory_xact_lock(hashtextextended('expedition-submissions',0))`.execute(tx);
@@ -253,6 +262,27 @@ export async function explorationGoals(
   worldId: string,
   target: TravelCell,
 ): Promise<TravelCell[]> {
+  const { free, taken } = await freeCellsAround(db, worldId, target);
+  if (!taken) return [target];
+  const nearest = Math.min(...free.map((c) => c.distance));
+  return free.length ? free.filter((c) => c.distance === nearest).map((c) => c.cell) : [target];
+}
+/** How far from a neighbour's town hall the follower of its smoke stops, in cells. */
+const SMOKE_DISTANCE = 6;
+/** Around the neighbour, one free cell on each side: a wall or a lake must not hide it. */
+export async function smokeGoals(db: Kysely<Database>, worldId: string, hall: TravelCell): Promise<TravelCell[]> {
+  const { free } = await freeCellsAround(db, worldId, hall),
+    sides = new Map<number, (typeof free)[number]>(),
+    off = (distance: number) => Math.abs(Math.sqrt(distance) - SMOKE_DISTANCE);
+  for (const cell of free) {
+    const side = (Math.round(Math.atan2(cell.dy, cell.dx) / (Math.PI / 4)) + 8) % 8,
+      best = sides.get(side);
+    if (!best || off(cell.distance) < off(best.distance)) sides.set(side, cell);
+  }
+  return sides.size ? [...sides.values()].map((c) => c.cell) : [hall];
+}
+/** Cells without a building within `BESIDE_REACH`, and whether the place itself holds one. */
+async function freeCellsAround(db: Kysely<Database>, worldId: string, target: TravelCell) {
   const world = await db
     .selectFrom('worlds')
     .select(['widthCells', 'heightCells'])
@@ -275,18 +305,15 @@ export async function explorationGoals(
     .where('cellY', 'in', near[1])
     .execute();
   const taken = new Set(built.map((c) => `${c.cellX}:${c.cellY}`));
-  if (!taken.has(`${target.cellX}:${target.cellY}`)) return [target];
   const free = near[0]
     .flatMap((cellX) => near[1].map((cellY) => ({ cellX, cellY })))
     .filter((c) => !taken.has(`${c.cellX}:${c.cellY}`))
-    .map((cell) => ({
-      cell,
-      distance:
-        spawnDelta(cell.cellX, target.cellX, world.widthCells) ** 2 +
-        spawnDelta(cell.cellY, target.cellY, world.heightCells) ** 2,
-    }));
-  const nearest = Math.min(...free.map((c) => c.distance));
-  return free.length ? free.filter((c) => c.distance === nearest).map((c) => c.cell) : [target];
+    .map((cell) => {
+      const dx = spawnDelta(cell.cellX, target.cellX, world.widthCells),
+        dy = spawnDelta(cell.cellY, target.cellY, world.heightCells);
+      return { cell, dx, dy, distance: dx ** 2 + dy ** 2 };
+    });
+  return { free, taken: taken.has(`${target.cellX}:${target.cellY}`) };
 }
 export interface PreparedExpedition {
   query: RouteQuery;
@@ -294,6 +321,8 @@ export interface PreparedExpedition {
   result: RouteResult;
   /** Chunks a found route depends on; without it, any change of the world discards the route. */
   certificate?: RouteCertificate;
+  /** The smoke this route follows. */
+  smoke?: SmokeSource;
 }
 export async function finaliseExpedition(
   db: Kysely<Database>,
@@ -365,6 +394,36 @@ export async function finaliseExpedition(
       );
       return;
     }
+    if (row.request.followSmoke) {
+      // Under the player's latch: two villages may follow the same smoke.
+      const { accountId } = await lockScience(tx, economy),
+        smoke = await smokeOf(tx, economy, economy.through);
+      if (!smoke || smoke.underway) {
+        await store(tx, row, noSmoke(row, smoke));
+        return;
+      }
+      if (smoke.villageId !== prepared.smoke?.villageId) {
+        // Another neighbour since the route was computed: prepared again.
+        await tx
+          .updateTable('expeditionSubmissions')
+          .set({ leaseUntil: null, attemptToken: null })
+          .where('worldId', '=', row.worldId)
+          .where('villageId', '=', row.villageId)
+          .where('commandId', '=', row.commandId)
+          .execute();
+        return;
+      }
+      // Without a way out of the village itself, the neighbour is not to blame.
+      if (prepared.result.kind !== 'found' && prepared.query.starts.length) {
+        await loseSmoke(tx, economy, accountId, smoke.villageId);
+        await store(
+          tx,
+          row,
+          terminal(row, 'failed', 'SMOKE_LOST', 'La fumée s’est dissipée avant le départ. Le cartographe reste ici.'),
+        );
+        return;
+      }
+    }
     if (prepared.result.kind !== 'found') {
       await store(
         tx,
@@ -409,7 +468,13 @@ export async function finaliseExpedition(
     try {
       const { cellX, cellY } = result.path.at(-1)!,
         beside = cellX !== row.request.target.cellX || cellY !== row.request.target.cellY;
-      const activityId = await scienceCommand(tx, economy, { ...row.request, target: { cellX, cellY } }, result.path);
+      const activityId = await scienceCommand(
+        tx,
+        economy,
+        { ...row.request, target: { cellX, cellY } },
+        result.path,
+        prepared.smoke?.villageId,
+      );
       if (typeof activityId !== 'string') throw Error('Admission sans activité');
       await afterAdmission?.(tx, activityId);
       const activity = await tx
@@ -441,6 +506,10 @@ export async function finaliseExpedition(
     }
   });
 }
+const noSmoke = (row: Submission, smoke: SmokeSource | null) =>
+  smoke
+    ? terminal(row, 'rejected', 'SMOKE_FOLLOWED', 'Un cartographe suit déjà cette fumée.')
+    : terminal(row, 'rejected', 'NO_SMOKE', 'Il n’y a plus de fumée à l’horizon.');
 /** Between two rings, one look in case a ring was lost. */
 const EXPEDITION_SAFETY_MS = 5_000;
 /** While a submission is being prepared (expiry, lease to take over, compute
@@ -531,6 +600,26 @@ export class ExpeditionCoordinator {
     }, 3000);
     heartbeat.unref();
     try {
+      let smoke: SmokeSource | null = null;
+      if (claim.request.followSmoke) {
+        smoke = await smokeOf(this.db, claim, new Date());
+        if (!smoke || smoke.underway) {
+          const refusal = noSmoke(claim, smoke);
+          await this.db.transaction().execute(async (tx) => {
+            const current = await tx
+              .selectFrom('expeditionSubmissions')
+              .selectAll()
+              .where('worldId', '=', claim.worldId)
+              .where('villageId', '=', claim.villageId)
+              .where('commandId', '=', claim.commandId)
+              .forUpdate()
+              .executeTakeFirst();
+            if (current && isPending(current) && current.attemptToken === claim.attemptToken)
+              await store(tx, current, refusal);
+          });
+          return;
+        }
+      }
       const result = await this.compute.run(async (known) => {
         const context = await loadNavigationContext(
           this.db,
@@ -554,8 +643,9 @@ export class ExpeditionCoordinator {
           .filter((a) => a.buildingId === hall?.id)
           .map((a) => ({ kind: 'access' as const, accessId: a.id }));
         // A survey keeps its place: that one is known, and is a resource.
-        const goals =
-          claim.request.action === 'explore'
+        const goals = smoke
+          ? await smokeGoals(this.db, claim.worldId, smoke.cell)
+          : claim.request.action === 'explore'
             ? await explorationGoals(this.db, claim.worldId, claim.request.target)
             : [claim.request.target];
         const query: RouteQuery = {
@@ -575,6 +665,7 @@ export class ExpeditionCoordinator {
         await finaliseExpedition(this.db, claim, {
           ...prepared,
           result,
+          ...(smoke ? { smoke } : {}),
           ...(result.kind === 'found'
             ? { certificate: { namespace: manifest.namespace, dependencies: routeDependencies(manifest, result.path) } }
             : {}),

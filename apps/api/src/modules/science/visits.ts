@@ -108,7 +108,13 @@ export async function planVisit(
   economy: VillageEconomy,
   accountId: string,
   world: World,
-  trip: { activityId: string; outward: readonly TravelCell[]; transportMs: number },
+  trip: {
+    activityId: string;
+    outward: readonly TravelCell[];
+    transportMs: number;
+    /** Following a smoke: no other village stops the traveller. */
+    hostVillageId?: string | undefined;
+  },
 ) {
   const near = [...new Set(outwardCells(trip.outward, world).flatMap(({ cell }) => around(cell, world)))];
   const { rows } = await sql<HostCell>`
@@ -116,6 +122,7 @@ export async function planVisit(
       join buildings b on b.world_id = v.world_id and b.village_id = v.id
       join world_cell_occupancies o on o.world_id = b.world_id and o.building_id = b.id
     where v.world_id = ${economy.worldId} and v.owner_account_id <> ${accountId}
+      and v.id = coalesce(${trip.hostVillageId ?? null}::uuid, v.id)
       and (o.cell_x / ${VISIT_RADIUS}::integer) * ${bucketsOf(world.heightCells)}::integer
         + o.cell_y / ${VISIT_RADIUS}::integer = any(${near}::integer[])`.execute(tx);
   const camp = chooseCamp(trip.outward, world, rows);

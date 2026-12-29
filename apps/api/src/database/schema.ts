@@ -788,6 +788,8 @@ export interface Database {
     accountId: string;
     observationsSince: Timestamp | null;
     solarReport: JSONColumnType<Record<string, unknown> | null, string | null, string | null>;
+    /** Neighbours no way was found to, and when (095). */
+    lostSmokes: JSONColumnType<Record<string, string>, string | undefined, string>;
   };
   sciencePrograms: {
     worldId: string;
@@ -836,6 +838,8 @@ export interface Database {
     /** Next instant at which the traveller tires or wakes (092). */
     stageAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
     rests: JSONColumnType<Array<{ startsAt: string; endsAt: string }>, string | undefined, string>;
+    /** The neighbour whose smoke is followed (095). Never sent to the player. */
+    smokeVillageId: Generated<string | null>;
   };
   /** The one stop of an expedition near another village (091). */
   scienceVisits: {
