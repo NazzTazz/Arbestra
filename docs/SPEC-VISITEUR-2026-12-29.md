@@ -1,6 +1,6 @@
 # Le visiteur : un cartographe s'arrête chez le voisin
 
-29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranche 1 en cours ; le reste est proposé**.
+29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranche 1 livrée, étapes en cours ; le reste est proposé**.
 
 ## 1. Intention
 
@@ -13,7 +13,10 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 **Décidé par Tristan le 29 décembre** :
 
 - le visiteur campe **48 heures** au plus ;
-- il peut **emmener des ressources en offrande**, dans la limite de ce que porte un cartographe : **250** ;
+- il peut **emmener des ressources en offrande**, **200** unités au plus ; le reste de ce que porte un cartographe, 50, peut être **des carottes pour la route** ;
+- un cartographe fatigué **fait étape** : il pose sa tente, dort, et repart quand il a retrouvé son énergie ;
+- une expédition qui s'est arrêtée chez un voisin **ne bloque plus les constructions** sur son trajet ;
+- si l'hôte ne s'est pas connecté pendant le camp, **un message dans le Grimoire** : « Un visiteur s'est présenté dans votre village, mais vous n'étiez pas là. » ;
 - une offrande que personne n'a reçue **revient avec le cartographe** ;
 - l'arrêt chez les voisins est **au choix du voyageur, coché d'avance** ;
 - le visiteur campe dans **une petite tente**, que Tristan modélise ;
@@ -33,7 +36,7 @@ Le reste de cette page est **proposé**.
 ### Le voyageur
 
 1. À l'envoi, une case cochée d'avance : **« S'arrêter chez les voisins »**. Elle annonce le retard possible, 48 heures au plus.
-   Une **offrande** facultative : jusqu'à 250 unités en tout, prises dans son stock au départ. C'est la règle des convois, un habitant pour 250.
+   Une **offrande** facultative : jusqu'à 200 unités en tout, et jusqu'à 50 carottes de route, prises dans son stock au départ. Un habitant porte 250, comme dans les convois.
 2. Si le trajet aller passe à 16 cases ou moins d'un bâtiment d'un autre joueur, le cartographe y campe. Un seul arrêt par expédition, chez le premier village rencontré.
 3. Le joueur sait que son cartographe campe quelque part, sans savoir chez qui. Il peut le rappeler à tout moment.
 4. Au retour, le récit raconte l'accueil reçu, dans la voix de l'Oracle.
@@ -62,6 +65,8 @@ Quarante-huit heures, pour qu'un joueur absent une journée entière trouve enco
 - **L'origine reste secrète.** L'hôte ne voit ni le nom du joueur, ni son village, ni sa destination. La carte partagée exclut les cases à moins de 32 cases du village du voyageur, et ne dit pas d'où vient le trajet.
 - **Le voyageur apprend qui l'a reçu** : au retour, le village hôte figure dans ses rapports, daté.
 - **Camper ne fatigue pas** : l'énergie du cartographe ne bouge pas. Il reste indisponible pour son village.
+- **Les étapes** (détails proposés) : à bout de forces, le cartographe mange d'abord une carotte de route, qui lui rend 1 point, avec la limite de deux repas entre deux repos. Sinon il dort cinq heures, là où il est, et repart l'énergie pleine. Le temps choisi à l'envoi est du temps de marche et de relevé ; les nuits s'y ajoutent. Les carottes non mangées reviennent. Rappelé pendant son sommeil, il finit sa nuit avant de rentrer.
+- **Partir fatigué devient possible** : il faut un cartographe éveillé, plus l'énergie de tout le trajet. Le plus reposé part le premier.
 - **Un repas ne touche qu'un seul village** : les carottes viennent de l'hôte, rien n'est écrit chez le voyageur dans la même transaction.
 - **Une offrande n'est jamais perdue ni créée.** Elle quitte le stock au départ. Si personne ne la reçoit (aucun village croisé, refus, pas de réponse, rappel), le cartographe la rapporte. Rapporter ce qu'il porte n'est pas un remboursement.
 - **L'offrande est un cadeau** : aucun retour n'est promis, et l'hôte ne sait pas de qui elle vient.
@@ -105,15 +110,16 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 - **Découvertes** : celles de l'hôte sont acquises à sa réponse, celles du voyageur au retour. Le partage est borné et enregistré par lot.
 - **Hors connexion** : tout avance sans aucun des deux joueurs.
 
-**À régler avant la tranche 3 : le trajet protégé.** Aujourd'hui, on ne peut pas construire sur le trajet d'une expédition en cours. Avec un camp de 48 heures, un hôte serait gêné deux jours le long de cette ligne, sans savoir pourquoi, ce qui contredit « Personne ne peut nuire ». Proposition : une expédition qui s'arrête chez un voisin ne protège plus son trajet. Son heure de retour ne change pas ; au pire, on la verrait passer à travers un bâtiment neuf.
+- **Trajet protégé** : on ne peut pas construire sur le trajet d'une expédition en cours. Dès qu'elle s'est arrêtée chez un voisin, cette protection tombe. Son heure de retour ne change pas ; au pire, on la verra passer à travers un bâtiment neuf.
 
 ## 7. Découpage proposé
 
 Une PR par tranche. Rien ne change pour les joueurs avant la tranche 3 : le serveur n'arrête un cartographe que si le client le demande.
 
 1. **Serveur, le voyage** : table des visites, offrande débitée au départ et rapportée, choix de l'arrêt, camp de 48 heures, rappel. Preuves : conservation des ressources, aucun cartographe bloqué.
-2. **Serveur, l'accueil** : héberger, offrir un repas, laisser repartir ; retour avancé par une tâche du village voyageur ; visite publiée chez l'hôte sans l'origine. Preuves : réponse et rappel simultanés, deux réponses simultanées, maison démolie.
-3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande, récits. Recette de Tristan avec deux comptes, textes compris. La tente a une forme provisoire tant que le modèle n'est pas prêt.
+   **Suite du voyage** : étapes de sommeil, carottes de route, constructions débloquées. Demandées par le client elles aussi (`restOnTheWay`), donc sans effet avant la tranche 3.
+2. **Serveur, l'accueil** : héberger, offrir un repas, laisser repartir ; retour avancé par une tâche du village voyageur ; visite publiée chez l'hôte sans l'origine. Le passage reste enregistré quand l'hôte était absent. Preuves : réponse et rappel simultanés, deux réponses simultanées, maison démolie.
+3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande et des carottes, étapes, récits, message du Grimoire à l'hôte absent. Recette de Tristan avec deux comptes, textes compris. La tente a une forme provisoire tant que le modèle n'est pas prêt.
 4. **Suivre la fumée** : l'indice de l'Oracle et l'envoi vers le voisin inconnu le plus proche.
 5. **Comparer les cartes**, après les premiers retours.
 

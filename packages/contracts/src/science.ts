@@ -84,6 +84,13 @@ export const ScienceStateSchema = Type.Object({
         }),
       ),
       offering: Type.Optional(OfferingSchema),
+      provisions: Type.Optional(Type.Integer({ minimum: 0 })),
+      /** Rests taken on the way, the last one possibly under way. */
+      rests: Type.Optional(
+        Type.Array(
+          Type.Object({ startsAt: Type.String({ format: 'date-time' }), endsAt: Type.String({ format: 'date-time' }) }),
+        ),
+      ),
     }),
   ),
   cartographers: Type.Integer({ minimum: 0 }),

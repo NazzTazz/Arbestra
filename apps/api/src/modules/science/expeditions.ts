@@ -14,7 +14,7 @@ import { HttpError } from '../../errors.js';
 import { ownedVillage } from '../villages/service.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
 import { scienceCommand } from './service.js';
-import { offeringOf } from './visits.js';
+import { luggageOf } from './visits.js';
 import { NavigationCompute, type NavigationExecutor } from '../navigation/compute.js';
 import { loadNavigationContext, navigationRevision, type NavigationData } from '../navigation/context.js';
 import {
@@ -58,9 +58,7 @@ export async function receiveExpedition(
   villageId: string,
   input: ExpeditionIntent,
 ): Promise<ExpeditionReceipt> {
-  const offering = offeringOf(input.offering);
-  if (offering && !input.stopAtNeighbours)
-    throw new HttpError(400, 'OFFERING_WITHOUT_STOP', 'Une offrande suppose de s’arrêter chez les voisins.');
+  const offering = luggageOf(input);
   const request: ExpeditionIntent = {
     commandId: input.commandId.toLowerCase(),
     action: input.action,
@@ -69,6 +67,8 @@ export async function receiveExpedition(
     // Only when asked: the stored orders of older clients keep comparing equal.
     ...(input.stopAtNeighbours ? { stopAtNeighbours: true } : {}),
     ...(offering ? { offering } : {}),
+    ...(input.restOnTheWay ? { restOnTheWay: true } : {}),
+    ...(input.provisions ? { provisions: input.provisions } : {}),
   };
   const duplicate = (row: Submission) => {
     if (row.accountId !== accountId || !isDeepStrictEqual(row.request, request))

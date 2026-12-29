@@ -1,8 +1,10 @@
 import './formats.js';
 import { Type, type Static } from '@sinclair/typebox';
 import { CARRIED_PER_WORKER } from './market.js';
-/** One cartographer travels: the offering, all resources together, is what one inhabitant carries. */
-export const OFFERING_MAX_AMOUNT = CARRIED_PER_WORKER;
+/** One cartographer travels with what one inhabitant carries: an offering, all resources together,
+ * and carrots for the way (Tristan, 29 December). */
+export const OFFERING_MAX_AMOUNT = 200;
+export const PROVISIONS_MAX_AMOUNT = CARRIED_PER_WORKER - OFFERING_MAX_AMOUNT;
 export const OfferingSchema = Type.Array(
   Type.Object({
     resourceCode: Type.String({ minLength: 1, maxLength: 64 }),
@@ -15,6 +17,10 @@ export type Offering = Static<typeof OfferingSchema>;
 export const ExpeditionStopSchema = {
   stopAtNeighbours: Type.Optional(Type.Boolean()),
   offering: Type.Optional(OfferingSchema),
+  /** Sleep on the way when tired, instead of leaving only with the energy of the whole trip. */
+  restOnTheWay: Type.Optional(Type.Boolean()),
+  /** Carrots eaten when tired, before sleeping; those left come back. */
+  provisions: Type.Optional(Type.Integer({ minimum: 0, maximum: PROVISIONS_MAX_AMOUNT })),
 };
 const point = Type.Object({ cellX: Type.Integer({ minimum: 0 }), cellY: Type.Integer({ minimum: 0 }) });
 export const ExpeditionIntentSchema = Type.Object({
