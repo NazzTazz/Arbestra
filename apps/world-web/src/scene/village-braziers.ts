@@ -44,6 +44,43 @@ export interface BrazierPoint {
   renderKey?: string;
 }
 
+/** A fire the village still holds while its ground is not published: once
+ * built, it keeps its masonry and light, hidden, until the ground returns.
+ * Only a fire known by its `id` or `renderKey`, without a parent, can sleep. */
+export interface SleepingBrazier {
+  id?: string;
+  renderKey?: string;
+  seed: number;
+  asleep: true;
+}
+export type BrazierEntry = BrazierPoint | SleepingBrazier;
+
+/** Field by field, so that a new ground saying the same fires serializes nothing. */
+function sameEntries(a: readonly BrazierEntry[], b: readonly BrazierEntry[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((p, i) => {
+      const q = b[i]!;
+      if (p.id !== q.id || p.renderKey !== q.renderKey || p.seed !== q.seed) return false;
+      if ('asleep' in p) return 'asleep' in q;
+      return !('asleep' in q) && p.x === q.x && p.y === q.y && p.z === q.z;
+    })
+  );
+}
+
+interface Fire {
+  key: string;
+  point: BrazierPoint;
+  meshes: AbstractMesh[];
+  light: PointLight;
+  phase: number;
+  tempo: number;
+  /** With a parent: the point in its local frame (see #parent). */
+  local: Vector3 | null;
+  /** Its ground is not published: hidden, out of the cluster, without flames. */
+  asleep: boolean;
+}
+
 // Road, campus and building fires share one material light slot and one GPU mask.
 // Separate containers can exceed the receiver's light budget (sky + sun + fires).
 // Owners still control their own intensities and must not switch off other fires.
@@ -318,16 +355,10 @@ const BRAZIER: FireKind = {
 };
 
 export class VillageBraziers {
-  #items: Array<{
-    key: string;
-    point: BrazierPoint;
-    meshes: AbstractMesh[];
-    light: PointLight;
-    phase: number;
-    tempo: number;
-    /** With a parent: the point in its local frame (see #parent). */
-    local: Vector3 | null;
-  }> = [];
+  /** Every fire built, awake or asleep. */
+  #items: Fire[] = [];
+  /** The fires that burn: the only ones `animate` and the flames walk. */
+  #awake: Fire[] = [];
   /** The building that carries these fires (stonemason, market niches), if any.
    * Its masonry is parented; flames and lights follow its world matrix, which a
    * floating-origin shift, a raised base or streamed ground move after the
@@ -342,8 +373,12 @@ export class VillageBraziers {
   #flames: ParticleSystem | null = null;
   #burning = false;
   #turn = 0;
-  #signature = '';
-  /** Fires created and disposed by `updatePoints` since construction (tests, browser checks). */
+  /** Copy of the last entries applied. */
+  #seen: readonly BrazierEntry[] | null = null;
+  /** Inputs of the last `update`, compared by identity: they are replaced, never mutated. */
+  #inputs: { refs: readonly unknown[]; extra: readonly BrazierPoint[] } | null = null;
+  /** Fires created and disposed by `updatePoints` since construction (tests, browser checks);
+   * falling asleep and waking count for neither. */
   readonly stats = { created: 0, removed: 0 };
   #nextBind = 0;
   #lighting = false;
@@ -377,6 +412,10 @@ export class VillageBraziers {
     ctx.putImageData(pixels, 0, 0);
     this.#fire.update();
   }
+  /**
+   * The fires of the village. With `groundIdentity`, a string that changes whenever `ground` can
+   * answer otherwise, a call whose inputs have not changed reads nothing.
+   */
   update(
     routes: readonly TravelRoute[],
     space: WorldSpace,
@@ -386,42 +425,72 @@ export class VillageBraziers {
     plan?: InfrastructurePlan,
     snapshot?: VillageState,
     automatic?: ReturnType<typeof automaticBraziers>,
+    groundIdentity?: string,
   ): void {
+    const refs = [routes, space, space.version, occupied, plan, snapshot, automatic, groundIdentity],
+      previous = this.#inputs;
+    if (
+      groundIdentity !== undefined &&
+      previous &&
+      refs.every((value, i) => value === previous.refs[i]) &&
+      sameEntries(extraPoints, previous.extra)
+    )
+      return;
     const points = snapshot
-      ? (automatic ?? automaticBraziers(snapshot)).flatMap((e) => {
-          const g = ground(e);
-          if (!g) return [];
+      ? (automatic ?? automaticBraziers(snapshot)).map((e): BrazierEntry => {
+          const seed = ((e.position.x * 13 + e.position.y * 7) % 97) / 97,
+            g = ground(e);
+          if (!g) return { id: e.id, seed, asleep: true };
           const p = space.project({ cellX: e.position.x / 8, cellY: e.position.y / 8 });
-          return [
-            { x: p.x, y: g.height + 0.02, z: p.z, seed: ((e.position.x * 13 + e.position.y * 7) % 97) / 97, id: e.id },
-          ];
+          return { x: p.x, y: g.height + 0.02, z: p.z, seed, id: e.id };
         })
-      : roadInnerCorners(routes, space.width, space.height).flatMap(({ cell, sx, sz }) => {
+      : roadInnerCorners(routes, space.width, space.height).flatMap(({ cell, sx, sz }): BrazierEntry[] => {
           const id = `auto:${cell.cellX}:${cell.cellY}:${sx}:${sz}`;
           if (plan?.manualLighting.includes(`${cell.cellX}:${cell.cellY}`) || plan?.suppressedBraziers.includes(id))
             return [];
-          const g = ground(cell);
-          if (!g || g.code !== 1 || occupied.has(`${cell.cellX}:${cell.cellY}`)) return [];
-          const p = space.project(cell);
+          if (occupied.has(`${cell.cellX}:${cell.cellY}`)) return [];
           const hash = Math.sin(cell.cellX * 127.1 + cell.cellY * 311.7 + sx * 19.1 + sz * 47.3) * 43758.5453;
           const seed = hash - Math.floor(hash);
+          const g = ground(cell);
+          if (!g) return [{ id, seed, asleep: true }];
+          if (g.code !== 1) return [];
+          const p = space.project(cell);
           return [{ x: p.x + sx * 0.8, y: g.height + 0.02, z: p.z + sz * 0.8, seed, id }];
         });
     const manual =
-      plan?.equipment.flatMap((e) => {
+      plan?.equipment.map((e): BrazierEntry => {
         const key = subCellKey(e, { widthCells: space.width, heightCells: space.height }).split(':').map(Number),
+          seed = ((e.x * 13 + e.y * 7) % 97) / 97,
           g = ground({ cellX: key[0]!, cellY: key[1]! });
-        if (!g) return [];
+        if (!g) return { id: e.id, seed, asleep: true };
         const p = space.project({ cellX: e.x / 8, cellY: e.y / 8 });
-        return [{ x: p.x, y: g.height + 0.02, z: p.z, seed: ((e.x * 13 + e.y * 7) % 97) / 97, id: e.id }];
+        return { x: p.x, y: g.height + 0.02, z: p.z, seed, id: e.id };
       }) ?? [];
-    this.updatePoints([...points, ...manual, ...extraPoints]);
+    // Extra fires stand on the same ground, and sleep without it: a village left behind is not
+    // updated at every origin shift, and a fire left awake would stay where it was.
+    const extra = extraPoints.map((p): BrazierEntry => {
+      const cell = space.inverse(p.x, p.z);
+      return ground({
+        cellX: Math.round(cell.cellX) % space.width,
+        cellY: Math.round(cell.cellY) % space.height,
+      })
+        ? p
+        : { ...p, asleep: true };
+    });
+    this.#apply([...points, ...manual, ...extra]);
+    // Kept only for a caller that can be answered from them.
+    this.#inputs = groundIdentity === undefined ? null : { refs, extra: extraPoints.map((p) => ({ ...p })) };
   }
-  /** Explicit decorative positions, without creating roads or resource entities. */
-  updatePoints(points: readonly BrazierPoint[], parent?: Mesh): void {
-    const signature = JSON.stringify(points);
-    if (signature === this.#signature) return;
-    this.#signature = signature;
+  /** Explicit decorative positions, without creating roads or resource entities.
+   * A fire absent from `entries` is destroyed; a sleeping one is kept, hidden. */
+  updatePoints(entries: readonly BrazierEntry[], parent?: Mesh): void {
+    // The inputs `update` last saw no longer describe the fires.
+    this.#inputs = null;
+    this.#apply(entries, parent);
+  }
+  #apply(entries: readonly BrazierEntry[], parent?: Mesh): void {
+    if (this.#seen && sameEntries(entries, this.#seen)) return;
+    this.#seen = entries.map((p) => ({ ...p }));
     this.#nextBind = 0;
     this.#parent = parent ?? null;
     this.#parentFlag = -1;
@@ -431,7 +500,7 @@ export class VillageBraziers {
     // flames follow it; any other move only affects flames of under 0.45 s.
     let commonShift: Vector3 | null | undefined;
     this.#items = [];
-    for (const [index, p] of points.entries()) {
+    for (const [index, p] of entries.entries()) {
       // A streamed height or floating-origin change moves the same equipment.
       // Preserve its geometry, light and live particles instead of recreating them.
       const key =
@@ -439,6 +508,15 @@ export class VillageBraziers {
             ? JSON.stringify([p.id ?? null, p.renderKey ?? null, p.seed])
             : JSON.stringify(p),
         existing = previous.get(key);
+      if ('asleep' in p) {
+        // Only a fire already built sleeps: an unpublished ground builds none.
+        if (existing) {
+          this.#sleep(existing);
+          this.#items.push(existing);
+          previous.delete(key);
+        }
+        continue;
+      }
       if (existing) {
         const shift = new Vector3(p.x - existing.point.x, p.y - existing.point.y, p.z - existing.point.z);
         if (shift.lengthSquared() > 0) {
@@ -448,8 +526,15 @@ export class VillageBraziers {
           }
           existing.light.position.addInPlace(shift);
         }
-        commonShift =
-          commonShift === undefined ? shift : commonShift && commonShift.equalsWithEpsilon(shift) ? commonShift : null;
+        // A waking fire has no live flame, and its shift spans its whole sleep.
+        if (existing.asleep) this.#wake(existing);
+        else
+          commonShift =
+            commonShift === undefined
+              ? shift
+              : commonShift && commonShift.equalsWithEpsilon(shift)
+                ? commonShift
+                : null;
         existing.point = { ...p };
         existing.local = toLocal ? Vector3.TransformCoordinates(new Vector3(p.x, p.y, p.z), toLocal) : null;
         this.#items.push(existing);
@@ -501,11 +586,15 @@ export class VillageBraziers {
         phase: p.seed * Math.PI * 2,
         tempo: 0.8 + p.seed * 0.4,
         local: toLocal ? Vector3.TransformCoordinates(new Vector3(p.x, p.y, p.z), toLocal) : null,
+        asleep: false,
       });
     }
+    this.#awake = this.#items.filter((item) => !item.asleep);
     if (commonShift && this.#flames)
       for (const particle of this.#flames.particles) particle.position.addInPlace(commonShift);
     this.#sizeFlames();
+    // With no fire left awake, the flames still in the air would hang over hidden braziers.
+    if (!this.#awake.length) this.#burn(false);
     for (const item of previous.values()) {
       this.stats.removed++;
       if (this.#cluster) detachClusteredLight(this.#cluster.light, item.light);
@@ -513,10 +602,26 @@ export class VillageBraziers {
       for (const mesh of item.meshes) mesh.dispose(false, false);
     }
   }
+  /** Hidden, unlit and without flames, with nothing disposed: disposing a light
+   * walks every mesh of the scene, for each fire of a village left behind. */
+  #sleep(item: Fire): void {
+    if (item.asleep) return;
+    item.asleep = true;
+    item.light.intensity = 0;
+    for (const mesh of item.meshes) mesh.setEnabled(false);
+    // The cluster draws its lights whatever their enabled state, and at any distance: out of it.
+    if (this.#cluster) detachClusteredLight(this.#cluster.light, item.light);
+    else if (item.light.isEnabled()) item.light.setEnabled(false);
+  }
+  #wake(item: Fire): void {
+    item.asleep = false;
+    for (const mesh of item.meshes) mesh.setEnabled(true);
+    this.#cluster?.light.addLight(item.light);
+  }
   /** One equipment's masonry, for a transient tint; never called per frame. */
   meshesOf(id: string): readonly AbstractMesh[] {
     // Legacy equipment by id, anchor fires by render key (demolition tint).
-    return this.#items.find((item) => item.point.id === id || item.point.renderKey === id)?.meshes ?? [];
+    return this.#awake.find((item) => item.point.id === id || item.point.renderKey === id)?.meshes ?? [];
   }
   animate(now: number, night: boolean, alpha: number): void {
     const lighting = night && alpha > 0;
@@ -525,15 +630,15 @@ export class VillageBraziers {
       this.#nextBind = 0;
     }
     if (this.#cluster) {
-      if (lighting && this.#items.length) this.#cluster.active.add(this);
+      if (lighting && this.#awake.length) this.#cluster.active.add(this);
       else this.#cluster.active.delete(this);
       const enabled = this.#cluster.active.size > 0;
       if (this.#cluster.light.isEnabled() !== enabled) this.#cluster.light.setEnabled(enabled);
     }
     if (!this.#cluster && !lighting)
-      for (const item of this.#items) if (item.light.isEnabled()) item.light.setEnabled(false);
+      for (const item of this.#awake) if (item.light.isEnabled()) item.light.setEnabled(false);
     if (alpha <= 0) {
-      for (const item of this.#items) {
+      for (const item of this.#awake) {
         item.light.intensity = 0;
         for (const mesh of item.meshes) mesh.setEnabled(false);
       }
@@ -542,15 +647,15 @@ export class VillageBraziers {
       return;
     }
     if (this.#masonry && this.#masonry.visibility !== alpha) this.#masonry.visibility = alpha;
-    if (!this.#cluster && lighting && now >= this.#nextBind) {
+    if (!this.#cluster && lighting && this.#awake.length && now >= this.#nextBind) {
       this.#nextBind = now + 1000;
       const eye = this.scene.activeCamera?.globalPosition ?? Vector3.Zero();
-      const active = this.#items
+      const active = this.#awake
         .slice()
         .sort((a, b) => Vector3.DistanceSquared(a.light.position, eye) - Vector3.DistanceSquared(b.light.position, eye))
         .slice(0, 6);
       const selected = new Set(active);
-      for (const item of this.#items) if (!selected.has(item) && item.light.isEnabled()) item.light.setEnabled(false);
+      for (const item of this.#awake) if (!selected.has(item) && item.light.isEnabled()) item.light.setEnabled(false);
       const lights = active.map((item) => item.light);
       this.#meshIndex ??= new BrazierMeshIndex(this.scene);
       bindBrazierLights(lights, this.#meshIndex.nearby(lights));
@@ -570,7 +675,7 @@ export class VillageBraziers {
       }
     }
     let rate = 0;
-    for (const item of this.#items) {
+    for (const item of this.#awake) {
       const t = now * item.tempo,
         phase = item.phase;
       const flicker = 1 + 0.12 * Math.sin(t * 0.011 + phase) + 0.07 * Math.sin(t * 0.027 + phase * 2.3);
@@ -579,7 +684,7 @@ export class VillageBraziers {
       item.light.intensity = night ? this.kind.light * flicker * alpha : 0;
     }
     if (this.#flames) this.#flames.emitRate = rate;
-    this.#burn(night && this.#items.length > 0);
+    this.#burn(night && this.#awake.length > 0);
   }
   /** Starts or stops every flame at once. */
   #burn(burning: boolean): void {
@@ -592,7 +697,8 @@ export class VillageBraziers {
     }
   }
   /** The shared flame system, with room for 24 particles per fire. Rebuilt
-   * only when the number of fires outgrows it, never per frame. */
+   * only when the number of fires outgrows it, never per frame; sleeping fires
+   * keep their room, so that waking rebuilds nothing. */
   #sizeFlames(): void {
     if (!this.#items.length) {
       this.#flames?.dispose(false);
@@ -608,7 +714,7 @@ export class VillageBraziers {
     const flames = new ParticleSystem('brazier-fires', needed, this.scene),
       emitter = new CustomParticleEmitter();
     emitter.particlePositionGenerator = (_index, _particle, out) => {
-      const items = this.#items;
+      const items = this.#awake;
       if (!items.length) return void out.set(0, -1000, 0);
       const item = items[this.#turn++ % items.length]!,
         parent = this.#parent;
@@ -664,6 +770,9 @@ export class VillageBraziers {
       for (const mesh of item.meshes) mesh.dispose(false, false);
     }
     this.#items = [];
+    this.#awake = [];
+    this.#seen = null;
+    this.#inputs = null;
     this.#flames?.dispose(false);
     this.#flames = null;
     this.#burning = false;

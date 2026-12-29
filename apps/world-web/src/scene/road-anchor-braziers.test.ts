@@ -200,3 +200,83 @@ it('moves one translucent brazier ghost, clearer once snapped', () => {
     engine.dispose();
   }
 });
+
+it('puts anchor fires to sleep while their ground is unpublished and wakes them without creating any (ticket 35)', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine);
+  Object.assign(engine.getCaps(), {
+    texelFetch: true,
+    colorBufferFloat: true,
+    blendFloat: true,
+    shaderFloatPrecision: 23,
+  });
+  Object.defineProperty(engine, 'version', { value: 2 });
+  const braziers = new RoadAnchorBraziers(scene),
+    space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
+  try {
+    const cells = comb(3);
+    expect(braziers.update(cells, undefined, space, () => 1, undefined, 'g1')).toBe(6);
+    braziers.animate(1000, true, 1);
+    const masonry = scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry'),
+      cluster = scene.lights.find((light) => light instanceof ClusteredLightContainer) as ClusteredLightContainer,
+      lights = [...cluster.lights],
+      stop = vi.spyOn(scene.particleSystems[0]!, 'stop'),
+      start = vi.spyOn(scene.particleSystems[0]!, 'start');
+    expect(masonry).toHaveLength(6);
+
+    expect(braziers.update(cells, undefined, space, () => null, undefined, 'g2')).toBe(0);
+    braziers.animate(2000, true, 1);
+    expect(braziers.fires.stats).toEqual({ created: 6, removed: 0 });
+    expect(masonry.map((mesh) => [mesh.isDisposed(), mesh.isEnabled()])).toEqual(Array(6).fill([false, false]));
+    expect(cluster.lights).toHaveLength(0);
+    expect(lights.map((light) => light.intensity)).toEqual(Array(6).fill(0));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(braziers.fires.meshesOf('anchor:1:11')).toEqual([]);
+
+    // A command removes one of the sleeping fires: that one alone is destroyed.
+    const removed: RoadAnchor[] = [row(1, 11, 'none')];
+    expect(braziers.update(cells, removed, space, () => null, undefined, 'g2')).toBe(1);
+    expect(masonry.filter((mesh) => mesh.isDisposed())).toHaveLength(1);
+    expect(lights.filter((light) => light.isDisposed())).toHaveLength(1);
+
+    // The ground returns, higher: the same five meshes and lights.
+    expect(braziers.update(cells, removed, space, () => 2, undefined, 'g3')).toBe(0);
+    braziers.animate(3000, true, 1);
+    const kept = masonry.filter((mesh) => !mesh.isDisposed());
+    expect(scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry')).toEqual(kept);
+    expect(kept.map((mesh) => [mesh.isEnabled(), mesh.position.y])).toEqual(Array(5).fill([true, 2.03]));
+    expect(new Set(cluster.lights)).toEqual(new Set(lights.filter((light) => !light.isDisposed())));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(braziers.fires.stats).toEqual({ created: 6, removed: 1 });
+    braziers.dispose();
+    expect(masonry.every((mesh) => mesh.isDisposed())).toBe(true);
+  } finally {
+    braziers.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('reads the ground only when it changes and serializes nothing for the same heights', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    braziers = new RoadAnchorBraziers(scene),
+    space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
+  try {
+    const cells = comb(3),
+      ground = vi.fn(() => 1);
+    braziers.update(cells, undefined, space, ground, undefined, 'g1');
+    const serialized = vi.spyOn(JSON, 'stringify');
+    for (let i = 0; i < 40; i++) braziers.update(cells, undefined, space, ground, undefined, 'g1');
+    expect(ground).toHaveBeenCalledTimes(6);
+    // A unit published elsewhere: heights are read again, the same fires are not serialized.
+    expect(braziers.update(cells, undefined, space, ground, undefined, 'g2')).toBe(0);
+    expect(ground).toHaveBeenCalledTimes(12);
+    expect(serialized).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+    braziers.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
