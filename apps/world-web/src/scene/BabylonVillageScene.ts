@@ -1935,6 +1935,7 @@ export class BabylonVillageScene {
           this.#visitorCamps.update(
             this.#groundKey(),
             this.#state,
+            this.#travelDerived,
             this.#mode !== 'world',
             this.#villageNight ? 1 : 0,
             this.#visitorPlace,
@@ -2724,7 +2725,10 @@ export class BabylonVillageScene {
   /** Where a camp is drawn: a tent stands neither on a building, nor on a road, nor among trees. */
   readonly #visitorPlace = (camp: CampView): { x: number; y: number; z: number } => {
     const state = this.#state!,
-      roads = new Set((state.roadCells ?? []).map(cellKey)),
+      roads = new Set([
+        ...(state.roadCells ?? []).map(cellKey),
+        ...(this.#travelDerived?.displayRoutes ?? []).flatMap((route) => route.cells.map(cellKey)),
+      ]),
       cells = this.#cells(),
       cell = campCell(
         camp.cell,

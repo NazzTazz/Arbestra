@@ -1185,6 +1185,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           representativeId ||
           selectedSiteId ||
           selectedFeatureId ||
+          selectedVisitorId ||
           showJournal ||
           showScience ||
           showWorksites ||
@@ -2419,6 +2420,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               serverNow={serverNow}
               pending={pendingAction}
               error={error}
+              onClose={closePanels}
               onCommand={(action) =>
                 void runAction(async () => {
                   await villageV2.visitor({ visitId: selectedVisitor.id, action });

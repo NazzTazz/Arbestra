@@ -87,6 +87,15 @@ test.beforeEach(async () => {
       .values({ worldId: DEVELOPMENT_IDS.world, accountId: guest.account, playerName: 'Voyageur' })
       .execute();
     await db
+      .insertInto('playerScience')
+      .values({
+        worldId: DEVELOPMENT_IDS.world,
+        accountId: guest.account,
+        observationsSince: null,
+        solarReport: null,
+      })
+      .execute();
+    await db
       .insertInto('villages')
       .values({
         id: guest.village,
@@ -105,6 +114,8 @@ test.afterEach(() =>
     await db.deleteFrom('scienceVisits').where('worldId', '=', DEVELOPMENT_IDS.world).execute();
     await db.deleteFrom('scienceActivities').where('villageId', '=', guest.village).execute();
     await db.deleteFrom('villages').where('id', '=', guest.village).execute();
+    await db.deleteFrom('playerScience').where('accountId', '=', guest.account).execute();
+    await db.deleteFrom('worldMemberships').where('accountId', '=', guest.account).execute();
     await db.deleteFrom('accounts').where('id', '=', guest.account).execute();
   }),
 );
@@ -123,12 +134,18 @@ test('un visiteur campe, partage un repas et laisse un récit', async ({ page, i
   await page.waitForTimeout(1500);
   await page.screenshot({ path: info.outputPath('camp.png') });
 
-  // The tent itself opens the same sheet.
+  // The tent itself opens the same sheet. The camp is on a path: the tent is drawn beside it.
   const point = await cellPoint(page, at);
-  await page.getByTestId('village-canvas').click({ position: { x: 5, y: 120 } });
+  await sheet.getByRole('button', { name: 'Fermer' }).click();
   await expect(sheet).toBeHidden();
-  if (isMobile) await page.touchscreen.tap(point.x, point.y - 8);
-  else await page.mouse.click(point.x, point.y - 8);
+  const around = [];
+  for (let y = -140; y <= 140; y += 20) for (let x = -140; x <= 140; x += 20) around.push({ x, y });
+  around.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  for (const { x, y } of around) {
+    if (isMobile) await page.touchscreen.tap(point.x + x, point.y + y);
+    else await page.mouse.click(point.x + x, point.y + y);
+    if (await sheet.getByText('Un voyageur', { exact: true }).isVisible()) break;
+  }
   await expect(sheet).toContainText('Un voyageur');
 
   await sheet.getByRole('button', { name: /Offrir un repas/ }).click();
@@ -136,7 +153,7 @@ test('un visiteur campe, partage un repas et laisse un récit', async ({ page, i
   await expect(sheet).toContainText('+ 120 bois');
   await expect(badge).toBeHidden();
   await page.screenshot({ path: info.outputPath('repas.png') });
-  await page.getByTestId('village-canvas').click({ position: { x: 5, y: 120 } });
+  await sheet.getByRole('button', { name: 'Fermer' }).click();
   await grimoire(page);
   await expect(page.getByText('Un visiteur à table')).toBeVisible();
   await page.screenshot({ path: info.outputPath('grimoire.png') });

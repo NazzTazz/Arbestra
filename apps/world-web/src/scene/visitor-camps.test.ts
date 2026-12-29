@@ -15,10 +15,12 @@ const world = { widthCells: 2048, heightCells: 1024 };
 describe('campCell', () => {
   it('keeps the camp while it is free, then takes the nearest free cell, across the edge of the world', () => {
     const camp = { cellX: 0, cellY: 0 };
-    expect(campCell(camp, world, () => false)).toBe(camp);
-    const built = new Set(['0:0', '1:0', '0:1', '0:1023']);
-    expect(campCell(camp, world, (c) => built.has(`${c.cellX}:${c.cellY}`))).toEqual({ cellX: 2047, cellY: 0 });
-    expect(campCell(camp, world, () => true)).toBe(camp);
+    expect(campCell(camp, world, () => false)).toEqual(camp);
+    // A road along x = 1: the tent, three cells wide, moves one cell away from it.
+    expect(campCell(camp, world, (c) => c.cellX === 1)).toEqual({ cellX: 2047, cellY: 0 });
+    let asked = 0;
+    expect(campCell(camp, world, () => !!++asked)).toEqual(camp);
+    expect(asked).toBeLessThanOrEqual(19 * 19);
   });
 });
 
@@ -66,22 +68,22 @@ describe('VisitorCamps', () => {
       place = vi.fn(() => ({ x: 5, y: 1, z: 7 })),
       state = {};
     camps.setCamps([]);
-    camps.update('g', state, true, 0, place);
+    camps.update('g', state, null, true, 0, place);
     expect(fetchTent).not.toHaveBeenCalled();
     camps.setCamps([{ id: 'a', cell: { cellX: 1, cellY: 1 } }]);
     await vi.waitFor(() => {
-      camps.update('g', state, true, 0, place);
+      camps.update('g', state, null, true, 0, place);
       expect(place).toHaveBeenCalledTimes(1);
     });
-    for (let frame = 0; frame < 300; frame++) camps.update('g', state, true, frame / 300, place);
+    for (let frame = 0; frame < 300; frame++) camps.update('g', state, null, true, frame / 300, place);
     expect(place).toHaveBeenCalledTimes(1);
     const tent = scene.getMeshByName('visitor-tent-0')!;
     expect(tent.metadata).toEqual({ visitorId: 'a' });
     expect(tent.position.asArray()).toEqual([5, 1, 7]);
-    camps.update('moved', state, true, 0, place);
+    camps.update('moved', state, null, true, 0, place);
     expect(place).toHaveBeenCalledTimes(2);
     camps.setCamps([]);
-    camps.update('moved', state, true, 0, place);
+    camps.update('moved', state, null, true, 0, place);
     expect(tent.isEnabled()).toBe(false);
     expect(fetchTent).toHaveBeenCalledTimes(1);
     camps.dispose();

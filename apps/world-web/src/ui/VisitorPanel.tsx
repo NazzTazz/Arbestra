@@ -14,6 +14,7 @@ export function VisitorPanel({
   pending,
   error,
   onCommand,
+  onClose,
 }: {
   visitor: Visitor;
   resources: VillageState['village']['resources'];
@@ -21,6 +22,7 @@ export function VisitorPanel({
   pending: boolean;
   error: string | null;
   onCommand: (action: Exclude<VisitorCommand['action'], 'seen'>) => void;
+  onClose: () => void;
 }) {
   const here = waits(visitor, serverNow),
     offering = offeringText(visitor.offering, resources),
@@ -65,6 +67,9 @@ export function VisitorPanel({
         </>
       )}
       {error && <p className="error">{error}</p>}
+      <button type="button" className="visitor-close" aria-label="Fermer" onClick={onClose}>
+        ×
+      </button>
     </div>
   );
 }

@@ -3050,6 +3050,17 @@ button {
 .visitor-badges span {
   margin-right: 0.4rem;
 }
+.visitor-sheet {
+  position: relative;
+}
+.visitor-sheet .visitor-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2.2rem;
+  margin: 0;
+  padding: 0.2rem;
+}
 .visitor-sheet button small {
   display: block;
   opacity: 0.75;

@@ -16,7 +16,7 @@ const CAPACITY = 3;
 /** The place kept free by the model, in front of the entrance, left of the map. */
 const STANDS = { x: 0.48, z: 1.08 };
 /** The canvas lets the lantern through: seen at night without a light to compute. */
-const NIGHT_GLOW = 0.45;
+const NIGHT_GLOW = 0.16;
 const REST = { bL: 0.12, bR: -0.18, jL: 0, jR: 0, buste: 0.04, yaw: 0 };
 
 type Cell = { cellX: number; cellY: number };
@@ -26,22 +26,33 @@ export interface CampView {
 }
 type World = { widthCells: number; heightCells: number };
 
-/** The camp itself, or the nearest free cell once the host has built there. Nothing is reserved. */
+/** Cells around a camp, the nearest first. */
+const AROUND = Array.from({ length: (2 * REACH + 1) ** 2 }, (_, i) => ({
+  dx: (i % (2 * REACH + 1)) - REACH,
+  dy: Math.floor(i / (2 * REACH + 1)) - REACH,
+})).sort((a, b) => a.dx ** 2 + a.dy ** 2 - b.dx ** 2 - b.dy ** 2);
+
+/** The camp itself, or the nearest place once the host has built there: a tent spreads over the
+ * cells next to its own. Nothing is reserved. Each cell is asked for once. */
 export function campCell(camp: Cell, world: World, taken: (cell: Cell) => boolean): Cell {
-  if (!taken(camp)) return camp;
-  const wrap = (value: number, size: number) => ((value % size) + size) % size;
-  let best: Cell | null = null,
-    nearest = Infinity;
-  for (let dy = -REACH; dy <= REACH; dy++)
-    for (let dx = -REACH; dx <= REACH; dx++) {
-      const distance = dx * dx + dy * dy;
-      if (distance >= nearest) continue;
-      const cell = { cellX: wrap(camp.cellX + dx, world.widthCells), cellY: wrap(camp.cellY + dy, world.heightCells) };
-      if (taken(cell)) continue;
-      best = cell;
-      nearest = distance;
-    }
-  return best ?? camp;
+  const wrap = (value: number, size: number) => ((value % size) + size) % size,
+    known = new Map<string, boolean>();
+  const at = (dx: number, dy: number): Cell => ({
+    cellX: wrap(camp.cellX + dx, world.widthCells),
+    cellY: wrap(camp.cellY + dy, world.heightCells),
+  });
+  const busy = (dx: number, dy: number) => {
+    const key = `${dx}:${dy}`;
+    let answer = known.get(key);
+    if (answer === undefined) known.set(key, (answer = taken(at(dx, dy))));
+    return answer;
+  };
+  const free = ({ dx, dy }: { dx: number; dy: number }) => {
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (busy(dx + x, dy + y)) return false;
+    return true;
+  };
+  const place = AROUND.find(free);
+  return place ? at(place.dx, place.dy) : camp;
 }
 
 interface Gltf {
@@ -163,10 +174,11 @@ export class VisitorCamps {
     );
   }
 
-  /** `ground`: what the places depend on; `place`: called for each camp only when it changes. */
+  /** `ground`, `state` and `roads`: what the places depend on; `place`: called for each camp only when it changes. */
   update(
     ground: string,
     state: unknown,
+    roads: unknown,
     shown: boolean,
     night: number,
     place: (camp: CampView) => { x: number; y: number; z: number },
@@ -174,7 +186,7 @@ export class VisitorCamps {
     if (!this.#source) return;
     const glow = night * NIGHT_GLOW;
     if (this.#material && this.#material.emissiveColor.r !== glow) this.#material.emissiveColor.set(glow, glow, glow);
-    const inputs = [this.#camps, ground, state, shown, this.#loads];
+    const inputs = [this.#camps, ground, state, roads, shown, this.#loads];
     if (inputs.every((value, i) => value === this.#placed[i])) return;
     this.#placed = inputs;
     const camps = shown ? this.#camps : [];
