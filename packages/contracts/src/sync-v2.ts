@@ -16,6 +16,7 @@ import { ExploitationOrderSchema, HarvestReceiptSchema } from './exploitation.js
 import { ExpeditionReceiptSchema } from './expeditions.js';
 import { MarketExchangeSchema, TradeOfferSchema, MarketJourneySchema } from './market.js';
 import { ScienceStateSchema } from './science.js';
+import { VisitorSchema } from './visitors.js';
 import { InfrastructurePlanSchema } from './infrastructure.js';
 import { RoadCellSchema, RoadCellsResultSchema } from './road-cells.js';
 import { DemolitionResultSchema } from './demolition.js';
@@ -93,6 +94,7 @@ export const SYNC_V2_PRIVATE_COMPONENTS = [
   'roadAnchors',
   'expeditionReceipts',
   'harvestReceipts',
+  'visitors',
 ] as const;
 export const SyncV2IdentitySchema = Type.Object(
   { id, name: Type.String(), anchorCellX: Type.Integer(), anchorCellY: Type.Integer() },
@@ -342,6 +344,14 @@ export const SyncV2ChangeSchema = Type.Union([
       component: Type.Literal('scienceContributions'),
       upsert: Type.Array(SyncV2ContributionSchema, { maxItems: LIVE_ENTITIES }),
       remove: Type.Array(id, { maxItems: LIVE_ENTITIES }),
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    {
+      component: Type.Literal('visitors'),
+      upsert: Type.Array(VisitorSchema, { maxItems: 1024 }),
+      remove: Type.Array(id, { maxItems: 1024 }),
     },
     { additionalProperties: false },
   ),

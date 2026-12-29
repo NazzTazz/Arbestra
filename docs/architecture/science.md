@@ -33,6 +33,16 @@ Migration 091, première tranche de la [spec du visiteur](../SPEC-VISITEUR-2026-
 - **Au retour** : l'offrande est créditée dans la transition qui termine l'expédition, donc une seule fois.
 - **Projection** : le joueur voit `camp` (début et fin) et `offering`, jamais l'hôte.
 
+## Accueil par l'hôte
+
+Migration 093, `science/welcome.ts`, `POST /api/worlds/:worldSlug/villages/:villageId/visitors` : `seen`, `lodge`, `meal`, `dismiss`. Répéter un geste ne change rien de plus.
+
+- **Verrous** : la commande ne prend que le village hôte, puis la ligne `science_visits`. Un rappel prend le village voyageur, puis la même ligne : le premier l'emporte, l'autre lit le résultat. Aucun des deux ne prend l'autre village.
+- **Conséquences chez le voyageur** : la réponse réveille son village. La transition `science-departure` avance le retour, règle l'énergie (repas : +2 ; hébergé : pleine) et pose `settled_at`.
+- **Offrande** : `offering_given_at` est posé avec le crédit de l'hôte. Au retour, elle n'est rendue que s'il est vide.
+- **Lit** : la maison la plus proche avec un couchage libre, jamais l'hôtel de ville. L'attribution des lits aux habitants ignore le visiteur : il n'en prive personne.
+- **Publication** : composant privé `visitors` du flux de l'hôte, à partir de l'arrivée et jusqu'à sept jours après le départ. Aucun identifiant du voyageur, ni de son expédition.
+
 ## Parcours et observations
 
 Un cartographe formé parcourt un itinéraire sur le terrain praticable réel, avec aller/relevé/retour dans son budget. Rapports intégrés uniquement au retour : cellules réellement visitées, lieu effectivement relevé, éventuel extérieur de village. Un rappel ne révèle pas le reste de l’objectif. Les implantations étrangères sont des rapports datés, sans flux de bâtiments ou d’occupations live. Les gisements connus restent actualisables ; le modèle scientifique ne change pas la règle de construction historique.

@@ -45,7 +45,8 @@ import {
 } from '@arbestra/contracts';
 import { commandHudWorkforceV2 } from './hud-workforce.js';
 import { ScienceCommandSchema, type ScienceCommand } from '@arbestra/contracts';
-import { commandVillageScience } from './service.js';
+import { VisitorCommandSchema, type VisitorCommand } from '@arbestra/contracts';
+import { commandVillageScience, commandVillageVisitor } from './service.js';
 import { ProcessingCommandSchema, ProcessingPreviewSchema, type ProcessingCommand } from '@arbestra/contracts';
 import { previewVillageProcessing } from './service.js';
 import {
@@ -541,6 +542,26 @@ export async function registerVillageRoutes(
       }
       return villageV2(request, reply, (afterWrites) =>
         commandVillageScience(db, account.id, worldSlug, villageId, command, afterWrites),
+      );
+    },
+  );
+
+  app.post(
+    '/api/worlds/:worldSlug/villages/:villageId/visitors',
+    {
+      onRequest: requireProtocolV2,
+      schema: {
+        params: VillageParametersSchema,
+        headers: VillageCommandV2HeadersSchema,
+        body: VisitorCommandSchema,
+        response: { 200: VillageCommandConfirmationV2Schema },
+      },
+    },
+    async (request, reply) => {
+      const account = await authenticate(db, request.cookies[config.cookieName]);
+      const { worldSlug, villageId } = request.params as { worldSlug: string; villageId: string };
+      return villageV2(request, reply, (afterWrites) =>
+        commandVillageVisitor(db, account.id, worldSlug, villageId, request.body as VisitorCommand, afterWrites),
       );
     },
   );

@@ -1,3 +1,5 @@
+import type { VisitorCommand } from '@arbestra/contracts';
+import { visitorCommand } from '../science/welcome.js';
 import { spatialTransaction } from '../worlds/spatial-locks.js';
 import { prepared } from '../../database/prepared.js';
 import { villageTerrainRegion } from './terrain-region.js';
@@ -1599,6 +1601,23 @@ export async function commandVillageScience(
       far ? { readWorld: true } : false,
     );
     await scienceCommand(tx, economy, command);
+    return villageCommandResult(tx, village, economy, undefined, afterWrites);
+  });
+}
+
+export async function commandVillageVisitor(
+  db: Kysely<Database>,
+  accountId: string,
+  worldSlug: string,
+  villageId: string,
+  command: VisitorCommand,
+  afterWrites?: AfterConstructionWrites,
+): Promise<ConstructionCommit> {
+  return spatialTransaction(db, async (tx) => {
+    const village = await ownedVillage(tx, accountId, worldSlug, villageId);
+    if (village.villageId !== villageId) throw new HttpError(404, 'VILLAGE_NOT_FOUND', 'Village introuvable.');
+    const economy = await beginVillageEconomy(tx, village.worldId, village.villageId);
+    await visitorCommand(tx, economy, command);
     return villageCommandResult(tx, village, economy, undefined, afterWrites);
   });
 }

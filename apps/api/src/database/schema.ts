@@ -851,6 +851,15 @@ export interface Database {
     status: Generated<'planned' | 'arrived' | 'passed' | 'recalled'>;
     arrivesAt: Timestamp;
     leavesAt: Timestamp | null;
+    /** The host's welcome (093). */
+    lodgedAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+    lodgedBuildingId: Generated<string | null>;
+    answer: Generated<'meal' | 'dismissed' | null>;
+    answeredAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+    offeringGivenAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+    seenAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+    /** The traveller's village has taken the departure into account. */
+    settledAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   };
   sciencePlaces: {
     worldId: string;

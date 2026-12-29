@@ -5,13 +5,15 @@ import { HttpError } from '../../errors.js';
 import type { VillageEconomy } from '../villages/reconcile-economy.js';
 import { tradeCredit, tradeDebit } from '../villages/trade-economy.js';
 import { materializeCohorts } from '../population/work.js';
-import type { Rest } from './stages.js';
+import { planFatigue, type Rest } from './stages.js';
 import { normalizeCell } from '../worlds/coordinates.js';
 
 /** A traveller stops when the way out passes this close to a neighbour's building. */
 export const VISIT_RADIUS = 16;
 export const CAMP_MS = 48 * 60 * 60 * 1000;
 export const VISITORS_PER_VILLAGE = 3;
+/** What a host's meal gives back, as two ordinary meals. */
+const MEAL_ENERGY = 2;
 export const VISIT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 type World = { widthCells: number; heightCells: number };
@@ -142,12 +144,14 @@ export const neverStopped = sql<boolean>`not exists (select 1 from science_visit
   where science_visits.world_id = science_activities.world_id
     and science_visits.activity_id = science_activities.id and science_visits.status = 'arrived')`;
 
+/** Held until the end of the transaction: the host may be answering. */
 export function visitOf(tx: Transaction<Database>, worldId: string, activityId: string) {
   return tx
     .selectFrom('scienceVisits')
     .selectAll()
     .where('worldId', '=', worldId)
     .where('activityId', '=', activityId)
+    .forUpdate()
     .executeTakeFirst();
 }
 
@@ -260,16 +264,72 @@ export async function recallVisit(
         .execute();
     return elapsed;
   }
-  const leavesAt = visit.leavesAt!;
-  if (economy.through >= leavesAt) return elapsed - (leavesAt.getTime() - visit.arrivesAt.getTime());
+  if (visit.settledAt) return elapsed - (visit.leavesAt!.getTime() - visit.arrivesAt.getTime());
+  // Camping still, or sent on its way by the host a moment ago.
+  await settleDeparture(tx, economy, visit, visit.answer ? visit.leavesAt! : economy.through);
+  return visit.arrivesAt.getTime() - activity.startedAt.getTime();
+}
+
+/** The camp ends at `at`: what the host's welcome is worth, and a return sooner
+ * by what is left of the 48 hours. Under the traveller's village lock. */
+async function settleDeparture(
+  tx: Transaction<Database>,
+  economy: VillageEconomy,
+  visit: NonNullable<Awaited<ReturnType<typeof visitOf>>>,
+  at: Date,
+) {
   await tx
     .updateTable('scienceVisits')
-    .set({ leavesAt: economy.through })
+    .set({ leavesAt: at, settledAt: at })
     .where('worldId', '=', economy.worldId)
     .where('id', '=', visit.id)
     .execute();
-  await setEnergyClock(tx, economy, activity.id, economy.through);
-  return visit.arrivesAt.getTime() - activity.startedAt.getTime();
+  const sooner = Math.max(0, visit.arrivesAt.getTime() + CAMP_MS - at.getTime()),
+    activity = await tx
+      .updateTable('scienceActivities')
+      .set({
+        completesAt: sql<Date>`completes_at - ${sooner}::integer * interval '1 millisecond'`,
+        stageAt: sql<Date | null>`stage_at - ${sooner}::integer * interval '1 millisecond'`,
+      })
+      .where('worldId', '=', economy.worldId)
+      .where('id', '=', visit.activityId)
+      .returning(['id', 'completesAt', 'stageAt'])
+      .executeTakeFirstOrThrow();
+  await tx
+    .updateTable('populationCohorts')
+    .set({
+      energyUpdatedAt: at,
+      ...(visit.lodgedAt
+        ? { energy: 10, energyProgress: 0, foodUsedSinceRest: 0 }
+        : visit.answer === 'meal'
+          ? {
+              energyProgress: sql<number>`case when energy >= ${10 - MEAL_ENERGY} then 0 else energy_progress end`,
+              energy: sql<number>`least(10, energy + ${MEAL_ENERGY}::integer)`,
+            }
+          : {}),
+    })
+    .where('worldId', '=', economy.worldId)
+    .where('villageId', '=', economy.villageId)
+    .where('scienceActivityId', '=', visit.activityId)
+    .execute();
+  if (activity.stageAt) await planFatigue(tx, economy, activity, at);
+}
+
+/** The visitor strikes its camp: after 48 hours, or once the host has answered.
+ * Called in chronological order with the village's other due transitions. */
+export async function leaveAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
+  const visit = await tx
+    .selectFrom('scienceVisits')
+    .selectAll()
+    .where('worldId', '=', economy.worldId)
+    .where('villageId', '=', economy.villageId)
+    .where('id', '=', id)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!visit || visit.status !== 'arrived' || visit.settledAt) return null;
+  // Answered since the deadline was read: the new one is served next.
+  if (visit.leavesAt!.getTime() === at.getTime()) await settleDeparture(tx, economy, visit, at);
+  return visit.activityId;
 }
 
 /** The canonical form of an offering, or a clear refusal. */
