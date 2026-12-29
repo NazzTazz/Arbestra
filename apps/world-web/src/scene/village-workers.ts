@@ -13,6 +13,7 @@ import {
   WORKER_STEP,
   WORKER_REBUILD_MS,
   WORKER_CLEARANCE,
+  SAME_PLACE,
   pathLength,
   sampleWorkerPath,
   costProfile,
@@ -84,6 +85,35 @@ function reversedRoute(route: readonly WorkerPoint[]): WorkerPoint[] {
   let back = reversals.get(route);
   if (!back) reversals.set(route, (back = [...route].reverse()));
   return back;
+}
+/** What a reprojection compares, to the first difference: places within `SAME_PLACE`, the rest as is. */
+const samePlace = (a: WorkerPoint, b: WorkerPoint) =>
+  Math.abs(a.x - b.x) <= SAME_PLACE && Math.abs(a.z - b.z) <= SAME_PLACE;
+function sameRoute(a: readonly WorkerPoint[], b: readonly WorkerPoint[]) {
+  return (
+    a.length === b.length &&
+    a.every((p, i) => {
+      const q = b[i]!;
+      return samePlace(p, q) && p.width === q.width && p.key === q.key && p.lane === q.lane && p.gap === q.gap;
+    })
+  );
+}
+function sameTemplate(a: WorksiteLayout, b: WorksiteLayout) {
+  return (
+    a.variant === b.variant &&
+    a.stations.length === b.stations.length &&
+    a.stations.every((s, i) => {
+      const t = b.stations[i]!;
+      return (
+        samePlace(s, t) &&
+        Math.abs(s.facing - t.facing) <= SAME_PLACE &&
+        s.role === t.role &&
+        s.pair === t.pair &&
+        s.slot === t.slot &&
+        (s.workAt && t.workAt ? samePlace(s.workAt, t.workAt) : s.workAt === t.workAt)
+      );
+    })
+  );
 }
 export interface WorkerHooks {
   /** Hall journey outward; `lane` picks the door lane walked in that direction ('out' by default). */
@@ -1560,7 +1590,11 @@ export class VillageWorkers {
     return { heading, tilt, trunk, crown, tree: plan?.tree ?? null, plan, logs, base, pile, feller, fellerAt: null };
   }
 
+  /** Run at each piece of ground published while the view travels: what did not move is kept, so that
+   * nothing is built, turned or planned again for it. */
   reproject() {
+    // A way of the traffic plan moved: only then is it worth planning again.
+    let moved = false;
     for (const g of this.#groups.values()) {
       if (g.mission.leisure) continue; // Canonical spokes are refreshed by sync; shift translates live paths.
       const prior = g.route[0]!,
@@ -1574,18 +1608,31 @@ export class VillageWorkers {
         p.previous.x -= shift.x;
         p.previous.z -= shift.z;
       }
-      const routeChanged = JSON.stringify(g.route) !== JSON.stringify(route);
-      g.route = route;
-      g.back = null;
-      for (const home of g.homes) if (home) home.route = this.#homeRoute(g.mission, home.buildingId, home.walk);
+      const routeChanged = !sameRoute(g.route, route);
+      if (routeChanged) {
+        g.route = route;
+        moved = true;
+      }
+      for (const home of g.homes)
+        if (home) {
+          const way = this.#homeRoute(g.mission, home.buildingId, home.walk);
+          if (sameRoute(home.route, way)) continue;
+          home.route = way;
+          moved = true;
+        }
+      // The way home is projected again to be compared: the team keeps the one it holds unless it moved.
+      const back = g.back;
+      if (back) {
+        g.back = null;
+        if (sameRoute(back, this.#backRoute(g))) g.back = back;
+        else moved = true;
+      }
       // A felling plan moves the template's posts: compare templates, or every
       // ground update rebuilt the whole team and its connectors.
       const oldLayout = g.layout,
-        fresh = this.#layout(g.mission, route, g.stop),
+        fresh = this.#layout(g.mission, g.route, g.stop),
         template = this.#templates.get(oldLayout),
-        same =
-          template !== undefined &&
-          JSON.stringify([template.variant, template.stations]) === JSON.stringify([fresh.variant, fresh.stations]);
+        same = template !== undefined && sameTemplate(template, fresh);
       g.layout = same ? oldLayout : fresh;
       if (routeChanged)
         for (const p of g.people) {
@@ -1627,36 +1674,54 @@ export class VillageWorkers {
           }
       }
     }
-    this.#graphDirty = true;
+    if (moved) this.#graphDirty = true;
   }
   shift(x: number, z: number) {
     // One set for the whole village: the walkers share the points of their walks, with each other,
     // with the walks kept for the next publication and with the itineraries they take at their next
     // door. Moved once per walker, the next door of eight walkers stood 560 m from them after one
     // chunk border, and each looked for a way there every second (recette of 29 December 2026).
-    const points = new Set<WorkerPoint>();
-    for (const { visit } of this.#leisure.visits.values())
-      for (const q of visit ? [...visit.path, ...(visit.back ?? [])] : []) points.add(q);
-    for (const m of this.#latest.values()) for (const leg of m.leisure ?? []) for (const q of leg.path) points.add(q);
+    const points = new Set<{ x: number; z: number }>(),
+      add = (path: Iterable<{ x: number; z: number }> | null | undefined) => {
+        if (path) for (const q of path) points.add(q);
+      };
+    for (const { visit } of this.#leisure.visits.values()) {
+      add(visit?.path);
+      add(visit?.back);
+    }
+    // A leg of a walk is made of the points of two visits (idle-tour.ts), and every walker holds a
+    // leg to every home: read point by point, eight walkers cost 50 000 points for 9 000 to move at
+    // each chunk border. Both ends among the visits just read: all its points are. The others, legs
+    // of walks made before the visits were, wait for all to be tested, so that one never vouches
+    // for the next.
+    const earlier: WorkerPoint[][] = [],
+      leg = (path: WorkerPoint[]) => {
+        if (path.length && !(points.has(path[0]!) && points.has(path[path.length - 1]!))) earlier.push(path);
+      };
+    for (const m of this.#latest.values()) for (const l of m.leisure ?? []) leg(l.path);
+    for (const g of this.#groups.values()) for (const l of g.mission.leisure ?? []) leg(l.path);
+    for (const path of earlier) add(path);
     for (const g of this.#groups.values()) {
       // Connector endpoints can alias route points or stations; translate once.
       const template = this.#templates.get(g.layout);
-      for (const q of [
-        ...g.route,
-        ...g.homes.flatMap((home) => home?.route ?? []),
-        ...(g.back ?? []),
-        ...g.layout.stations,
-        g.layout.approach,
-        ...(template ? [...template.stations, template.approach] : []),
-        ...(template?.stations.flatMap((s) => (s.workAt ? [s.workAt] : [])) ?? []),
-        ...(g.mission.leisure?.flatMap((l) => l.path) ?? []),
-        ...g.people.flatMap((p) => p.actor.path),
-        ...g.layout.stations.flatMap((s) => (s.workAt ? [s.workAt] : [])),
-        // The felled tree is kept in scene coordinates: a layout rebuilt after
-        // the rebase stands around it (recette of 23 November 2026).
-        ...(g.wood?.tree ? [g.wood.tree] : []),
-      ])
-        points.add(q);
+      add(g.route);
+      for (const home of g.homes) add(home?.route);
+      add(g.back);
+      for (const layout of template ? [g.layout, template] : [g.layout]) {
+        add(layout.stations);
+        points.add(layout.approach);
+        for (const s of layout.stations) if (s.workAt) points.add(s.workAt);
+      }
+      // The felled tree is kept in scene coordinates: a layout rebuilt after
+      // the rebase stands around it (recette of 23 November 2026).
+      if (g.wood?.tree) points.add(g.wood.tree);
+      // Where a walker stands is in the same set: a way found from there starts at that very point
+      // (worksiteConnector returns its start as given), and a walker who had not stepped since was
+      // carried two origin shifts away at each chunk border.
+      for (const p of g.people) {
+        add(p.actor.path);
+        points.add(p.actor.position).add(p.last).add(p.previous);
+      }
     }
     for (const q of points) {
       q.x -= x;
@@ -1666,17 +1731,13 @@ export class VillageWorkers {
       g.root.position.x -= x;
       g.root.position.z -= z;
       for (const p of g.people) {
-        p.actor.position.x -= x;
-        p.actor.position.z -= z;
-        p.last.x -= x;
-        p.last.z -= z;
-        p.previous.x -= x;
-        p.previous.z -= z;
         p.root.position.x -= x;
         p.root.position.z -= z;
       }
     }
-    this.#graphDirty = true;
+    // The plan of the passages owns its points: moved with the ways, it is not made again for them,
+    // nor even read again (7 ms a chunk border for a village of 700).
+    this.#traffic.shift(x, z);
   }
 
   #reservedPosts(p: Person, g: Group) {

@@ -577,10 +577,47 @@ describe('the plan of the passages of long ways', () => {
     } finally {
       distances.mockRestore();
     }
-    // Carried elsewhere with the origin, the plan is made again.
+    // The plan moved with the origin but the ways given did not: planned again.
     const before = [...t.passages.values()][0]!;
     t.shift(5, 0);
     t.rebuild(ways());
     expect([...t.passages.values()][0]).not.toBe(before);
+  });
+
+  it('keeps the plan when the origin carries the passages and the ways together', () => {
+    // At a chunk border the ways are translated, or projected again from the new origin: a point then
+    // differs from the translated one in its last digits, which is not another way.
+    const t = new WorkerTraffic(),
+      given = () => [1, 2, 3].map((seed) => way(seed, 60)),
+      ways = given();
+    t.rebuild(ways);
+    const planned = [...t.passages.values()],
+      drawn = planned.map((p) => p.points.map(({ x, z }) => ({ x, z })));
+    expect(planned.length).toBeGreaterThan(10);
+    const kept = () => {
+      expect(t.passages.size).toBe(planned.length);
+      [...t.passages.values()].forEach((p, i) => expect(p).toBe(planned[i]));
+    };
+    t.shift(80, 80);
+    // The plan owns its points: the caller moves its own ways, once.
+    expect(ways).toEqual(given());
+    const moved = () => given().map((path) => path.map((p) => ({ ...p, x: p.x - 80 + 1e-12, z: p.z - 80 - 1e-12 })));
+    t.rebuild(moved());
+    kept();
+    planned.forEach((passage, i) =>
+      passage.points.forEach((q, j) => {
+        expect(q.x).toBeCloseTo(drawn[i]![j]!.x - 80, 9);
+        expect(q.z).toBeCloseTo(drawn[i]![j]!.z - 80, 9);
+      }),
+    );
+    // A way that really differs, by its place or by what it says of a point, is planned again.
+    for (const change of [{ x: moved()[1]![10]!.x + 0.01 }, { width: 0.3 }, { key: 'elsewhere' }]) {
+      t.rebuild(moved());
+      const before = [...t.passages.values()][0]!,
+        changed = moved();
+      Object.assign(changed[1]![10]!, change);
+      t.rebuild(changed);
+      expect([...t.passages.values()][0], JSON.stringify(change)).not.toBe(before);
+    }
   });
 });

@@ -2,7 +2,13 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { desireRoutes, type TravelCell, type VillageState } from '@arbestra/contracts';
+import {
+  desireRoutes,
+  type TravelCell,
+  type VillageState,
+  type VillageWalk,
+  type VillageWalks,
+} from '@arbestra/contracts';
 import { expect, it, vi } from 'vitest';
 import { VillageWorkers, type PathPoint, type WorkerHooks } from './village-workers';
 import {
@@ -931,6 +937,41 @@ it.each(['the walks they walk', 'the walks of a later publication'])(
     }
   },
 );
+it('reads the legs of the walks by their ends when the origin moves, not point by point for each walker', () => {
+  // Hot path (AGENTS.md, ticket 35): each walker holds a leg to every home, made of the points of
+  // two visits. Read point by point, eight walkers cost 50 000 points for 9 000 to move at each
+  // chunk border of a village of 700 (browser, 29 December 2026).
+  const f = fixture();
+  try {
+    const state = idleSnapshot(),
+      homes = Array.from({ length: 40 }, (_, i) => ({ cellX: i % 2 ? 3 : -3, cellY: 4 + i * 2 }));
+    state.cells = [
+      state.cells[0]!,
+      ...homes.map((c, i) => ({ ...c, building: { id: `house-${i}`, type: 'dwelling', status: 'completed' } })),
+    ] as unknown as VillageState['cells'];
+    state.travelRoutes = homes.map((c, i) => ({
+      id: `house-${i}`,
+      kind: 'building',
+      destination: c,
+      cells: [...Array.from({ length: c.cellY + 1 }, (_, cellY) => ({ cellX: 0, cellY })), c],
+    })) as unknown as VillageState['travelRoutes'];
+    f.view.sync(state, epoch);
+    f.view.animate(epoch, true);
+    expect(f.view.figures).toHaveLength(8);
+    const before = f.view.figures.map((figure) => ({ ...actorOf(figure).position }));
+    const add = vi.spyOn(Set.prototype, 'add'),
+      reads = new Map<unknown, number>();
+    f.view.shift(80, 0);
+    for (const set of add.mock.contexts) reads.set(set, (reads.get(set) ?? 0) + 1);
+    add.mockRestore();
+    const [moved, read] = [...reads].sort((a, b) => b[1] - a[1])[0] as [Set<unknown>, number];
+    expect(moved.size, 'the points of forty spokes, out and back').toBeGreaterThan(1500);
+    expect(read, `${read} points read for ${moved.size} moved`).toBeLessThan(moved.size * 1.5);
+    f.view.figures.forEach((figure, i) => expect(actorOf(figure).position.x).toBeCloseTo(before[i]!.x - 80, 6));
+  } finally {
+    f.dispose();
+  }
+});
 it('leaves by a door it finds no way to at once, and never looks for that way again', () => {
   // The street between the door reached and the changed door is closed: no connector crosses it.
   const free = vi.fn((p: WorkerPoint) => !(p.x > 0.5 && p.x < 1.5));
@@ -2148,6 +2189,34 @@ it('keeps a wood team at its felled tree when the scene origin moves and the sit
   }
 });
 
+it('moves a walker once with the origin, also where its way starts at the very point it stands on', () => {
+  // A way found from where a walker stands starts at that point itself: moved as a point of the way,
+  // then as a position, a walker who had not stepped since stood two origin shifts away (ticket 35).
+  const f = fixture();
+  try {
+    f.view.sync(woodTeam('carried', 10), epoch);
+    let aliased = 0;
+    for (let t = 0; t <= 40_000; t += 33) {
+      f.view.animate(epoch + t, true);
+      const actors = f.view.figures.map(actorOf),
+        standing = actors.filter((a) => a.path[0] === a.position).length;
+      // At each second, and whenever a walker stands on the first point of its way.
+      if (t % 990 && !standing) continue;
+      aliased += standing;
+      const before = actors.map((a) => ({ ...a.position }));
+      f.view.shift(100, 0);
+      actors.forEach((a, i) => {
+        expect(a.position.x, `walker ${i} at ${t} ms`).toBeCloseTo(before[i]!.x - 100, 6);
+        expect(a.position.z).toBeCloseTo(before[i]!.z, 6);
+      });
+      f.view.shift(-100, 0);
+    }
+    expect(aliased, 'some walkers stood on the first point of their way').toBeGreaterThan(0);
+  } finally {
+    f.dispose();
+  }
+});
+
 it('stops a camping cartographer where it stands, unseen, then takes the same walk again', () => {
   const f = fixture();
   try {
@@ -2196,3 +2265,152 @@ it('stops a camping cartographer where it stands, unseen, then takes the same wa
     f.dispose();
   }
 });
+
+/** A wood team leaving a house, projected as the scene does: cells 2.5 units apart, counted from an
+ * origin that moves by whole chunks, so that the posts and the doorsteps fall between round numbers. */
+function chunkedVillage() {
+  let origin = 0;
+  /** Which way a later projection really moves, if any. */
+  const nudge = { way: null as 'back' | 'home' | null };
+  const at = (c: TravelCell) => ({ x: (c.cellX - origin) * 2.5, z: (c.cellY - origin) * 2.5 }),
+    points = (cells: TravelCell[], nudged = false) =>
+      cells.map((c, i) => new Vector3(at(c).x + (nudged && i === 1 ? 0.3 : 0), 0, at(c).z));
+  const house = { cellX: 3, cellY: 1 },
+    lot = { cellX: 3, cellY: 7 },
+    walk = (cells: TravelCell[]): VillageWalk => ({ cells, length: 8, gap: false }),
+    walks: VillageWalks = {
+      fromHall: (to) => walk([{ cellX: 0, cellY: 0 }, { cellX: 0, cellY: 2 }, { cellX: 1, cellY: 4 }, to]),
+      fromHome: (_id, to) => walk([house, { cellX: 2, cellY: 4 }, to]),
+      between: (a, b) => walk([a, b]),
+    };
+  const f = fixture(() => true, {
+    project: at,
+    path: (cells, lane) => points(cells, lane === 'in' && nudge.way === 'back'),
+    homePath: (_id, cells) => points(cells, nudge.way === 'home'),
+    walks: () => walks,
+    key: (p) => `${(p.x / 2.5 + origin).toFixed(3)}:${(p.z / 2.5 + origin).toFixed(3)}`,
+    fellTree: () => ({
+      x: at(lot).x + 0.6,
+      z: at(lot).z - 0.3,
+      variant: 'sapin-a',
+      scale: 1,
+      heightScale: 1,
+      yaw: 0.3,
+      lying: 0,
+      share: 100,
+    }),
+  });
+  const state = woodTeam('chunked', 6);
+  state.world.widthCells = 2048;
+  state.world.heightCells = 1024;
+  state.travelRoutes = [];
+  state.cells = [
+    { ...house, building: { id: 'house', type: 'dwelling', status: 'completed' } },
+  ] as unknown as VillageState['cells'];
+  Object.assign(state.village.extractions[0]!, lot);
+  f.view.sync(state, epoch);
+  return {
+    ...f,
+    nudge,
+    /** As the scene does when the camera crosses a chunk border. */
+    cross: (cells: number) => {
+      origin += cells;
+      f.view.shift(cells * 2.5, cells * 2.5);
+    },
+  };
+}
+const drawnMeshes = (f: ReturnType<typeof fixture>) => f.scene.meshes.filter((m) => /^(saw|work|wood)-/.test(m.name));
+const passagesOf = (traffic: unknown) => [...(traffic as WorkerTraffic).passages.values()];
+
+it('keeps a worksite standing, its walkers on their way and the plan when the origin moves by a chunk', () => {
+  // Hot path (AGENTS.md, ticket 35): at a chunk border the ways are translated, then projected again.
+  // (a + d) - s is not always (a - s) + d: compared exactly, each border took every worksite down,
+  // turned every walker back onto the same way and planned the passages again.
+  const rebuild = vi.spyOn(WorkerTraffic.prototype, 'rebuild');
+  const f = chunkedVillage(),
+    still = chunkedVillage();
+  try {
+    let t = 0;
+    for (; t <= 3000; t += 33) for (const v of [f, still]) v.view.animate(epoch + t, true);
+    expect(f.view.metrics.layouts[0]!.phases).toContain('outbound');
+    const meshes = drawnMeshes(f),
+      walked = f.view.figures.map((p) => actorOf(p).path),
+      [mine, theirs] = [...new Set(rebuild.mock.contexts)],
+      planned = passagesOf(mine);
+    expect(meshes.length).toBeGreaterThan(10);
+    expect(planned.length).toBeGreaterThan(0);
+    f.cross(32);
+    f.view.reproject();
+    expect(drawnMeshes(f)).toHaveLength(meshes.length);
+    drawnMeshes(f).forEach((mesh, i) => expect(mesh, mesh.name).toBe(meshes[i]));
+    f.view.figures.forEach((p, i) => expect(actorOf(p).path, `walker ${i}`).toBe(walked[i]));
+    // The same walk as in a village whose origin never moved, 80 units away.
+    const step = () => {
+      for (const v of [f, still]) v.view.animate(epoch + t, true);
+      f.view.figures.forEach((p, i) => {
+        expect(p.root.position.x + 80).toBeCloseTo(still.view.figures[i]!.root.position.x, 6);
+        expect(p.root.position.z + 80).toBeCloseTo(still.view.figures[i]!.root.position.z, 6);
+      });
+    };
+    step();
+    // The next frame walks on the same passages, moved with the origin.
+    expect(passagesOf(mine)).toHaveLength(planned.length);
+    passagesOf(mine).forEach((passage, i) => {
+      expect(passage).toBe(planned[i]);
+      passage.points.forEach((q, j) => {
+        expect(q.x + 80).toBeCloseTo(passagesOf(theirs)[i]!.points[j]!.x, 6);
+        expect(q.z + 80).toBeCloseTo(passagesOf(theirs)[i]!.points[j]!.z, 6);
+      });
+    });
+    for (t += 33; t <= 9000; t += 33) step();
+  } finally {
+    rebuild.mockRestore();
+    f.dispose();
+    still.dispose();
+  }
+});
+
+it('reprojects a village nothing moved in without laying out a site, turning a walker or planning again', () => {
+  // Hot path: the scene reprojects at each piece of ground published while the view travels.
+  const rebuild = vi.spyOn(WorkerTraffic.prototype, 'rebuild');
+  const f = chunkedVillage();
+  try {
+    let t = 0;
+    for (; t <= 3000; t += 33) f.view.animate(epoch + t, true);
+    const meshes = [...f.scene.meshes],
+      walked = f.view.figures.map((p) => actorOf(p).path);
+    expect(rebuild).toHaveBeenCalled();
+    rebuild.mockClear();
+    for (let i = 0; i < 40; i++) f.view.reproject();
+    f.view.animate(epoch + t, true);
+    expect(rebuild, 'the plan of the passages is not asked again').not.toHaveBeenCalled();
+    expect(f.scene.meshes).toHaveLength(meshes.length);
+    f.scene.meshes.forEach((mesh, i) => expect(mesh, mesh.name).toBe(meshes[i]));
+    f.view.figures.forEach((p, i) => expect(actorOf(p).path, `walker ${i}`).toBe(walked[i]));
+  } finally {
+    rebuild.mockRestore();
+    f.dispose();
+  }
+});
+
+it.each(['back', 'home'] as const)(
+  'plans the passages again when a reprojection really moves a way (%s) the current leg does not show',
+  (way) => {
+    const rebuild = vi.spyOn(WorkerTraffic.prototype, 'rebuild');
+    const f = chunkedVillage();
+    try {
+      let t = 0;
+      for (; t <= 3000; t += 33) f.view.animate(epoch + t, true);
+      const planned = passagesOf(rebuild.mock.contexts[0]);
+      rebuild.mockClear();
+      f.nudge.way = way;
+      f.view.reproject();
+      f.view.animate(epoch + t, true);
+      expect(rebuild).toHaveBeenCalled();
+      expect(passagesOf(rebuild.mock.contexts[0])[0]).not.toBe(planned[0]);
+    } finally {
+      rebuild.mockRestore();
+      f.dispose();
+    }
+  },
+);
