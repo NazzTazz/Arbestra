@@ -130,7 +130,7 @@ import { LodTransition } from './lod-transition';
 import { RegionalVillages } from './regional-villages';
 import { REGIONAL_GROUND_SAMPLE_BUDGET, RegionalOverview, TorusOverview } from './terrain-overview-view';
 import { RENDER_UNIT_CELLS } from './terrain-unit';
-import { TERRAIN_STREAMING } from './terrain-settings';
+import { admissionBudget, TERRAIN_STREAMING } from './terrain-settings';
 import { bakeScenery, cloneWoodland, type SceneryPart } from './scenery-batch';
 import { groveHasStumps, groveSlots, isStumpPiece, treePieceData, type GroveSlot, type TreePiece } from './grove-trees';
 import { GroveInstances, type TreeLook } from './grove-instances';
@@ -202,6 +202,7 @@ import { InitialVillageLoad, type InitialLoadProgress, villagersAnimated } from 
 import { DEMOLITION_PULSE_MS, DemolitionTint } from './demolition-tint';
 import { InspectHalo, natureFoot } from './inspect-halo';
 import { EditSettle } from './edit-settle';
+import { groundKey, regionChunkCells } from './village-ground';
 import { createAvailableSitePlate, showAvailableSitePlate } from './available-site-plate';
 /** Roads, paths and the regional sheet follow the ground this long after the last terraforming prediction (§7.14). */
 const EDIT_SETTLE_MS = 300;
@@ -824,6 +825,17 @@ export class BabylonVillageScene {
   #projectionVersion = -1;
   #projectionGroundRevision = -1;
   #projectionGroundKey = '';
+  #projectionDataKey = '';
+  #projectionRoadsKey = '';
+  /** The last roads update ran with no ground published under the village: nothing of it is drawn. */
+  #roadsWithoutGround = false;
+  /** The scene origin moved this frame: the roads follow it now, even during a terraforming stroke. */
+  #rebased = false;
+  /** That shift did not carry the whole village as one (a chunk of it changed copy of the torus). */
+  #rebasedApart = false;
+  /** The origin moved this frame: the regional sheet waits for the next one. */
+  #sheetHeld = false;
+  #villageGround: { state: VillageState | null; cells: readonly TravelCell[] } = { state: null, cells: [] };
   /** Roads, paths, braziers and the regional sheet follow a live terraforming stroke once it settles (edit-settle.ts). */
   readonly #editSettle = new EditSettle(EDIT_SETTLE_MS);
   #demandAt = 0;
@@ -1586,7 +1598,7 @@ export class BabylonVillageScene {
         project: (cell) => this.#space!.project(cell),
         localPath: (path) => this.#pathPoints(path),
         leisurePath: (buildingId, path, lane) => this.#leisurePath(buildingId, path, lane),
-        leisureVersion: () => this.#groundKey(),
+        leisureVersion: () => this.#villageGroundKey(),
         stepBudgetMs: 1,
         fellTree: (featureId, _near, lotId) => this.#fellTree(featureId, lotId),
         stageFree: (point, radius) => this.#stageFree(point, radius, workerSpatial),
@@ -1851,7 +1863,11 @@ export class BabylonVillageScene {
         if (this.#mode !== 'world') {
           this.#streamTerrain(now, frame);
           frame?.mark('streamingStats');
-          if (this.#space) {
+          // Not in the frame of a chunk border, the heaviest there is: the regional sheet, carried by
+          // the origin shift, takes its step of 16 cells and its fit in the next one (ticket 35).
+          const sheetHeld = this.#sheetHeld;
+          this.#sheetHeld = false;
+          if (this.#space && !sheetHeld) {
             this.#regionalOverview.update(
               this.#space,
               this.#space.inverse(this.#camera.target.x, this.#camera.target.z),
@@ -1880,7 +1896,10 @@ export class BabylonVillageScene {
             }
             this.#refreshBuildingGround();
             this.#workers.reproject();
-            this.#projectionGroundKey = this.#groundKey();
+            this.#projectionDataKey = this.#villageDataKey();
+            this.#projectionGroundKey = this.#villageGroundKey();
+            this.#projectionRoadsKey = this.#roadsGroundKey();
+            this.#rebased = false;
             this.#updateTravelPaths(this.#state!, this.#showTravel, this.#selectedRoute, frame);
             this.#projectionVersion = this.#renderer!.version;
             this.#projectionGroundRevision = this.#store!.groundRevision;
@@ -1981,7 +2000,7 @@ export class BabylonVillageScene {
           // A harvest removes plants over time: refresh its plots four times a second.
           const inputs = [
             this.#state,
-            this.#groundKey(),
+            this.#villageGroundKey(),
             this.#buildingGenerationCount,
             this.#gardenHarvesting ? Math.floor((Date.now() - this.#serverOffsetMs) / 250) : 0,
           ];
@@ -3722,17 +3741,19 @@ export class BabylonVillageScene {
    * barriers and equipment. Paths are allowed and the worked grove has no
    * exclusion around its centre: standing among its trees is the point.
    */
-  #walk: { cells: VillageState['roadCells']; space: WorldSpace; version: number; factor: WalkFactor } | null = null;
+  #walk: { cells: VillageState['roadCells']; space: WorldSpace; factor: WalkFactor } | null = null;
   /** Walking factor of villagers at a scene point: ROAD_STEP_COST on a road cell's
    * pixels, 1 elsewhere, the server's cost rule (decision 8). One map lookup;
-   * rebuilt only when the road cells or the projection change. */
+   * rebuilt only when the road cells change. Not when the origin moves: the pixels are those of
+   * the world and the point is read through the space as it is then, so the same factor holds,
+   * and with it the cost profile of every way the origin carried. Made again at each chunk border,
+   * it cost 30 ms there, and every profile after it (ticket 35). */
   #walkFactor(): WalkFactor {
     const state = this.#state,
       space = this.#space;
     if (!state || !space || !state.roadCells?.length) return flatWalk;
     const cached = this.#walk;
-    if (cached?.cells === state.roadCells && cached.space === space && cached.version === space.version)
-      return cached.factor;
+    if (cached?.cells === state.roadCells && cached.space === space) return cached.factor;
     const surface = new Map<string, RoadPixel>(),
       w = state.world.widthCells * 16,
       h = state.world.heightCells * 16;
@@ -3745,7 +3766,7 @@ export class BabylonVillageScene {
         ? ROAD_STEP_COST
         : 1;
     };
-    this.#walk = { cells: state.roadCells, space, version: space.version, factor };
+    this.#walk = { cells: state.roadCells, space, factor };
     return factor;
   }
   #stageFree(point: { x: number; z: number }, radius: number, spatial: WorkerObstacles): boolean {
@@ -3973,7 +3994,7 @@ export class BabylonVillageScene {
     plans: new Map(),
   };
   #sitePlan(site: VillageCell): BuildingPlan | null {
-    const ground = this.#groundKey();
+    const ground = this.#villageDataKey();
     if (this.#sitePlans.state !== this.#state || this.#sitePlans.ground !== ground)
       this.#sitePlans = { state: this.#state, ground, plans: new Map() };
     let plan = this.#sitePlans.plans.get(site);
@@ -4137,13 +4158,12 @@ export class BabylonVillageScene {
     // (~1 s per camera rotation on alpha Catmark, browser profile).
     if (this.#travelDerived?.state !== state) this.#deriveTravel(state);
     const { accesses, occupied, fires, displayRoutes, links } = this.#travelDerived!;
+    // The ground of the village only (#roadsGroundKey): ground published or evicted anywhere else
+    // leaves every identity below as it was, and each engine returns at once.
+    const published = this.#publishedGroundKey();
+    this.#roadsWithoutGround = this.#withoutPublishedGround();
     const groundIdentity = this.#store
-      ? JSON.stringify([
-          state.world.id,
-          state.world.generationVersion,
-          this.#store.groundRevision,
-          this.#renderer?.groundVersion,
-        ])
+      ? JSON.stringify([state.world.id, state.world.generationVersion, this.#villageDataKey(), published])
       : undefined;
     // Per cell, not per chunk: a terraforming stroke changes the identity of the
     // cells around its vertices only. Roads, road cells, their braziers and the
@@ -4159,7 +4179,8 @@ export class BabylonVillageScene {
         this.#space!,
         (x, y) => (this.#renderer?.hasGround(x, y) ? (this.#store?.ground(x, y)?.height ?? null) : null),
         false,
-        this.#renderer?.groundVersion ?? 0,
+        // The published ground is in groundIdentity, for the chunks of the village only.
+        0,
         undefined,
         false,
         accesses,
@@ -4200,8 +4221,8 @@ export class BabylonVillageScene {
       this.#travelDerived,
       this.#space,
       this.#space?.version,
-      this.#renderer?.groundVersion,
-      this.#store?.groundRevision,
+      published,
+      this.#villageDataKey(),
     ];
     const braziersCurrent = sameInputs(this.#brazierInputs, brazierInputs);
     this.#brazierInputs = brazierInputs;
@@ -4260,7 +4281,7 @@ export class BabylonVillageScene {
     this.#villageRoads ??= new VillageRoads(this.#scene);
     if (!braziersCurrent)
       this.#villageRoads.update(
-        JSON.stringify([state.world.id, this.#space?.version, this.#renderer?.groundVersion]),
+        JSON.stringify([state.world.id, this.#space?.version, published]),
         displayRoutes,
         this.#space!,
         (cell) =>
@@ -4548,6 +4569,47 @@ export class BabylonVillageScene {
   }
   #groundKey(): string {
     return `${this.#renderer?.groundVersion}:${this.#store?.groundRevision}:${this.#space?.version}`;
+  }
+  /** One cell per chunk of the village region (village-ground.ts), once per publication. */
+  #villageGroundCells(): readonly TravelCell[] {
+    const state = this.#state,
+      store = this.#store;
+    if (!state || !store) return [];
+    if (this.#villageGround.state !== state) {
+      // The region follows the buildings; a road or a route can leave it.
+      const beyond = function* (): Generator<TravelCell> {
+        for (const route of state.travelRoutes) yield* route.cells;
+        yield* state.roadCells ?? [];
+        for (const anchor of state.roadAnchors ?? []) yield { cellX: anchor.vertexX, cellY: anchor.vertexY };
+        for (const road of state.infrastructure?.roads ?? [])
+          for (const point of road.points) yield { cellX: Math.floor(point.x / 8), cellY: Math.floor(point.y / 8) };
+        for (const item of state.infrastructure?.equipment ?? [])
+          yield { cellX: Math.floor(item.x / 8), cellY: Math.floor(item.y / 8) };
+      };
+      this.#villageGround = { state, cells: regionChunkCells(state.region, store.world, 1, beyond()) };
+    }
+    return this.#villageGround.cells;
+  }
+  /** The ground data under the village: what its buildings stand on and its building plans read. */
+  #villageDataKey(): string {
+    const store = this.#store;
+    return store ? groundKey(this.#villageGroundCells(), (x, y) => store.groundRevisionAt(x, y)) : '';
+  }
+  /** That ground and the scene origin: the ways and places of the inhabitants, the garden plots. */
+  #villageGroundKey(): string {
+    return `${this.#villageDataKey()}:${this.#space?.version}`;
+  }
+  /** The ground published there: roads, paths and fires are drawn on published ground only. */
+  #publishedGroundKey(): string {
+    const renderer = this.#renderer;
+    return renderer ? groundKey(this.#villageGroundCells(), (x, y) => renderer.groundVersionAt(x, y)) : '';
+  }
+  #roadsGroundKey(): string {
+    return `${this.#villageGroundKey()}:${this.#publishedGroundKey()}`;
+  }
+  #withoutPublishedGround(): boolean {
+    const renderer = this.#renderer;
+    return !renderer || this.#villageGroundCells().every((c) => !renderer.groundVersionAt(c.cellX, c.cellY));
   }
   #groundForConstruction(): ConstructionGround | null {
     const state = this.#state;
@@ -4926,11 +4988,24 @@ export class BabylonVillageScene {
   #wrapCamera(): void {
     if (!this.#space || !this.#store) return;
     const target = this.#space.inverse(this.#camera.target.x, this.#camera.target.z);
-    const priorVillage = this.#space.project(this.#villageAnchor);
+    const priorVillage = this.#space.project(this.#villageAnchor),
+      priorOrigin = this.#space.origin;
     const shift = this.#space.rebase(target, this.#store.world.chunkSize);
     if (shift) this.#terraformBrush?.reproject(this.#space);
     if (!shift) return;
     countSceneEvent('rebases');
+    // Every chunk of the village moved by this one shift: what the shift carries below needs no
+    // projecting again. Not so near the seam of the world, where a chunk changes copy on its own.
+    const prior = new WorldSpace(this.#space.width, this.#space.height, priorOrigin),
+      size = this.#store.world.chunkSize;
+    this.#rebasedApart = !this.#villageGroundCells().every((chunk) =>
+      [0, size].every((corner) => {
+        const cell = { cellX: chunk.cellX + corner, cellY: chunk.cellY + corner },
+          before = prior.project(cell),
+          after = this.#space!.project(cell);
+        return Math.abs(before.x - after.x - shift.x) < 1e-6 && Math.abs(before.z - after.z - shift.z) < 1e-6;
+      }),
+    );
     const nextVillage = this.#space.project(this.#villageAnchor);
     const villageShift = { x: priorVillage.x - nextVillage.x, z: priorVillage.z - nextVillage.z };
     this.#camera.target.x -= shift.x;
@@ -4971,8 +5046,10 @@ export class BabylonVillageScene {
     }
     this.#renderer?.shift(shift.x, shift.z);
     this.#regionalOverview.shift(shift.x, shift.z);
-    if (this.#state && this.#initialLoad.ready)
-      this.#updateTravelPaths(this.#state, this.#showTravel, this.#selectedRoute);
+    // The roads follow in this same frame, once: #streamTerrain sees the new origin in their key.
+    // Updated here too, they were redone twice at every chunk border (ticket 35).
+    this.#rebased = true;
+    this.#sheetHeld = true;
   }
 
   readonly #testCamera = (event: Event): void => {
@@ -5819,7 +5896,7 @@ export class BabylonVillageScene {
     // A live terraforming stroke: its ground units every frame, not every coalesced demand.
     if (!detailPaused) this.#renderer.queueGroundEdits();
     frame?.mark('terraform');
-    if (!detailPaused) this.#renderer.tick(this.#initialLoad.ready ? TERRAIN_STREAMING.admissionMs : 8);
+    if (!detailPaused) this.#renderer.tick(this.#initialLoad.ready ? admissionBudget(this.#renderer.queued) : 8);
     frame?.mark('integration');
     const loading: TerrainStatus =
       this.#requestedWorld && !this.#torusOverview
@@ -5842,25 +5919,40 @@ export class BabylonVillageScene {
       this.#onTerrainLoading(loading);
     }
     if (
+      this.#rebased ||
       this.#projectionVersion !== this.#renderer.version ||
       this.#projectionGroundRevision !== this.#store.groundRevision
     ) {
       if (!this.#initialLoad.ready) {
         this.#initialRoutesReady = false;
+        this.#rebased = false;
         return;
       }
       this.#projectionVersion = this.#renderer.version;
       this.#projectionGroundRevision = this.#store.groundRevision;
-      // Buildings and workers follow the published ground and the coordinate
+      // Buildings and workers follow the ground of the village and the coordinate
       // origin, not which terrain units are visible: reprojecting them on every
-      // visibility change cost ~340 ms per rotation step on alpha Catmark.
-      const groundKey = this.#groundKey(),
-        groundChanged = groundKey !== this.#projectionGroundKey;
-      if (groundChanged) {
-        this.#projectionGroundKey = groundKey;
+      // visibility change cost ~340 ms per rotation step on alpha Catmark. Nor the
+      // ground streamed in anywhere else: a unit of 4 × 4 cells is published at
+      // almost every frame while the view travels, and each redid them (ticket 35).
+      const dataKey = this.#villageDataKey(),
+        villageKey = this.#villageGroundKey(),
+        roadsKey = this.#roadsGroundKey(),
+        roadsChanged = roadsKey !== this.#projectionRoadsKey,
+        rebased = this.#rebased;
+      this.#rebased = false;
+      const dataChanged = dataKey !== this.#projectionDataKey;
+      if (dataChanged) {
+        this.#projectionDataKey = dataKey;
         this.#refreshBuildingGround();
-        this.#workers.reproject();
       }
+      if (villageKey !== this.#projectionGroundKey) {
+        this.#projectionGroundKey = villageKey;
+        // An origin shift alone already carried their ways and places (workers.shift): projecting
+        // them again only to find them where they are cost 10 ms a chunk border (ticket 35).
+        if (dataChanged || !rebased || this.#rebasedApart) this.#workers.reproject();
+      }
+      this.#projectionRoadsKey = roadsKey;
       // Streaming and origin changes can arrive after the pointer stopped moving.
       if (this.#ghostRequest) this.updateConstructionGhost(...this.#ghostRequest);
       if (this.#areaRequest) {
@@ -5869,10 +5961,16 @@ export class BabylonVillageScene {
       }
       frame?.mark('projection');
       // Not at every frame of a live terraforming stroke: once it settles (§7.14).
-      // Roads, braziers and paths read the published ground and the origin
-      // (groundKey), never the camera's visibility mask: a mask change alone,
-      // every 100 ms while the camera moves, no longer rebuilds them.
-      if (groundChanged && this.#editSettle.request(now)) {
+      // Roads, braziers and paths read the ground published under the village and
+      // the origin (#roadsGroundKey), never the camera's visibility mask: a mask
+      // change alone, every 100 ms while the camera moves, no longer rebuilds them.
+      // With no ground published there before or now, nothing of them is drawn:
+      // an origin shift far from the village has nothing to move.
+      if (
+        roadsChanged &&
+        !(this.#roadsWithoutGround && this.#withoutPublishedGround()) &&
+        (rebased || this.#editSettle.request(now))
+      ) {
         this.#updateTravelPaths(this.#state, this.#showTravel, this.#selectedRoute, frame);
         frame?.mark('roadsDebug');
       }
@@ -5942,6 +6040,7 @@ export class BabylonVillageScene {
       graphicPeak: this.#renderer.peakGraphicChunks,
       cached: this.#store.entries.size,
       queued: this.#renderer.queued,
+      pendingDisposals: this.#renderer.pendingDisposals,
       network: this.#store.pending,
       focusGround: this.#renderer.rendered(
         this.#space.inverse(this.#camera.target.x, this.#camera.target.z).cellX,
