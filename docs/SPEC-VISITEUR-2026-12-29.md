@@ -1,6 +1,6 @@
 # Le visiteur : un cartographe s'arrête chez le voisin
 
-29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **spec proposée, rien n'est codé, la feuille de route n'est pas modifiée**.
+29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranche 1 en cours ; le reste est proposé**.
 
 ## 1. Intention
 
