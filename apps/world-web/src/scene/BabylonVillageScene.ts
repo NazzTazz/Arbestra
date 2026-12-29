@@ -155,6 +155,7 @@ import type { HarvestMode } from './halo-marker';
 import { ResourceHalos, type ResourceHaloCell } from './resource-halos';
 import { TreeHalos, treeHalos, type TreeHaloGrove } from './tree-halos';
 import { MarketBeacon } from './market-beacon';
+import { DestinationMarker } from './destination-marker';
 import { campCell, VisitorCamps, type CampView } from './visitor-camps';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 import { WorkerObstacles } from './worker-obstacles';
@@ -279,6 +280,9 @@ export class BabylonVillageScene {
   readonly #treeHalos: TreeHalos;
   readonly #marketBeacon: MarketBeacon;
   readonly #visitorCamps: VisitorCamps;
+  readonly #destinationMarker: DestinationMarker;
+  #destinationPick: ((cell: Cell, anchor: ScreenAnchor) => void) | null = null;
+  #destinationDown: { x: number; y: number; pointerId: number } | null = null;
   #onVisitorSelected: (id: string, anchor: ScreenAnchor) => void = () => {};
   /** Foot of the town hall the current beacon stands on (canonical cell, ground height). */
   #marketBeaconAnchor: { cellX: number; cellY: number; height: number } | null = null;
@@ -920,6 +924,14 @@ export class BabylonVillageScene {
     }
     if (this.#inhabitantCamera.mode === 'pov' || this.#inhabitantCamera.mode === 'free') return;
     if (this.#transition.active || this.#arrival || this.#flyover) return;
+    if (this.#destinationPick && this.#mode !== 'world') {
+      // Moving, turning and zooming the map stay possible: only a tap chooses.
+      this.#destinationDown =
+        event.isPrimary && event.button === 0
+          ? { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+          : null;
+      return;
+    }
     if (!event.isPrimary) {
       this.#handlePointerCancel();
       return;
@@ -1112,6 +1124,15 @@ export class BabylonVillageScene {
       return;
     }
     if (this.#transition.active) return;
+    const chosen = this.#destinationDown;
+    this.#destinationDown = null;
+    if (chosen && this.#destinationPick) {
+      if (chosen.pointerId !== event.pointerId || Math.hypot(event.clientX - chosen.x, event.clientY - chosen.y) >= 8)
+        return;
+      const cell = this.#endsOnWorldSurface(event) ? this.#mapCellAt(event) : null;
+      if (cell) this.#destinationPick(cell, { x: event.clientX, y: event.clientY });
+      return;
+    }
     if (!this.#pointerDown || this.#pointerDown.pointerId !== event.pointerId) return;
     if (this.#mode === 'world') {
       const gesture = this.#pointerDown;
@@ -1716,6 +1737,7 @@ export class BabylonVillageScene {
     // Prepared now, materials compiled, light in the fire cluster: a delivery creates nothing.
     this.#marketBeacon = new MarketBeacon(this.#scene);
     this.#visitorCamps = new VisitorCamps(this.#scene, this.#workers.materials);
+    this.#destinationMarker = new DestinationMarker(this.#scene);
 
     this.#selectionMarker = MeshBuilder.CreateBox(
       'selection-marker',
@@ -1931,6 +1953,7 @@ export class BabylonVillageScene {
           const foot = this.#space.project(this.#marketBeaconAnchor);
           this.#marketBeacon.update(now, foot.x, this.#marketBeaconAnchor.height, foot.z, this.#mode !== 'world');
         }
+        this.#destinationMarker.update(this.#camera.radius);
         if (this.#space && this.#store)
           this.#visitorCamps.update(
             this.#groundKey(),
@@ -2628,6 +2651,42 @@ export class BabylonVillageScene {
       cellX: Math.round(point.cellX) % (this.#worldWidthUnits / TILE_SIZE),
       cellY: Math.round(point.cellY) % (this.#worldHeightUnits / TILE_SIZE),
     };
+  }
+
+  /** The cell under the pointer in the village and region views, terrain drawn there or not. */
+  #mapCellAt(event: PointerEvent): Cell | null {
+    let point = this.#pickGridPoint(event);
+    if (!point && this.#space) {
+      const bounds = this.#canvas.getBoundingClientRect(),
+        ray = this.#scene.createPickingRay(
+          event.clientX - bounds.left,
+          event.clientY - bounds.top,
+          Matrix.Identity(),
+          this.#camera,
+        ),
+        distance = -ray.origin.y / ray.direction.y;
+      if (Number.isFinite(distance) && distance > 0)
+        point = this.#space.inverse(
+          ray.origin.x + ray.direction.x * distance,
+          ray.origin.z + ray.direction.z * distance,
+        );
+    }
+    if (!point || !this.#state) return null;
+    const { widthCells, heightCells } = this.#state.world,
+      wrap = (value: number, size: number) => ((Math.round(value) % size) + size) % size;
+    return { cellX: wrap(point.cellX, widthCells), cellY: wrap(point.cellY, heightCells) };
+  }
+  /** While set, a tap on the map chooses a place instead of what stands there. */
+  public setDestinationPick(pick: ((cell: Cell, anchor: ScreenAnchor) => void) | null): void {
+    if (pick) this.cancelGesture();
+    this.#destinationPick = pick;
+    this.#destinationDown = null;
+  }
+  public markDestination(cell: Cell | null): void {
+    const at = cell && this.#space?.project(cell);
+    this.#destinationMarker.place(
+      at ? { x: at.x, y: this.#store?.ground(cell.cellX, cell.cellY)?.height ?? 0, z: at.z } : null,
+    );
   }
 
   /** Timed as « Survol · recherche de case » when the statistics are on; a plain call otherwise. */
@@ -5920,6 +5979,7 @@ export class BabylonVillageScene {
     this.#treeHalos.dispose();
     this.#marketBeacon.dispose();
     this.#visitorCamps.dispose();
+    this.#destinationMarker.dispose();
     this.#scene.dispose();
     this.#engine.dispose();
     this.#canvas.width = 0;

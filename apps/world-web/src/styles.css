@@ -3089,12 +3089,13 @@ button {
 .travel-fields input {
   width: 5rem;
 }
-.travel-stop {
+.travel-options .travel-stop {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.6rem;
 }
-.travel-stop input {
+.travel-options .travel-stop input {
   flex: none;
   width: 1.2rem;
   height: 1.2rem;
@@ -3103,4 +3104,31 @@ button {
 }
 .travel-options small {
   opacity: 0.75;
+}
+/* Choosing on the map where a cartographer goes. */
+.place-choice {
+  position: absolute;
+  z-index: 21;
+  top: max(3.4rem, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: max-content;
+  max-width: calc(100vw - 1rem);
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+  color: #fff5de;
+  background: #102027e6;
+  border: 1px solid #ffd257;
+  border-radius: 1rem;
+}
+.place-choice button {
+  padding: 0.35rem 0.8rem;
+  font: inherit;
+  color: inherit;
+  background: #ffffff1a;
+  border: 1px solid #ffffff40;
+  border-radius: 0.6rem;
+  cursor: pointer;
 }

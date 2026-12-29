@@ -10,6 +10,7 @@ import {
   returnNews,
   type CartographerOffer,
   type Departure,
+  wayText,
 } from './cartographer';
 import { DepositPanel } from './PlayerPanels';
 import { SciencePanel } from './SciencePanel';
@@ -297,26 +298,30 @@ it('opens the sheet from a gesture only when it touched one resource, known or n
 });
 
 describe('the University', () => {
-  const panel = (place: { cellX: number; cellY: number; budgetSeconds: number } | null) =>
+  const panel = (level: 1 | 2) =>
     renderToStaticMarkup(
       createElement(SciencePanel, {
-        science: view(2).science!,
+        science: view(level).science!,
         villageId: 'v1',
         buildingId: null,
-        hall: { cellX: 10, cellY: 10 },
-        place,
         pending: false,
         expeditions: [],
         serverNow: NOW,
         error: null,
+        onSend: () => {},
         onCommand: () => {},
         onClose: () => {},
       }),
     );
-  it('takes the last resource inspected, and never offers the town hall as a selected place', () => {
-    const chosen = panel({ ...target, budgetSeconds: 860 });
-    expect(chosen).toContain('Utiliser le lieu sélectionné · 40, 10');
-    expect(chosen).toMatch(/value="40"[\s\S]*value="10"[\s\S]*value="15"/);
-    expect(panel(null)).not.toContain('Utiliser le lieu sélectionné');
+  it('never asks for coordinates: the place is chosen on the map', () => {
+    expect(panel(2)).toContain('Tu choisis l’endroit sur la carte.');
+    expect(panel(2)).not.toContain('type="number"');
+    expect(panel(1)).toContain('touche-la en Exploitation');
+  });
+  it('tells how far and which way the chosen place is', () => {
+    expect(wayText(view(2), { cellX: 40, cellY: 10 })).toBe(
+      'À 30 cases à l’est du village · au moins 2 min aller-retour.',
+    );
+    expect(wayText(view(2), { cellX: 10, cellY: 10 })).toBe('C’est le village.');
   });
 });

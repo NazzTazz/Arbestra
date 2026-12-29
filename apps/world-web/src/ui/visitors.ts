@@ -22,7 +22,7 @@ export function offeringText(offering: Offering, resources: readonly Pick<Stock,
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} et ${parts.at(-1)}` : (parts[0] ?? '');
 }
 
-const WINDS: Record<Rumour['direction'], string> = {
+export const WINDS: Record<Rumour['direction'], string> = {
   north: 'au nord',
   'north-east': 'au nord-est',
   east: 'à l’est',

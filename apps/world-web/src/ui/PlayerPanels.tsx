@@ -189,7 +189,7 @@ export function BuildingPanel({
 }
 
 /** Sends a cartographer in one click, or says what is missing and where to find it. */
-function CartographerLine({
+export function CartographerLine({
   offer,
   invitation,
   options,

@@ -4,7 +4,7 @@ import { clientTime, setStatisticsEnabled, statisticsEnabled, subscribeStatistic
 import { devToolsEnabled } from './dev/dev-tools';
 import { registerMeasureHost } from './dev/measure-runner';
 import { useExpeditions } from './ui/use-expeditions';
-import { cartographerOffer, departureNews, missionBudgetSeconds, returnNews } from './ui/cartographer';
+import { cartographerOffer, wayText, departureNews, returnNews } from './ui/cartographer';
 import { useHarvestTool } from './ui/use-harvest-tool';
 import { automaticRouteDrawer, reconcileVillageSnapshot } from '@arbestra/contracts';
 import { HarvestFeedbackLayer } from './ui/HarvestFeedback';
@@ -59,7 +59,7 @@ import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { departureOptions, fitLuggage, NO_LUGGAGE, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
-import { BuildingPanel, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
+import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
 import { HarvestCancelButton, WoodModeBubble, WoodModeIndicator } from './ui/WoodGestureHud';
 import { CountdownCancelButton, usePendingDemolition } from './ui/PendingDemolition';
 import { useTerrainEdits } from './ui/terrain-edits';
@@ -374,6 +374,36 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     <TravelOptions luggage={luggage} resources={state.village.resources} onChange={setLuggage} />
   );
   const [selectedVisitorId, setSelectedVisitorId] = useState<string | null>(null);
+  /** Choosing on the map where a cartographer goes, then the place chosen. */
+  const [choosingPlace, setChoosingPlace] = useState(false);
+  const [destination, setDestination] = useState<Cell | null>(null);
+  const pickDestination = useRef<(cell: Cell, anchor: ScreenAnchor) => void>(() => {});
+  pickDestination.current = (cell, anchor) => {
+    closePanels();
+    setError(null);
+    setDestination(cell);
+    setMenuAnchor(anchor);
+  };
+  useEffect(() => {
+    if (!choosingPlace) return;
+    const view = terrainRef.current;
+    view?.pickDestination((cell, anchor) => pickDestination.current(cell, anchor));
+    return () => view?.pickDestination(null);
+  }, [choosingPlace]);
+  useEffect(() => {
+    terrainRef.current?.markDestination(destination);
+  }, [destination]);
+  function choosePlace() {
+    closePanels();
+    setShowScience(false);
+    setChoosingPlace(true);
+    terrainRef.current?.showRegion();
+  }
+  function stopChoosing() {
+    closePanels();
+    setChoosingPlace(false);
+    terrainRef.current?.showVillage();
+  }
   const greeted = useRef(new Set<string>());
   const greetVisitor = villageV2.visitor;
   // The host is there: its screen shows the visitor. Said once per visit, again if it failed.
@@ -978,6 +1008,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     setDepositDetails(null);
     setShowJournal(false);
     setSelectedVisitorId(null);
+    setDestination(null);
     setShowGardens(false);
     setMenuAnchor(null);
   }
@@ -1173,6 +1204,11 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       }
       if (event.key === 'Escape') {
         event.preventDefault();
+        if (choosingPlace) {
+          if (destination) closePanels();
+          else stopChoosing();
+          return;
+        }
         if (exploitationIntentState === 'uncertain' || constructionIntentState === 'uncertain') {
           setPaletteCollapsed(true);
           return;
@@ -1460,6 +1496,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       toggleHud();
       return;
     }
+    setChoosingPlace(false);
     // The wood mode (cutting or clearing) is kept for the session (docs/SPEC-GRAMMAIRE-GESTUELLE.md §3).
     cancelDraft();
     closePanels();
@@ -2276,22 +2313,16 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             <SciencePanel
               key={selectedBuilding?.type === 'university' ? selectedBuilding.id : 'knowledge'}
               expeditions={expeditions.entries}
-              hall={{ cellX: state.village.anchorCellX, cellY: state.village.anchorCellY }}
-              place={surveyPlace && { ...surveyPlace, budgetSeconds: missionBudgetSeconds(state, surveyPlace) }}
               science={state.science}
               villageId={state.village.id}
               buildingId={selectedBuilding?.type === 'university' ? selectedBuilding.id : null}
               pending={pendingAction}
               serverNow={serverNow}
               error={error}
-              travelOptions={travelOptions}
+              onSend={choosePlace}
               onClose={() => setShowScience(false)}
               onCommand={(command) => {
                 if (!['population', 'exploration'].includes(modeRef.current) || arrivalActive) return;
-                if (command.action === 'survey' || command.action === 'explore') {
-                  sendCartographer(command);
-                  return;
-                }
                 void runAction(async () => {
                   await villageV2.science(command);
                 }, 'Université · commande prise en compte');
@@ -2412,6 +2443,39 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             />
           </WorldContextMenu>
         ) : null}
+        {choosingPlace && (
+          <div className="place-choice" role="status">
+            <span>
+              {terrainView === 'world'
+                ? 'Rapproche-toi pour choisir un endroit.'
+                : 'Touche l’endroit où envoyer ton cartographe.'}
+            </span>
+            <button type="button" onClick={stopChoosing}>
+              Annuler
+            </button>
+          </div>
+        )}
+        {menuAnchor && destination && (
+          <WorldContextMenu anchor={menuAnchor}>
+            <div className="building-details">
+              <strong>Destination</strong>
+              <CartographerLine
+                offer={cartographerOffer(state, destination, true, expeditions.entries, serverNow)}
+                invitation={wayText(state, destination)}
+                options={travelOptions}
+                pending={pendingAction}
+                onSend={(command) => {
+                  sendCartographer(command);
+                  stopChoosing();
+                }}
+                onUniversity={() => {
+                  stopChoosing();
+                  setShowScience(true);
+                }}
+              />
+            </div>
+          </WorldContextMenu>
+        )}
         {menuAnchor && selectedVisitor && (
           <WorldContextMenu anchor={menuAnchor}>
             <VisitorPanel

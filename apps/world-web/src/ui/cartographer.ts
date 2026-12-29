@@ -1,6 +1,12 @@
-import { villageTripMs, type ExpeditionReceipt, type ScienceCommand, type VillageState } from '@arbestra/contracts';
+import {
+  villageTripMs,
+  wrappedDistance,
+  type ExpeditionReceipt,
+  type ScienceCommand,
+  type VillageState,
+} from '@arbestra/contracts';
 
-import { travelPause } from './visitors';
+import { travelPause, WINDS } from './visitors';
 
 type Cell = { cellX: number; cellY: number };
 type Mission = Extract<ScienceCommand, { action: 'survey' | 'explore' }>;
@@ -17,6 +23,8 @@ export type Departure = {
   message?: string;
 };
 
+/** Turning from the east, as the angles of the map. */
+const WIND_ORDER = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'] as const;
 const same = (a: Cell, b: Cell) => a.cellX === b.cellX && a.cellY === b.cellY;
 const abroad = (kind: string) => kind === 'survey' || kind === 'exploration';
 
@@ -135,6 +143,16 @@ export function cartographerOffer(
       budgetSeconds: missionBudgetSeconds(state, target),
     },
   };
+}
+
+/** « À 52 cases au sud-ouest du village · au moins 3 min aller-retour ». */
+export function wayText(state: View, target: Cell): string {
+  const hall = { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY },
+    x = wrappedDistance(target.cellX, hall.cellX, state.world.widthCells),
+    y = wrappedDistance(target.cellY, hall.cellY, state.world.heightCells),
+    cells = Math.round(Math.hypot(x, y));
+  if (!cells) return 'C’est le village.';
+  return `À ${cells} cases ${WINDS[WIND_ORDER[(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8]!]} du village · au moins ${countdown(2 * villageTripMs(hall, target, state.world) + 60_000)} aller-retour.`;
 }
 
 /** Not answered yet: sent, waiting for its receipt, or to be sent again. */

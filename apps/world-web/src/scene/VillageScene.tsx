@@ -146,6 +146,10 @@ export interface TerrainHandle {
   groveTrees: (featureId: string) => GroveTreeRow[] | null;
   acceptDeposit: (deposit: StoneDeposit) => void;
   showVillage: () => void;
+  showRegion: () => void;
+  /** While set, a tap on the village or region view chooses a place. */
+  pickDestination: (pick: ((cell: Cell, anchor: ScreenAnchor) => void) | null) => void;
+  markDestination: (cell: Cell | null) => void;
   projectCell: (cell: Cell) => ScreenAnchor | null;
   /** The screen point above one rendered tree of a grove, or null. */
   projectTree: (featureId: string, treeIndex: number) => ScreenAnchor | null;
@@ -326,6 +330,9 @@ export function VillageScene({
       acceptDeposit: (deposit) => sceneRef.current?.acceptDeposit(deposit),
       projectPopulation: (id) => sceneRef.current?.projectPopulation(id) ?? null,
       showVillage: () => sceneRef.current?.showVillage(),
+      showRegion: () => sceneRef.current?.showRegion(),
+      pickDestination: (pick) => sceneRef.current?.setDestinationPick(pick),
+      markDestination: (cell) => sceneRef.current?.markDestination(cell),
       projectCell: (cell) => sceneRef.current?.projectCell(cell) ?? null,
       projectTree: (featureId, treeIndex) => sceneRef.current?.projectTree(featureId, treeIndex) ?? null,
       focusCell: (cell) => sceneRef.current?.focusCell(cell),
