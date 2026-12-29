@@ -74,7 +74,7 @@ Ce qui est exécuté à chaque image doit rester très bon marché : pas de reco
 ## Pour aller plus loin
 
 - Une commande précise, du début à la fin : cherche son code d'erreur (par exemple `'EXPLOITATION_EMPTY'`), il est unique.
-- L'ordre des verrous et les pièges de concurrence : [audit de concurrence](AUDIT-CONCURRENCE-ECONOMIE-2026-10-23.md).
+- L'ordre des verrous et les pièges de concurrence : [audit de concurrence](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-CONCURRENCE-ECONOMIE-2026-10-23.md).
 - La synchronisation V2 en détail : [spec](SPEC-COMMANDES-BORNEES-SYNCHRONISATION-CIBLEE.md).
 - Le catalogue « où trouver… » : [guide développeur](GUIDE-DEVELOPPEUR.md) §7.
 - Des tâches pour débuter : [bons premiers tickets](BONS-PREMIERS-TICKETS.md).

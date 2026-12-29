@@ -95,7 +95,7 @@ corepack pnpm dev               # api + clients en parallèle
 4. **Finalisation** : `villageCommandResult` → `finalizeVillageEconomy` (admissions, réveils) et `reconcileRestHousing`.
 5. **Réponse** : `publishPrivateEffects` publie le journal en **dernière** opération de la transaction et renvoie les effets privés (`ConstructionConfirmationV2`, `ProcessingConfirmationV2`, `VillageCommandConfirmationV2`). Toute écriture métier après la publication est refusée.
 
-Ordre des verrous (voir l'[audit de concurrence](AUDIT-CONCURRENCE-ECONOMIE-2026-10-23.md)) : tâche planifiée → village(s) triés par UUID → verrou consultatif `infrastructure:<world>` → gisements par UUID → lignes locales → flux V2. Ne jamais prendre un village après un gisement.
+Ordre des verrous (voir l'[audit de concurrence](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-CONCURRENCE-ECONOMIE-2026-10-23.md)) : tâche planifiée → village(s) triés par UUID → verrou consultatif `infrastructure:<world>` → gisements par UUID → lignes locales → flux V2. Ne jamais prendre un village après un gisement.
 
 ## 5. Synchronisation V2
 
@@ -164,7 +164,7 @@ Pour faire mesurer le jeu par un tiers sur sa machine, sans extension ni script 
 
 ## 8. Pièges connus
 
-- Un gros village peut dépasser les plafonds V2 (4 096 références par snapshot, 1 024 identifiants par composant pour la plupart des lecteurs) : l'échec donne un 500, puis l'écran « Connexion au village impossible » du client (plus de repli V1). Voir l'[audit sync V2](AUDIT-SYNC-V2-2026-10-23.md).
+- Un gros village peut dépasser les plafonds V2 (4 096 références par snapshot, 1 024 identifiants par composant pour la plupart des lecteurs) : l'échec donne un 500, puis l'écran « Connexion au village impossible » du client (plus de repli V1). Voir l'[audit sync V2](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-SYNC-V2-2026-10-23.md).
 - Les triggers par ligne coûtent cher sur les écritures en masse : préférer une instruction unique (voir 058, 060, 061).
 - Les migrations déployées ne se modifient pas ; une correction est une nouvelle migration.
 - Un test qui partage une transaction de fixture ne peut pas publier puis écrire : la publication V2 est terminale.

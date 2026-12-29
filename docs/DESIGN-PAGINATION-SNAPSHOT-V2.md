@@ -2,7 +2,7 @@
 
 > **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.31.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [synchronisation du village](architecture/village-synchronization.md).
 
-Correctif C3 de [l'audit de la synchro V2](AUDIT-SYNC-V2-2026-10-23.md). Spec : [§7.5, §7.6 et §8.4](SPEC-COMMANDES-BORNEES-SYNCHRONISATION-CIBLEE.md). Inventaire : [section « Audit sync »](INVENTAIRE-SYNC-V2-2026-10-29.md).
+Correctif C3 de [l'audit de la synchro V2](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-SYNC-V2-2026-10-23.md). Spec : [§7.5, §7.6 et §8.4](SPEC-COMMANDES-BORNEES-SYNCHRONISATION-CIBLEE.md). Inventaire : [section « Audit sync »](INVENTAIRE-SYNC-V2-2026-10-29.md).
 
 Aujourd'hui, le snapshot privé d'un village de plus de 4 096 références lève `RangeError` (`readPrivateScopeSnapshot`), traduite en 503 `SYNC_SCOPE_TOO_LARGE` avec `Retry-After`. Le client espace ses relectures, mais le village ne se charge jamais.
 

@@ -79,7 +79,7 @@ Note : « Astra » désigne GPT-6-astra (OpenAI), précisé par Tristan le 4 nov
 | --- | --- | --- |
 | `art-sol/` (9 PNG, retiré du dépôt) | Captures du rendu du jeu au début du projet, GPT-6-sol | Tristan |
 | `blender-elements/` (modèles, scripts, aperçus) | GPT-6-astra (OpenAI) pour V7 et V8, Claude Opus 5.5 via MCP Blender (carré potager, villageois, routes) | READMEs du dossier, Tristan |
-| `docs/references/atlas-rc1-concept-01.png` | Outil intégré imagegen | `docs/CADRAGE-CARTE-ATLAS-RC1.md` |
+| `docs/references/atlas-rc1-concept-01.png` | Outil intégré imagegen | [cadrage de l’atlas](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/CADRAGE-CARTE-ATLAS-RC1.md) |
 | `apps/world-web/public/hud/*.png` | Outil imagegen | `apps/world-web/public/hud/README.md` |
 | Code, tests, specs et textes | Rédigés avec des agents IA (569 commits de Tristan, 2 de « Claude ») | Historique git |
 

@@ -5,8 +5,8 @@ Date : 25 octobre 2026. Base relue : `wip/v2-commandes-bornees`, `d87dc2d`.
 Statut : **spécification proposée ; décisions D1 à D12, entretien et partage des chevaux tranchés par Tristan le 25 octobre ; trois réglages encore ouverts** (section 6.2). Rien n'est implémenté côté serveur. Les études visuelles et le banc de rendu existent (références ci-dessous). Tant qu'une question ouverte n'est pas tranchée, le comportement actuel reste la règle sur ce point.
 
 Documents liés :
-- [voirie et atelier](SPEC-INFRASTRUCTURE-VOIRIE-ATELIER.md) : coûts, réserve prépayée, invariants de routage ;
-- [marché entre joueurs](SPEC-MARCHE-JOUEURS.md) : convois et porteurs ;
+- [voirie et atelier](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-INFRASTRUCTURE-VOIRIE-ATELIER.md) : coûts, réserve prépayée, invariants de routage ;
+- [marché entre joueurs](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-MARCHE-JOUEURS.md) : convois et porteurs ;
 - [refonte navigation et économie](SPEC-REFONTE-NAVIGATION-ECONOMIE.md) : champ de distance, registre des mouvements, processus ;
 - [chantiers animés](SPEC-CHANTIERS-ANIMES-SEQUENCES.md) : séquences, autorité du serveur ;
 - études : [gabarit et revêtements](../blender-elements/routes/README.md), [cheval Quaternius](../blender-elements/chevaux/README.md), [banc squelettes contre texture](../apps/world-web/bench/README.md).

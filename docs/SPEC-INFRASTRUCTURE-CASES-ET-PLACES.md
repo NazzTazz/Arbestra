@@ -2,7 +2,7 @@
 
 Statut : **spécification en cours**. Livrés le 30 octobre et **validés** par Tristan en recette sur le dev le même jour : S1 (serveur et contrats des cases de route, §4.5), S2b puis S2c (outil de pose par case, rendu en thin instances de tuiles, §4.6), S2a (dédoublonnage, routes qui attirent les trajets, §4.7), S2d (cases interdites sautées, §4.8), S4a et S4b (ancrages et accessoires, §5.1-§5.2), S3 (conversion des routes manuelles, migration 076, §7.1). Réserve de recette : la terre tracée à la main était plus épaisse que les routes automatiques ; corrigé sur sol plat (`08d5e37`), le raccord en pente et les routes de pierre qui suivent le terrain sont livrés le 4 novembre, à valider (§4.6). Restent S5 et S6. Statuts : **validé** (décision de Tristan), **proposé** (recommandation à confirmer), **ouvert**, **hors périmètre**.
 
-Remplace, pour la pose des routes, la géométrie en sous-cases de [SPEC-INFRASTRUCTURE-VOIRIE-ATELIER.md](SPEC-INFRASTRUCTURE-VOIRIE-ATELIER.md) §3. Liée à [SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md) (routes charretières de deux cases, usure par case), [SPEC-DEMOLITION.md](SPEC-DEMOLITION.md) et [DECISIONS-DEMOLITION-2026-10-30.md](DECISIONS-DEMOLITION-2026-10-30.md).
+Remplace, pour la pose des routes, la géométrie en sous-cases de [SPEC-INFRASTRUCTURE-VOIRIE-ATELIER.md](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-INFRASTRUCTURE-VOIRIE-ATELIER.md) §3. Liée à [SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md) (routes charretières de deux cases, usure par case), [SPEC-DEMOLITION.md](SPEC-DEMOLITION.md) et [DECISIONS-DEMOLITION-2026-10-30.md](DECISIONS-DEMOLITION-2026-10-30.md).
 
 ## 1. Constat
 

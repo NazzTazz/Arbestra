@@ -7,7 +7,7 @@
 - **Périmètre** : client `apps/world-web` seulement. Aucun changement serveur, contrat, migration ou donnée.
 - **Demande** : Tristan, 10 décembre : « une petite tranche pour réduire le nombre d'objets triés par image ».
 - **Décisions ouvertes** : aucune ne bloque. Deux propositions sont hors tranche (§7).
-- **Suite de** : [audit du rendu en mouvement](AUDIT-RENDU-MOUVEMENT-2026-11-11.md) (P1 à P4, diagnostic du 2 décembre).
+- **Suite de** : [audit du rendu en mouvement](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md) (P1 à P4, diagnostic du 2 décembre).
 
 ## 1. Résultat attendu
 
@@ -157,4 +157,4 @@ Chaque épisode coïncide avec une baisse du compteur de vitesse du processeur e
 - Une seule machine, un seul village, à l'arrêt seulement : le déplacement n'est pas remesuré, le GPU non plus (§7, hausse du GPU entre alpha et staging toujours ouverte).
 - Deux passes par version à sondes égales. La passe à sonde légère (A4) est plus rapide de 5 à 8 ms de callback que A5 et A6, avec un processeur plus rapide au même moment (95 à 102 %) : la part de la sonde par processus dans cet écart n'est pas isolée.
 - Passe A3 écartée : une première sonde par processus (`Get-Process` toutes les 2 s) occupait 0,6 cœur et tenait la cadence à 22 images par seconde.
-- Hors sujet de la tranche, relevé au passage : village prêt en 23 à 39 s sur staging (budget 15 s) et, sur les deux versions, des images de plus de 100 ms après « prêt » (les 5 premières secondes, puis l'image isolée ci-dessus). Voir l'[audit du rendu](AUDIT-RENDU-MOUVEMENT-2026-11-11.md), écran de chargement.
+- Hors sujet de la tranche, relevé au passage : village prêt en 23 à 39 s sur staging (budget 15 s) et, sur les deux versions, des images de plus de 100 ms après « prêt » (les 5 premières secondes, puis l'image isolée ci-dessus). Voir l'[audit du rendu](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-RENDU-MOUVEMENT-2026-11-11.md), écran de chargement.

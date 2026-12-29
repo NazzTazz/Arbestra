@@ -2,7 +2,7 @@
 
 24 décembre 2026, base relue : `1e677a5` (`main`). Statut : **direction et réglages du §2.1 validés par Tristan le 24 décembre ; points du §2.2 proposés ; rien n'est codé.** Le 26 décembre, Tristan a décidé que la tranche A passe **après** la prochaine alpha (§6).
 
-Cette spec remplace, une fois livrée, le tarif fixe de la [spec du marché Oracle](SPEC-MARCHE-ORACLE.md), qui ne reste valable qu'au guichet (E10), et la reprise automatique des annonces de la [spec du marché entre joueurs](SPEC-MARCHE-JOUEURS.md). Le reste de ces deux specs est conservé.
+Cette spec remplace, une fois livrée, le tarif fixe de la [spec du marché Oracle](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-MARCHE-ORACLE.md), qui ne reste valable qu'au guichet (E10), et la reprise automatique des annonces de la [spec du marché entre joueurs](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-MARCHE-JOUEURS.md). Le reste de ces deux specs est conservé.
 
 ## 1. Problème
 

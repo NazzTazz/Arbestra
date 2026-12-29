@@ -1,8 +1,8 @@
 # NOC : observation et exploitation
 
-Évolution **implémentée localement, à revue humaine, non déployée** : [observation d’un village et assistance en direct](../SPEC-NOC-OBSERVATION-VILLAGE.md). Baux d’observation, scène sur l’origine NOC, suivi de caméra et fil d’actions borné. Le [dossier d’implémentation](../IMPLEMENTATION-NOC-OBSERVATION-VILLAGE-2026-10-17.md) distingue les preuves exécutées et les validations restantes.
+Évolution **implémentée localement, à revue humaine, non déployée** : [observation d’un village et assistance en direct](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-NOC-OBSERVATION-VILLAGE.md). Baux d’observation, scène sur l’origine NOC, suivi de caméra et fil d’actions borné. Le [dossier d’implémentation](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/IMPLEMENTATION-NOC-OBSERVATION-VILLAGE-2026-10-17.md) distingue les preuves exécutées et les validations restantes.
 
-15 octobre 2026. Architecture de la [V1 NOC](../SPEC-NOC-V1.md) et du [diagnostic HTTP V1.1](../SPEC-NOC-V1-1-DIAGNOSTIC-HTTP.md). Les preuves de recette et l’état de déploiement figurent dans le [handoff courant](../../SESSION-HANDOFF.md). Ce document décrit le code et les opérations nécessaires ; il ne certifie pas la configuration DNS, TLS ou du proxy public.
+15 octobre 2026. Architecture de la [V1 NOC](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-NOC-V1.md) et du [diagnostic HTTP V1.1](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-NOC-V1-1-DIAGNOSTIC-HTTP.md). Les preuves de recette et l’état de déploiement figurent dans le [handoff courant](../../SESSION-HANDOFF.md). Ce document décrit le code et les opérations nécessaires ; il ne certifie pas la configuration DNS, TLS ou du proxy public.
 
 ## Composants et périmètre
 

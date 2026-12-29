@@ -135,7 +135,7 @@ Le modèle détaillé peut nécessiter une variante distante : aucune performanc
 - `apps/world-web/src/scene/resource-factory.ts` : ancienne carotte du marché, palette de référence.
 - `apps/world-web/src/scene/building-assets.ts` et `building-asset-format.ts` : chaîne des bâtiments .abmesh.gz.
 - `apps/world-web/src/scene/garden-plots.test.ts` et `tests/e2e/garden-plots.spec.ts` : tests existants.
-- `docs/SPEC-TUILES-TERRAIN-JARDIN.md` : sens des images et séparation économie/rendu.
+- [tuiles de terrain et de jardin](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-TUILES-TERRAIN-JARDIN.md) : sens des images et séparation économie/rendu.
 
 Les GLB ne sont **pas** des .abmesh.gz. Le package world-web examiné ne déclare pas `@babylonjs/loaders`. Vérifier l'état courant et choisir explicitement un chargeur glTF aligné sur la version Babylon installée, ou une conversion vers la chaîne existante. Ne pas renommer simplement l'extension.
 Les fichiers sous blender-elements ne sont pas servis automatiquement par Vite : publier les seuls assets nécessaires dans un emplacement public adapté lors de l'intégration.

@@ -40,7 +40,7 @@ Sur une base déjà initialisée, lancer seulement `corepack pnpm dev` : `db:set
 
 ## Inscription et premier village
 
-Le lobby propose **S’inscrire**, puis le choix d’un monde ouvert et les noms du personnage et du village. Le village reprend le modèle conçu par Tristan (mairie, trois maisons en troncs, Jardin sur trois parcelles, chaussées et éclairage), avec 15 habitants, 2 000 bois, 50 carottes, le coffre intact et les Jardins au tiers. Une reprise après création retrouve le même village. Voir la [tranche d’onboarding](./docs/SPEC-ONBOARDING-JOUEUR.md) pour les contrats, tests et limites.
+Le lobby propose **S’inscrire**, puis le choix d’un monde ouvert et les noms du personnage et du village. Le village reprend le modèle conçu par Tristan (mairie, trois maisons en troncs, Jardin sur trois parcelles, chaussées et éclairage), avec 15 habitants, 2 000 bois, 50 carottes, le coffre intact et les Jardins au tiers. Une reprise après création retrouve le même village. Voir la [tranche d’onboarding](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-ONBOARDING-JOUEUR.md) pour les contrats, tests et limites.
 
 ## Tests
 
@@ -69,7 +69,7 @@ Le diagnostic HTTP V1.1 ajoute les raisons actives du statut et les fiches des r
 
 Configurer `ADMIN_ACCOUNT_IDS` avec les UUID des comptes existants explicitement autorisés et `ADMIN_ORIGIN=http://localhost:5175` pour le développement, puis redémarrer l’API. La console utilise une session distincte de celle du jeu ; les emails ne confèrent aucun droit. `corepack pnpm dev` lance aussi le frontend NOC. Il peut être lancé seul par `corepack pnpm --filter @arbestra/admin-web dev`.
 
-La [documentation d’exploitation](docs/architecture/operations.md) décrit les sources et limites des mesures, la configuration HTTPS de `admin.arbestra.world`, le proxy, les permissions et les vérifications. Les métriques runtime couvrent l’instance répondante ; leur historique borné est perdu au redémarrage. Les diagnostics économiques lisent l’état persisté sans déclencher de réconciliation. La [spec V1](docs/SPEC-NOC-V1.md) précise le périmètre et les critères d’acceptation.
+La [documentation d’exploitation](docs/architecture/operations.md) décrit les sources et limites des mesures, la configuration HTTPS de `admin.arbestra.world`, le proxy, les permissions et les vérifications. Les métriques runtime couvrent l’instance répondante ; leur historique borné est perdu au redémarrage. Les diagnostics économiques lisent l’état persisté sans déclencher de réconciliation. La [spec V1](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-NOC-V1.md) précise le périmètre et les critères d’acceptation.
 
 ## Travail avec les agents
 
