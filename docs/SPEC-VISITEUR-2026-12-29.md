@@ -24,7 +24,7 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 - **le jour, le voyageur se promène** dans le village, à huit cases au plus de sa tente ; quand l'hôte la touche, **il arrive en courant** ;
 - **la nuit, il dort dans sa tente**, couché, visible par l'entrée, un feu de camp allumé devant ; quand l'hôte la touche, **il sort** ;
 - toucher un bâtiment pour y envoyer un cartographe choisit **la case libre la plus proche** ;
-- **aucun point cardinal dans les textes** : la carte tourne et le monde est un tore. Le récit du repas donne la distance, et un bouton « Regarder par là » tourne la caméra dans la bonne direction.
+- **aucun point cardinal dans les textes** : la carte tourne et le monde est un tore. Le récit du repas donne la distance, et un bouton « Regarder par là » descend la caméra près du campement et la tourne vers l'horizon, dans la bonne direction.
 
 Le reste de cette page est **proposé**.
 

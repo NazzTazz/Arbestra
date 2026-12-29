@@ -226,6 +226,8 @@ function sameInputs(previous: readonly unknown[], next: readonly unknown[]): boo
 /** Surface tint of water, under its ripples; multiplied by the material alpha. */
 export const WATER_SURFACE_VEIL = 'rgba(78, 140, 196, 0.5)';
 
+/** Looking far away: near the ground, as low as the zoom allows (#updateCameraProfile). */
+const LOOKOUT_VIEW = { radius: 9, beta: 1.35 };
 export class BabylonVillageScene {
   readonly #engine: Engine;
   readonly #scene: Scene;
@@ -1407,7 +1409,7 @@ export class BabylonVillageScene {
       Object.defineProperty(canvas, 'arbestraTreeScreens', { configurable: true, value: () => this.#treeScreens() });
       Object.defineProperty(canvas, 'arbestraFocusCell', {
         configurable: true,
-        value: (cell: Cell) => this.focusCell(cell),
+        value: (cell: Cell, towards?: { x: number; y: number }) => this.focusCell(cell, towards),
       });
       // Where to press for a cell outside the village, whose `cellScreens` lists only its own.
       Object.defineProperty(canvas, 'arbestraProjectCell', {
@@ -5550,7 +5552,8 @@ export class BabylonVillageScene {
   public releaseTerrain(keys: readonly string[]): void {
     this.#store?.release(keys);
   }
-  /** `towards`: also turn until this direction of the map is straight ahead. */
+  /** `towards`: also turn until this direction of the map is straight ahead, and come down
+   * close to the ground: from higher up, the zoom keeps the view on the village. */
   public focusCell(cell: Cell, towards?: { x: number; y: number }): void {
     const from = this.viewCenter();
     if (!from || this.#mode !== 'village' || this.#arrival || this.#flyover || this.#transition.active) return;
@@ -5569,7 +5572,12 @@ export class BabylonVillageScene {
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 650,
       radius: this.#camera.radius,
       height: this.#camera.target.y,
-      ...(towards ? { turn: { from: this.#camera.alpha, by: turnTowards(this.#camera.alpha, towards) } } : {}),
+      ...(towards
+        ? {
+            turn: { from: this.#camera.alpha, by: turnTowards(this.#camera.alpha, towards) },
+            close: { ...LOOKOUT_VIEW, fromBeta: this.#camera.beta },
+          }
+        : {}),
     };
   }
   #updateCameraFocus(now: number): void {

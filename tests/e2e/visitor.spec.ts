@@ -194,7 +194,14 @@ test('un visiteur campe, partage un repas et laisse un récit', async ({ page, i
   await page.screenshot({ path: info.outputPath('repas.png') });
   await sheet.getByRole('button', { name: 'Regarder par là' }).click();
   await expect(sheet).toBeHidden();
-  await page.waitForTimeout(1500);
+  // Down by the tent and up to the horizon: from higher, only the village shows.
+  await expect
+    .poll(() =>
+      page
+        .getByTestId('village-canvas')
+        .evaluate((element) => (JSON.parse(element.dataset.camera ?? '[]') as number[])[1] ?? 0),
+    )
+    .toBeGreaterThan(1.3);
   await page.screenshot({ path: info.outputPath('par-la.png') });
   await grimoire(page);
   await expect(page.getByText('Un visiteur à table')).toBeVisible();
