@@ -25,10 +25,14 @@ type Aim = 'bed' | 'stand' | 'stroll';
 /** How far from its tent a visitor goes, in cells. */
 export const STROLL = 8;
 const WALK = 0.8;
+const BENT = 1;
+/** Seconds. */
+const LIE_DOWN = 1.1,
+  GET_UP = 0.7;
 const RUN = { slowest: 3, fastest: 6.5, seconds: 3.5 };
 /** From the bed to the first cell: out by the door, between the map and the ropes, round the fire. */
 const ACCESS: readonly Node[] = [
-  [0, 0],
+  [0, 0.15],
   [0.12, 0.7],
   [0.48, 1.08],
   [0.05, 1.55],
@@ -82,8 +86,8 @@ export class VisitorWalk {
   x = 0;
   z = 0;
   yaw = 0.35;
-  /** Asleep in its tent. */
-  asleep = false;
+  /** From standing (0) to on its back in its tent (1), its head by the door: its host sees it asleep. */
+  lying = 0;
   /** How high a stride lifts it. */
   lift = 0;
   #aim: Aim | null = null;
@@ -115,6 +119,10 @@ export class VisitorWalk {
       this.#from = ACCESS[aim === 'bed' ? BED : STAND]!;
       this.x = this.#from.x;
       this.z = this.#from.z;
+      if (aim === 'bed') {
+        this.lying = 1;
+        this.yaw = Math.PI;
+      }
       this.#aim = aim;
       this.#until = now + 1500;
     } else if (aim !== this.#aim) {
@@ -127,17 +135,21 @@ export class VisitorWalk {
     if (aim === 'stroll' && !this.#path.length && now >= this.#until) this.#go(aim, now, ground);
 
     const waiting = aim === 'bed' && now < this.#until;
-    const moved = waiting ? 0 : this.#advance(this.#speed * seconds);
+    // It lies down once in, its back to the door, and gets up before it leaves.
+    const inBed = !this.#path.length && this.#from.step === BED;
+    if (inBed && Math.cos(this.yaw) < -0.99) this.lying = Math.min(1, this.lying + seconds / LIE_DOWN);
+    else if (this.#path.length && !waiting) this.lying = Math.max(0, this.lying - seconds / GET_UP);
+    if (inBed) this.#turn(Math.PI, seconds);
+    const moved = waiting || this.lying ? 0 : this.#advance(this.#speed * seconds);
     this.#moving = moved > 0;
     if (moved && !this.#path.length) this.#until = now + 4000 + 7000 * this.#draw();
-    this.asleep = !this.#path.length && this.#from.step === BED;
     this.#stride += moved * (this.#speed > WALK ? 4.5 : 6.3);
     this.lift = moved && this.#speed > WALK ? 0.05 * Math.abs(Math.sin(this.#stride)) : 0;
     if (!moved && aim === 'stand') this.#turn(facing, seconds);
   }
 
   pose(rest: Pose, out: Pose): Pose {
-    if (!this.#moving) return Object.assign(out, rest);
+    if (!this.#moving) return this.#bend(Object.assign(out, rest));
     const running = this.#speed > WALK;
     walkPose(this.#stride, false, out);
     if (running) {
@@ -147,8 +159,12 @@ export class VisitorWalk {
       out.bR = out.bR * 1.8 - 0.5;
       out.buste = 0.22;
     }
-    // Under the canvas, it bends.
-    if (this.z < 0.9 && Math.abs(this.x) < 0.5) out.buste = 0.5;
+    return this.#bend(out);
+  }
+  /** Under the canvas, its head stays below the ridge. */
+  #bend(out: Pose): Pose {
+    if (Math.abs(this.x) > 0.5 || this.z < -0.5 || this.z > 1.05) return out;
+    out.buste = Math.max(out.buste, BENT * Math.min(1, (1.05 - this.z) / 0.3));
     return out;
   }
 

@@ -34,7 +34,7 @@ describe('VisitorWalk', () => {
         here = `${walk.x}:${walk.z}`;
       expect(house(...cell)).toBe(false);
       expect(Math.max(...cell.map(Math.abs))).toBeLessThanOrEqual(STROLL);
-      expect(walk.asleep).toBe(false);
+      expect(walk.lying).toBe(0);
       seen.add(cell.join());
       frames++;
       if (here === last) still++;
@@ -73,18 +73,40 @@ describe('VisitorWalk', () => {
     const walk = new VisitorWalk(3),
       clock = { now: 0 };
     play(walk, clock, 2, { night: true });
-    expect(walk.asleep).toBe(true);
+    expect(walk.lying).toBe(1);
     play(walk, clock, 3, { night: true, called: true });
-    expect([walk.asleep, walk.x, walk.z]).toEqual([false, 0.48, 1.08]);
+    expect([walk.lying, walk.x, walk.z]).toEqual([0, 0.48, 1.08]);
     play(walk, clock, 1, { night: true });
-    expect([walk.asleep, walk.x]).toEqual([false, 0.48]);
+    expect([walk.lying, walk.x]).toEqual([0, 0.48]);
     play(walk, clock, 4, { night: true });
-    expect(walk.asleep).toBe(true);
+    expect(walk.lying).toBe(1);
     // Morning, then nightfall in the middle of a walk: home, whatever the way.
     play(walk, clock, 25, {});
-    expect(walk.asleep).toBe(false);
+    expect(walk.lying).toBe(0);
     play(walk, clock, 80, { night: true });
-    expect(walk.asleep).toBe(true);
+    expect(walk.lying).toBe(1);
+  });
+
+  it('bends under its canvas, and nowhere else', () => {
+    const walk = new VisitorWalk(3),
+      clock = { now: 0 },
+      rest = { bL: 0, bR: 0, jL: 0, jR: 0, buste: 0.04, yaw: 0 },
+      pose = { ...rest };
+    let inside = 0;
+    const look = () => {
+      walk.pose(rest, pose);
+      // From the hips up, hat included, it is 0.54 tall: the canvas is 0.93 high along its ridge.
+      if (Math.abs(walk.x) < 0.3 && Math.abs(walk.z) < 0.7) {
+        inside++;
+        expect(0.215 + 0.54 * Math.cos(pose.buste)).toBeLessThan(0.55);
+      } else if (Math.hypot(walk.x, walk.z) > 1.1) expect(pose.buste).toBeLessThan(0.3);
+    };
+    play(walk, clock, 2, { night: true }, look);
+    play(walk, clock, 4, { night: true, called: true }, look);
+    play(walk, clock, 200, {}, look);
+    play(walk, clock, 60, { night: true }, look);
+    expect(walk.lying).toBe(1);
+    expect(inside).toBeGreaterThan(100);
   });
 
   it('asks about the ground only when a walk starts, once a cell', () => {
@@ -113,7 +135,7 @@ describe('VisitorWalk', () => {
     expect(Math.hypot(walk.x - x, walk.z - z)).toBeLessThan(CELL_UNITS);
     // Called or at night, it still gets home.
     play(walk, clock, 60, { ground: shut, night: true });
-    expect(walk.asleep).toBe(true);
+    expect(walk.lying).toBe(1);
     play(walk, clock, 30, { ground: shut });
     expect(Math.hypot(walk.x, walk.z)).toBeLessThanOrEqual(CELL_UNITS);
   });

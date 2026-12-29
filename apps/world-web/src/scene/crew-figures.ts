@@ -251,19 +251,26 @@ export class CrewFigures {
     mesh.setEnabled(false);
   }
 
-  /** A builder of this frame, in scene coordinates, turned by `yaw`. */
-  add(at: { x: number; y: number; z: number }, yaw: number, pose: Pose, look: FigureLook, held: Held): void {
+  /** A builder of this frame, in scene coordinates, turned by `yaw`; `tilt`: backwards, a quarter turn on its back. */
+  add(at: { x: number; y: number; z: number }, yaw: number, pose: Pose, look: FigureLook, held: Held, tilt = 0): void {
     const matrix = 16 * this.#count,
       own = 4 * this.#count,
       m = this.#matrices,
       cos = Math.cos(yaw),
-      sin = Math.sin(yaw);
+      sin = Math.sin(yaw),
+      upright = Math.cos(tilt),
+      back = Math.sin(tilt);
     if (matrix >= m.length) return;
     this.#count++;
-    m[matrix] = m[matrix + 10] = cos;
+    m[matrix] = cos;
     m[matrix + 2] = -sin;
-    m[matrix + 8] = sin;
-    m[matrix + 5] = m[matrix + 15] = 1;
+    m[matrix + 4] = -back * sin;
+    m[matrix + 5] = upright;
+    m[matrix + 6] = -back * cos;
+    m[matrix + 8] = upright * sin;
+    m[matrix + 9] = back;
+    m[matrix + 10] = upright * cos;
+    m[matrix + 15] = 1;
     m[matrix + 12] = at.x;
     m[matrix + 13] = at.y;
     m[matrix + 14] = at.z;

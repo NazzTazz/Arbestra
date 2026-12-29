@@ -10,7 +10,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { CrewFigures, FEET, Held, type FigureMaterials } from './crew-figures';
 import { VillageBraziers } from './village-braziers';
 import { VisitorWalk, type WalkGround } from './visitor-walk';
-import { newPose } from './worker-gestures';
+import { ease, newPose } from './worker-gestures';
 
 /** blender-elements/tente/assets/tente.glb, named after its content. */
 export const TENT_URL = '/visitors/tente-c065b8575d9b87f1.glb';
@@ -23,6 +23,8 @@ const CAPACITY = 3;
 const FIRE = { x: 0.5, z: 1.62 };
 /** The canvas lets the lantern through: seen at night without a light to compute. */
 const NIGHT_GLOW = 0.16;
+/** Hips above the ground, once on its back. */
+const LYING = 0.13;
 const REST = { bL: 0.12, bR: -0.18, jL: 0, jR: 0, buste: 0.04, yaw: 0 };
 
 type Cell = { cellX: number; cellY: number };
@@ -318,11 +320,14 @@ export class VisitorCamps {
       const x = at.x + walk.x,
         z = at.z + walk.z;
       walk.step(now, seconds, night, id === this.#called, eye ? Math.atan2(eye.x - x, eye.z - z) : 0, ground);
-      if (walk.asleep) continue;
       this.#at.x = at.x + walk.x;
       this.#at.z = at.z + walk.z;
-      this.#at.y = (this.#village!.height(this.#at.x, this.#at.z) ?? at.y) + FEET + walk.lift;
-      this.#figures.add(this.#at, walk.yaw, walk.pose(REST, this.#pose), look(id), Held.Nothing);
+      const lying = ease(walk.lying),
+        pose = walk.pose(REST, this.#pose);
+      // Asleep, it breathes.
+      pose.buste += (0.04 + 0.03 * Math.sin(now / 700) - pose.buste) * lying;
+      this.#at.y = (this.#village!.height(this.#at.x, this.#at.z) ?? at.y) + FEET + (LYING - FEET) * lying + walk.lift;
+      this.#figures.add(this.#at, walk.yaw, pose, look(id), Held.Nothing, (lying * Math.PI) / 2);
     }
     this.#figures.flush();
   }

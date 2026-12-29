@@ -128,20 +128,28 @@ describe('VisitorCamps', () => {
     for (let now = 0; now < 5000; now += 16) camps.animate(now, true);
     expect(flames().isStarted()).toBe(true);
     expect(hearths()).toEqual([hearth]);
-    // At night it sleeps in its tent, and comes out while its host reads its sheet.
-    const drawn = () => scene.getMeshByName('construction-crews')!.isEnabled();
+    // At night it sleeps in its tent, on its back, its head by the door; it comes out while its host
+    // reads its sheet.
+    const { matrixData } = traveller._thinInstanceDataStorage,
+      up = () => Array.from(matrixData.slice(4, 7), (v) => Math.round(v * 100) / 100 + 0),
+      lying = () => {
+        expect(up()).toEqual([0, 0, 1]);
+        // Under the canvas, above the ground, behind the entrance.
+        expect(matrixData[13]).toBeCloseTo(1.13);
+        expect(matrixData[14]! + 0.54 - 7).toBeLessThan(0.75);
+      };
     let now = 5000;
     const wait = (ms: number) => {
       for (const end = now + ms; now < end; now += 16) camps.animate(now, true);
     };
     wait(8000);
-    expect(drawn()).toBe(false);
+    lying();
     camps.call('a');
     wait(3000);
-    expect(drawn()).toBe(true);
+    expect(up()).toEqual([0, 1, 0]);
     camps.call(null);
     wait(6000);
-    expect(drawn()).toBe(false);
+    lying();
     camps.update('moved', state, null, true, 0, village);
     expect(place).toHaveBeenCalledTimes(2);
     camps.setCamps([]);
