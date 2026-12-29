@@ -9,15 +9,15 @@ import {
   REGIONAL_WATER_HEIGHT,
   RegionalOverview,
 } from './terrain-overview-view';
-import { WorldSpace } from './world-space';
+import { delta, WorldSpace } from './world-space';
 
 /** A flat world whose regional means stand at elevation 20 (0.22 units). */
-function fixture(center = 512, size = 1024) {
+function fixture(center = 512, size = 1024, { height = size, centerY = 512 } = {}) {
   const engine = new NullEngine(),
     scene = new Scene(engine),
     grid = 64;
   const data = {
-    world: { id: 'w', generationVersion: 3, widthCells: size, heightCells: size, chunkSize: 32 },
+    world: { id: 'w', generationVersion: 3, widthCells: size, heightCells: height, chunkSize: 32 },
     gridWidth: grid,
     gridHeight: grid,
     meanElevations: new Array(grid * grid).fill(20),
@@ -25,9 +25,9 @@ function fixture(center = 512, size = 1024) {
     rockCoverage: new Array(grid * grid).fill(0),
   } as unknown as TerrainOverview;
   const overview = new RegionalOverview(scene),
-    space = new WorldSpace(size, size, { cellX: 512 % size, cellY: 512 % size });
+    space = new WorldSpace(size, height, { cellX: 512 % size, cellY: 512 % height });
   overview.set(data);
-  overview.update(space, { cellX: center, cellY: 512 });
+  overview.update(space, { cellX: center, cellY: centerY });
   const heights = () => {
     const p = overview.mesh!.getVerticesData('position')!;
     return Array.from({ length: p.length / 3 }, (_, i) => ({ x: p[i * 3]!, y: p[i * 3 + 1]!, z: p[i * 3 + 2]! }));
@@ -225,5 +225,134 @@ it('spreads a whole refit over frames within its sample budget, and costs O(1) o
   } finally {
     f.dispose();
     full.dispose();
+  }
+});
+
+// Across a seam the sheet moves by two blocks, not by the width of the world (RC1: 512 × 256, 31 blocks).
+it.each([
+  ['x', { cellX: 496, cellY: 128 }, { cellX: 0, cellY: 128 }],
+  ['y', { cellX: 256, cellY: 240 }, { cellX: 256, cellY: 0 }],
+] as const)(
+  'keeps the fitted sheet across the %s seam of the torus, reading only the blocks entering',
+  (_, from, to) => {
+    const at = (cell: typeof from | typeof to) => fixture(cell.cellX, 512, { height: 256, centerY: cell.cellY });
+    const f = at(from),
+      fresh = at(to);
+    // Detailed ground streamed on both sides of the seam, with a hollow on it.
+    const ground = (x: number, y: number) => {
+      const d = Math.hypot(delta(x, to.cellX, 512), delta(y, to.cellY, 256));
+      return d <= 32 ? land(d < 12 ? 0 : 0.6) : null;
+    };
+    const chunk = (x: number, y: number) => Math.floor(x / 32) * 100 + Math.floor(y / 32);
+    try {
+      f.overview.fitGround(ground, 1, 0, chunk);
+      const first = f.overview.groundSamples;
+      f.overview.update(f.space, to);
+      expect(f.overview.mesh!.isEnabled()).toBe(true);
+      // Before anything is read: already the sheet fitted there from scratch.
+      fresh.overview.fitGround(ground, 1, 0, chunk);
+      expect(f.heights()).toEqual(fresh.heights());
+      f.overview.fitGround(ground, 1, 10, chunk);
+      // Two rows or columns of 31 blocks enter, at most 5 probes and 81 samples each.
+      expect(f.overview.groundSamples).toBeGreaterThan(0);
+      expect(f.overview.groundSamples).toBeLessThanOrEqual(2 * 31 * 86);
+      expect(f.overview.groundSamples).toBeLessThan(first / 4);
+      expect(f.heights()).toEqual(fresh.heights());
+    } finally {
+      f.dispose();
+      fresh.dispose();
+    }
+  },
+);
+
+/** Mean of R + G + B over the vertex colours. */
+const brightness = (colors: ArrayLike<number>) => {
+  let sum = 0;
+  for (let i = 0; i < colors.length; i += 4) sum += colors[i]! + colors[i + 1]! + colors[i + 2]!;
+  return sum / (colors.length / 4);
+};
+const colours = (f: ReturnType<typeof fixture>) => Array.from(f.overview.mesh!.getVerticesData('color')!);
+
+/** Lights the sheet at its darkest phase, then records the brightness of every colour upload that follows. */
+function atNight(f: ReturnType<typeof fixture>) {
+  const unlit = brightness(colours(f));
+  let night = 0,
+    lit = Infinity;
+  for (let k = 0; k < 32; k++) {
+    f.overview.updateLighting((k / 32) * 2 * Math.PI, k * 1000);
+    const value = brightness(colours(f));
+    if (value < lit) [night, lit] = [(k / 32) * 2 * Math.PI, value];
+  }
+  f.overview.updateLighting(night, 40_000);
+  expect(lit).toBeLessThan(unlit * 0.6);
+  const sent: number[] = [],
+    mesh = f.overview.mesh!,
+    send = mesh.updateVerticesData.bind(mesh);
+  mesh.updateVerticesData = (kind, data, ...rest) => {
+    if (kind === 'color') sent.push(brightness(data));
+    return send(kind, data, ...rest);
+  };
+  return { night, lit, sent };
+}
+
+it('sends a lit sheet on a camera step, never the unlit colours', () => {
+  const f = fixture(),
+    fresh = fixture(528);
+  try {
+    const { night, lit, sent } = atNight(f);
+    f.overview.update(f.space, { cellX: 528, cellY: 512 });
+    expect(sent).toHaveLength(1);
+    expect(Math.abs(sent[0]! / lit - 1)).toBeLessThan(0.05);
+    // What a sheet lit there from scratch shows.
+    fresh.overview.updateLighting(night, 1000);
+    expect(colours(f)).toEqual(colours(fresh));
+    // The step has just lit the sheet: the scene's cadence restarts, so a step costs one relight.
+    f.overview.updateLighting(night + 0.001, 40_200);
+    f.overview.updateLighting(night + 0.001, 40_500);
+    expect(sent).toHaveLength(1);
+    f.overview.updateLighting(night + 0.001, 40_700);
+    expect(sent).toHaveLength(2);
+    // Nothing to send at an unchanged phase; a new one still relights.
+    f.overview.updateLighting(night + 0.001, 50_000);
+    expect(sent).toHaveLength(2);
+    f.overview.updateLighting(night + Math.PI, 51_000);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).not.toBe(sent[1]);
+    // A sheet laid out again is lit from the start, with the last phase the scene gave.
+    f.overview.updateLighting(night, 52_000);
+    f.overview.clear();
+    f.overview.set(f.data);
+    f.overview.update(f.space, { cellX: 528, cellY: 512 });
+    expect(colours(f)).toEqual(colours(fresh));
+  } finally {
+    f.dispose();
+    fresh.dispose();
+  }
+});
+
+it('sends a lit sheet when the vegetation comes back, never the unlit colours', () => {
+  const f = fixture(),
+    fresh = fixture();
+  try {
+    const { night, lit, sent } = atNight(f);
+    const grid = f.data.gridWidth;
+    // Sparse woodland: the recolouring alone moves the brightness by a few percent.
+    const vegetation = {
+      world: f.data.world,
+      gridWidth: grid,
+      gridHeight: grid,
+      woodlandCoverage: new Array(grid * grid).fill(32),
+    } as unknown as TerrainVegetationOverview;
+    f.overview.set(f.data, vegetation);
+    expect(sent).toHaveLength(1);
+    expect(Math.abs(sent[0]! / lit - 1)).toBeLessThan(0.05);
+    fresh.overview.set(fresh.data, vegetation);
+    fresh.overview.updateLighting(night, 1000);
+    expect(colours(f)).toEqual(colours(fresh));
+    f.overview.updateLighting(night, 50_000);
+    expect(sent).toHaveLength(1);
+  } finally {
+    f.dispose();
+    fresh.dispose();
   }
 });

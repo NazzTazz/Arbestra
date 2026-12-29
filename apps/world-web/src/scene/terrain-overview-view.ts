@@ -11,7 +11,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Scene } from '@babylonjs/core/scene';
 import type { Engine } from '@babylonjs/core/Engines/engine';
 import type { TerrainOverview, TerrainVegetationOverview, TravelCell } from '@arbestra/contracts';
-import { CELL_UNITS, normalize, type WorldSpace } from './world-space';
+import { CELL_UNITS, delta, normalize, type WorldSpace } from './world-space';
 import { CosmologyWorld } from './cosmology-world';
 import { TAU, illumination } from './cosmology';
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation';
@@ -115,6 +115,8 @@ export class RegionalOverview {
   #subdivisions = 0;
   #lightAt = 0;
   #lastLightPhase = NaN;
+  /** The phase of the scene's last updateLighting call, kept across sheets (NaN: none yet). */
+  #phase = NaN;
   /** Canonical cell of each vertex, and its height from the regional means. */
   #vertexCells: Float64Array | null = null;
   #baseHeights: Float32Array | null = null;
@@ -170,10 +172,8 @@ export class RegionalOverview {
       colors[v * 4 + 1] = g / 255;
       colors[v * 4 + 2] = b / 255;
     }
-    this.#litColors!.set(colors);
+    this.#shade();
     this.#mesh!.updateVerticesData('color', this.#litColors!);
-    this.#lightAt = 0;
-    this.#lastLightPhase = NaN;
     this.#buildMasses();
   }
   /**
@@ -194,8 +194,9 @@ export class RegionalOverview {
       step = extent / n,
       count = (n + 1) * (n + 1);
     // A shift by whole blocks keeps the fit (NaN after set(): a new geography or a first sheet).
-    const di = (cx - this.#centerX) / step,
-      dj = (cy - this.#centerY) / step;
+    // Measured the short way round: across a seam the sheet moves by a few blocks, not by the world.
+    const di = delta(cx, this.#centerX, data.world.widthCells) / step,
+      dj = delta(cy, this.#centerY, data.world.heightCells) / step;
     const keep =
       extent === this.#extent &&
       n === this.#subdivisions &&
@@ -210,8 +211,6 @@ export class RegionalOverview {
     this.#centerY = cy;
     this.#extent = extent;
     this.#subdivisions = n;
-    this.#lightAt = 0;
-    this.#lastLightPhase = NaN;
     const positions = reuse ? this.#positions! : new Float32Array(count * 3),
       colors = reuse ? this.#baseColors! : new Float32Array(count * 4),
       cells = reuse ? this.#vertexCells! : new Float64Array(count * 2),
@@ -264,8 +263,10 @@ export class RegionalOverview {
       this.#queueHead = 0;
     }
     this.#groundRevision = NaN; // a moved sheet is fitted at once, not throttled
-    if (reuse) this.#litColors!.set(colors);
-    else this.#litColors = new Float32Array(colors);
+    if (!reuse) this.#litColors = new Float32Array(colors); // alpha included
+    this.#shade();
+    // A step has just lit the sheet: the scene's cadence restarts from its next call.
+    if (!Number.isNaN(this.#phase)) this.#lightAt = NaN;
     if (reuse) {
       const mesh = this.#mesh!;
       mesh.position.set(0, 0, 0);
@@ -505,6 +506,9 @@ export class RegionalOverview {
     this.#queueHead = 0;
   }
   updateLighting(phase: number, now: number): void {
+    this.#phase = phase;
+    // Lit by a step since the last call: the cadence restarts here.
+    if (Number.isNaN(this.#lightAt)) this.#lightAt = now + 400;
     if (
       !this.#mesh ||
       !this.#data ||
@@ -514,7 +518,21 @@ export class RegionalOverview {
       phase === this.#lastLightPhase
     )
       return;
+    this.#shade();
     this.#lightAt = now + 400;
+    this.#mesh.updateVerticesData('color', this.#litColors);
+  }
+  /**
+   * Writes the lit colours from the base ones, at the last phase the scene gave
+   * (the base ones until it gave one). A sheet moved or recoloured is uploaded
+   * lit: unlit, it flashed two to three times brighter until the next call.
+   */
+  #shade(): void {
+    const data = this.#data!,
+      baseColors = this.#baseColors!,
+      litColors = this.#litColors!,
+      phase = this.#phase;
+    if (Number.isNaN(phase)) return litColors.set(baseColors);
     this.#lastLightPhase = phase;
     // A bounded canonical lattice, independent of which detailed chunks are resident.
     const size = 16,
@@ -526,11 +544,7 @@ export class RegionalOverview {
         field[j * (size + 1) + i] =
           0.34 +
           0.66 *
-            illumination(
-              (x / this.#data.world.widthCells) * TAU,
-              (y / this.#data.world.heightCells) * TAU + Math.PI,
-              phase,
-            ).direct;
+            illumination((x / data.world.widthCells) * TAU, (y / data.world.heightCells) * TAU + Math.PI, phase).direct;
       }
     for (let j = 0; j <= this.#subdivisions; j++)
       for (let i = 0; i <= this.#subdivisions; i++) {
@@ -545,9 +559,8 @@ export class RegionalOverview {
         const bottom = field[a + size + 1]! * (1 - fx) + field[a + size + 2]! * fx;
         const light = top * (1 - fy) + bottom * fy,
           index = (j * (this.#subdivisions + 1) + i) * 4;
-        for (let c = 0; c < 3; c++) this.#litColors[index + c] = this.#baseColors[index + c]! * light;
+        for (let c = 0; c < 3; c++) litColors[index + c] = baseColors[index + c]! * light;
       }
-    this.#mesh.updateVerticesData('color', this.#litColors);
   }
   dispose(): void {
     this.#mesh?.dispose(false, false);
