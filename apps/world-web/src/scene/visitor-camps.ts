@@ -9,6 +9,8 @@ import type { Material } from '@babylonjs/core/Materials/material';
 import type { Scene } from '@babylonjs/core/scene';
 import { CrewFigures, FEET, Held, type FigureMaterials } from './crew-figures';
 import { VillageBraziers } from './village-braziers';
+import { VisitorWalk, type WalkGround } from './visitor-walk';
+import { newPose } from './worker-gestures';
 
 /** blender-elements/tente/assets/tente.glb, named after its content. */
 export const TENT_URL = '/visitors/tente-c065b8575d9b87f1.glb';
@@ -16,8 +18,6 @@ export const TENT_URL = '/visitors/tente-c065b8575d9b87f1.glb';
 const REACH = 8;
 /** Visitors a village receives at once, on the server. */
 const CAPACITY = 3;
-/** The place kept free by the model, in front of the entrance, left of the map. */
-const STANDS = { x: 0.48, z: 1.08 };
 /** The camp fire: in front of the traveller, clear of the map and of the ropes. It lights the
  * traveller at night (Tristan, 29 December). */
 const FIRE = { x: 0.5, z: 1.62 };
@@ -29,6 +29,23 @@ type Cell = { cellX: number; cellY: number };
 export interface CampView {
   id: string;
   cell: Cell;
+}
+/** What the camps ask of the village. */
+export interface CampGround {
+  /** Where a tent stands, in scene units, and the cell it is on. */
+  place(camp: CampView): { x: number; y: number; z: number; cell: Cell };
+  /** Nothing is built, grows or flows on this cell: a visitor may walk there. */
+  walkable(cell: Cell): boolean;
+  road(cell: Cell): boolean;
+  height(x: number, z: number): number | null;
+  world(): World;
+}
+interface Camp {
+  id: string;
+  cell: Cell;
+  at: { x: number; y: number; z: number };
+  walk: VisitorWalk;
+  ground: WalkGround;
 }
 type World = { widthCells: number; heightCells: number };
 
@@ -175,6 +192,12 @@ export class VisitorCamps {
   #camps: readonly CampView[] = [];
   #placed: unknown[] = [];
   #loads = 0;
+  #village: CampGround | null = null;
+  #standing: Camp[] = [];
+  #called: string | null = null;
+  #last = 0;
+  readonly #pose = newPose();
+  readonly #at = { x: 0, y: 0, z: 0 };
 
   constructor(
     private readonly scene: Scene,
@@ -214,21 +237,20 @@ export class VisitorCamps {
     );
   }
 
-  /** `ground`, `state` and `roads`: what the places depend on; `place`: called for each camp only when it changes. */
-  update(
-    ground: string,
-    state: unknown,
-    roads: unknown,
-    shown: boolean,
-    night: number,
-    place: (camp: CampView) => { x: number; y: number; z: number },
-  ): void {
+  /** The visitor whose sheet its host is reading: it comes to its tent, or out of it. */
+  call(id: string | null): void {
+    this.#called = id;
+  }
+
+  /** `ground`, `state` and `roads`: what the places depend on; `village.place`: called for each camp only when it changes. */
+  update(ground: string, state: unknown, roads: unknown, shown: boolean, night: number, village: CampGround): void {
     if (!this.#source) return;
     const glow = night * NIGHT_GLOW;
     if (this.#material && this.#material.emissiveColor.r !== glow) this.#material.emissiveColor.set(glow, glow, glow);
     const inputs = [this.#camps, ground, state, roads, shown, this.#loads];
     if (inputs.every((value, i) => value === this.#placed[i])) return;
     this.#placed = inputs;
+    this.#village = village;
     const camps = shown ? this.#camps : [],
       fires: Array<{ x: number; y: number; z: number; seed: number; renderKey: string }> = [];
     while (this.#tents.length < camps.length) {
@@ -236,11 +258,13 @@ export class VisitorCamps {
       tent.isPickable = true;
       this.#tents.push(tent);
     }
+    const before = this.#standing;
+    this.#standing = [];
     this.#tents.forEach((tent, i) => {
       const camp = camps[i];
       tent.setEnabled(camp !== undefined);
       if (!camp) return;
-      const at = place(camp);
+      const at = village.place(camp);
       tent.position.copyFromFloats(at.x, at.y, at.z);
       tent.metadata = { visitorId: camp.id };
       fires.push({
@@ -250,21 +274,57 @@ export class VisitorCamps {
         seed: look(camp.id).skin / 3,
         renderKey: `camp:${camp.id}`,
       });
-      this.#figures!.add(
-        { x: at.x + STANDS.x, y: at.y + FEET, z: at.z + STANDS.z },
-        0.35,
-        REST,
-        look(camp.id),
-        Held.Nothing,
-      );
+      this.#standing.push(this.#settle(camp.id, at, village, before));
     });
-    this.#figures!.flush();
     this.#fires!.updatePoints(fires);
   }
 
-  /** Every frame: the flames, only at night. */
+  /** The walk goes on while the tent stays where it is. */
+  #settle(id: string, at: ReturnType<CampGround['place']>, village: CampGround, before: readonly Camp[]): Camp {
+    const { cell } = at,
+      same = before.find((c) => c.id === id && c.cell.cellX === cell.cellX && c.cell.cellY === cell.cellY);
+    if (same) {
+      same.at = at;
+      same.walk.check(same.ground);
+      return same;
+    }
+    const world = village.world(),
+      wrap = (value: number, size: number) => ((value % size) + size) % size,
+      there = (dx: number, dy: number): Cell => ({
+        cellX: wrap(cell.cellX + dx, world.widthCells),
+        cellY: wrap(cell.cellY + dy, world.heightCells),
+      }),
+      tentOn = (c: Cell) => this.#standing.some((o) => o.cell.cellX === c.cellX && o.cell.cellY === c.cellY);
+    return {
+      id,
+      cell,
+      at,
+      walk: new VisitorWalk(hashed(id)),
+      ground: {
+        walkable: (dx, dy) => !tentOn(there(dx, dy)) && village.walkable(there(dx, dy)),
+        road: (dx, dy) => village.road(there(dx, dy)),
+      },
+    };
+  }
+
+  /** Every frame: the flames, only at night, and the visitors about. */
   animate(now: number, night: boolean): void {
     this.#fires?.animate(now, night, 1);
+    const seconds = Math.min(0.1, Math.max(0, now - this.#last) / 1000),
+      eye = this.scene.activeCamera?.globalPosition;
+    this.#last = now;
+    if (!this.#figures) return;
+    for (const { id, at, walk, ground } of this.#standing) {
+      const x = at.x + walk.x,
+        z = at.z + walk.z;
+      walk.step(now, seconds, night, id === this.#called, eye ? Math.atan2(eye.x - x, eye.z - z) : 0, ground);
+      if (walk.asleep) continue;
+      this.#at.x = at.x + walk.x;
+      this.#at.z = at.z + walk.z;
+      this.#at.y = (this.#village!.height(this.#at.x, this.#at.z) ?? at.y) + FEET + walk.lift;
+      this.#figures.add(this.#at, walk.yaw, walk.pose(REST, this.#pose), look(id), Held.Nothing);
+    }
+    this.#figures.flush();
   }
 
   dispose(): void {
@@ -275,9 +335,13 @@ export class VisitorCamps {
   }
 }
 
-/** Always the same face for the same visitor. */
-function look(id: string) {
+function hashed(id: string): number {
   let hash = 0;
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash;
+}
+/** Always the same face for the same visitor. */
+function look(id: string) {
+  const hash = hashed(id);
   return { skin: hash % 3, clothes: (hash >> 3) % 5, hair: (hash >> 6) % 3, style: (hash >> 9) % 3 };
 }

@@ -156,7 +156,7 @@ import { ResourceHalos, type ResourceHaloCell } from './resource-halos';
 import { TreeHalos, treeHalos, type TreeHaloGrove } from './tree-halos';
 import { MarketBeacon } from './market-beacon';
 import { DestinationMarker } from './destination-marker';
-import { campCell, VisitorCamps, type CampView } from './visitor-camps';
+import { campCell, VisitorCamps, type CampGround } from './visitor-camps';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 import { WorkerObstacles } from './worker-obstacles';
 
@@ -1962,7 +1962,7 @@ export class BabylonVillageScene {
             this.#travelDerived,
             this.#mode !== 'world',
             this.#villageNight ? 1 : 0,
-            this.#visitorPlace,
+            this.#visitorGround,
           );
         this.#visitorCamps.animate(now, this.#villageNight);
         if (this.#gardenKit && this.#state) {
@@ -2784,24 +2784,52 @@ export class BabylonVillageScene {
     this.#onVisitorSelected = handler;
   }
   /** Where a camp is drawn: a tent stands neither on a building, nor on a road, nor among trees. */
-  readonly #visitorPlace = (camp: CampView): { x: number; y: number; z: number } => {
-    const state = this.#state!,
-      roads = new Set([
-        ...(state.roadCells ?? []).map(cellKey),
-        ...(this.#travelDerived?.displayRoutes ?? []).flatMap((route) => route.cells.map(cellKey)),
-      ]),
-      cells = this.#cells(),
-      cell = campCell(
-        camp.cell,
-        state.world,
-        (c) =>
-          cells.occupied(`${c.cellX}:${c.cellY}`) !== undefined ||
-          roads.has(cellKey(c)) ||
-          this.featuresAt(c).some((f) => f.deposit?.cleared !== true && f.deposit?.blocksCell !== false),
-      ),
-      { x, z } = this.#space!.project(cell);
-    return { x, y: this.#store!.ground(cell.cellX, cell.cellY)?.height ?? 0, z };
+  readonly #visitorGround: CampGround = {
+    place: (camp) => {
+      const cells = this.#cells(),
+        cell = campCell(
+          camp.cell,
+          this.#state!.world,
+          (c) =>
+            cells.occupied(`${c.cellX}:${c.cellY}`) !== undefined ||
+            this.#visitorRoads().has(cellKey(c)) ||
+            this.featuresAt(c).some((f) => f.deposit?.cleared !== true && f.deposit?.blocksCell !== false),
+        ),
+        { x, z } = this.#space!.project(cell);
+      return { x, y: this.#store!.ground(cell.cellX, cell.cellY)?.height ?? 0, z, cell };
+    },
+    walkable: (cell) => {
+      this.#visitorObstacles.update(this.#state!);
+      return (
+        !this.#visitorObstacles.blocked(cell.cellX, cell.cellY, null) &&
+        this.#store!.ground(cell.cellX, cell.cellY)?.code === 1
+      );
+    },
+    road: (cell) => this.#visitorRoads().has(cellKey(cell)),
+    height: (x, z) => {
+      const { cellX, cellY } = this.#space!.inverse(x, z);
+      return this.#store!.ground(cellX, cellY)?.height ?? null;
+    },
+    world: () => this.#state!.world,
   };
+  readonly #visitorObstacles = new WorkerObstacles();
+  #visitorRoadCells: { inputs: unknown[]; cells: Set<string> } | null = null;
+  /** Roads and paths, listed again only when they change. */
+  #visitorRoads(): Set<string> {
+    const roads = this.#state!.roadCells,
+      routes = this.#travelDerived?.displayRoutes,
+      inputs = [roads, routes];
+    if (!this.#visitorRoadCells || !sameInputs(this.#visitorRoadCells.inputs, inputs))
+      this.#visitorRoadCells = {
+        inputs,
+        cells: new Set([...(roads ?? []).map(cellKey), ...(routes ?? []).flatMap((route) => route.cells.map(cellKey))]),
+      };
+    return this.#visitorRoadCells.cells;
+  }
+  /** Its host reads its sheet: the visitor comes to its tent. */
+  public callVisitor(id: string | null): void {
+    this.#visitorCamps.call(id);
+  }
   #visitorAt(event: PointerEvent): string | null {
     const bounds = this.#canvas.getBoundingClientRect(),
       picked = this.#scene.pick(

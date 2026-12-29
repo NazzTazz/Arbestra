@@ -2151,6 +2151,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               if (modeRef.current === 'exploitation') inspectFeature(id, anchor);
             }}
             onVisitorSelected={openVisitor}
+            calledVisitorId={selectedVisitorId}
             onCameraMoved={() => {}}
             onViewChanged={changeView}
           />

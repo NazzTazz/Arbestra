@@ -93,22 +93,24 @@ describe('VisitorCamps', () => {
         },
         fetchTent,
       ),
-      place = vi.fn(() => ({ x: 5, y: 1, z: 7 })),
+      place = vi.fn(() => ({ x: 5, y: 1, z: 7, cell: { cellX: 1, cellY: 1 } })),
+      village = { place, walkable: () => true, road: () => false, height: () => 1, world: () => world },
       state = {};
     camps.setCamps([]);
-    camps.update('g', state, null, true, 0, place);
+    camps.update('g', state, null, true, 0, village);
     expect(fetchTent).not.toHaveBeenCalled();
     camps.setCamps([{ id: 'a', cell: { cellX: 1, cellY: 1 } }]);
     await vi.waitFor(() => {
-      camps.update('g', state, null, true, 0, place);
+      camps.update('g', state, null, true, 0, village);
       expect(place).toHaveBeenCalledTimes(1);
     });
-    for (let frame = 0; frame < 300; frame++) camps.update('g', state, null, true, frame / 300, place);
+    for (let frame = 0; frame < 300; frame++) camps.update('g', state, null, true, frame / 300, village);
     expect(place).toHaveBeenCalledTimes(1);
     const tent = scene.getMeshByName('visitor-tent-0')!;
     expect(tent.metadata).toEqual({ visitorId: 'a' });
     expect(tent.position.asArray()).toEqual([5, 1, 7]);
     // The traveller stands on the ground: buried to the waist, it had no legs (Tristan, 29 December).
+    camps.animate(1000, false);
     const traveller = scene.getMeshByName('construction-crews')! as unknown as {
         _thinInstanceDataStorage: { matrixData: Float32Array };
       },
@@ -126,10 +128,24 @@ describe('VisitorCamps', () => {
     for (let now = 0; now < 5000; now += 16) camps.animate(now, true);
     expect(flames().isStarted()).toBe(true);
     expect(hearths()).toEqual([hearth]);
-    camps.update('moved', state, null, true, 0, place);
+    // At night it sleeps in its tent, and comes out while its host reads its sheet.
+    const drawn = () => scene.getMeshByName('construction-crews')!.isEnabled();
+    let now = 5000;
+    const wait = (ms: number) => {
+      for (const end = now + ms; now < end; now += 16) camps.animate(now, true);
+    };
+    wait(8000);
+    expect(drawn()).toBe(false);
+    camps.call('a');
+    wait(3000);
+    expect(drawn()).toBe(true);
+    camps.call(null);
+    wait(6000);
+    expect(drawn()).toBe(false);
+    camps.update('moved', state, null, true, 0, village);
     expect(place).toHaveBeenCalledTimes(2);
     camps.setCamps([]);
-    camps.update('moved', state, null, true, 0, place);
+    camps.update('moved', state, null, true, 0, village);
     expect(tent.isEnabled()).toBe(false);
     expect(hearths()).toHaveLength(0);
     expect(fetchTent).toHaveBeenCalledTimes(1);

@@ -73,6 +73,8 @@ interface VillageSceneProps {
   onSiteSelected: (siteId: string, anchor: ScreenAnchor, inspect?: boolean) => void;
   onFeatureSelected?: (featureId: string, anchor: ScreenAnchor) => void;
   onVisitorSelected?: (visitorId: string, anchor: ScreenAnchor) => void;
+  /** The visitor whose sheet is open: it comes to its tent. */
+  calledVisitorId?: string | null;
   onCameraMoved: () => void;
   onArrivalActive?: (active: boolean) => void;
   onEyesFound?: () => void;
@@ -197,6 +199,7 @@ export function VillageScene({
   onCameraMoved,
   onFeatureSelected,
   onVisitorSelected,
+  calledVisitorId = null,
   onViewChanged,
   onArrivalActive,
   onEyesFound,
@@ -365,6 +368,9 @@ export function VillageScene({
   useEffect(() => {
     sceneRef.current?.setWorldMode(worldMode);
   }, [worldMode, state.world.id, BabylonVillageScene]);
+  useEffect(() => {
+    sceneRef.current?.callVisitor(calledVisitorId);
+  }, [calledVisitorId, state.world.id, BabylonVillageScene]);
   useEffect(() => {
     sceneRef.current?.setNoclip(noclip);
   }, [noclip, state.world.id, BabylonVillageScene]);

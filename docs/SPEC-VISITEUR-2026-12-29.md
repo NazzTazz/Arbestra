@@ -21,7 +21,8 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 - l'arrêt chez les voisins est **au choix du voyageur, coché d'avance** ;
 - le visiteur campe dans **une petite tente**, que Tristan modélise ;
 - l'hôte peut choisir de **l'héberger dans une maison en dur** ; le jeu choisit la maison, la plus proche qui a un lit libre ;
-- de nuit, **un feu de camp** brûle devant la tente et éclaire le voyageur ;
+- **le jour, le voyageur se promène** dans le village, à huit cases au plus de sa tente ; quand l'hôte la touche, **il arrive en courant** ;
+- **la nuit, il dort dans sa tente**, un feu de camp allumé devant ; quand l'hôte la touche, **il sort** ;
 - toucher un bâtiment pour y envoyer un cartographe choisit **la case libre la plus proche** ;
 - **aucun point cardinal dans les textes** : la carte tourne et le monde est un tore. Le récit du repas donne la distance, et un bouton « Regarder par là » tourne la caméra dans la bonne direction.
 
@@ -47,7 +48,7 @@ Le reste de cette page est **proposé**.
 ### L'hôte
 
 1. Une notification, puis un repère qui reste tant que le visiteur est là : « Un voyageur a posé son sac près de chez vous. Il a l'air d'avoir des choses à raconter. »
-2. Dans le village, une petite tente et son occupant, visibles de jour comme de nuit. On le touche pour ouvrir sa fiche.
+2. Dans le village, une petite tente, visible de jour comme de nuit. On la touche pour ouvrir la fiche du voyageur, qui la rejoint tant que la fiche est ouverte.
 3. **L'héberger**, s'il reste une place dans une maison : la tente est repliée et le visiteur s'installe. Ce n'est pas la réponse finale : il reste jusqu'au geste suivant, ou jusqu'à la fin des 48 heures. Il repart l'énergie pleine.
 4. Un seul de ces gestes par visite, hébergé ou non :
 
