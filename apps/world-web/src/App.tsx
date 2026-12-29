@@ -57,6 +57,7 @@ import { type GameNotification } from './ui/NotificationStack';
 import { OracleJournal } from './ui/OracleJournal';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
+import { RegionCompass } from './ui/RegionCompass';
 import { departureOptions, fitLuggage, NO_LUGGAGE, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
@@ -2450,6 +2451,12 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             />
           </WorldContextMenu>
         ) : null}
+        {terrainView === 'region' && !arrivalActive && (
+          <RegionCompass
+            named={state.science?.globalModelAvailable === true}
+            watch={(listener) => terrainRef.current?.watchCompass(listener)}
+          />
+        )}
         {choosingPlace && (
           <div className="place-choice" role="status">
             <span>
