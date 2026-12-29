@@ -22,6 +22,7 @@ import {
   type TerrainStatus,
   type TerrainViewMode,
 } from './BabylonVillageScene';
+import type { CompassReading } from './region-compass';
 import { loadingBar } from './loading-bar';
 import type { ScreenAnchor } from '../ui/WorldContextMenu';
 import type { AreaPreview, Cell } from './construction-selection';
@@ -152,6 +153,7 @@ export interface TerrainHandle {
   /** While set, a tap on the village or region view chooses a place. */
   pickDestination: (pick: ((cell: Cell, anchor: ScreenAnchor) => void) | null) => void;
   markDestination: (cell: Cell | null) => void;
+  watchCompass: (listener: ((reading: CompassReading) => void) | null) => void;
   projectCell: (cell: Cell) => ScreenAnchor | null;
   /** The screen point above one rendered tree of a grove, or null. */
   projectTree: (featureId: string, treeIndex: number) => ScreenAnchor | null;
@@ -336,6 +338,7 @@ export function VillageScene({
       showRegion: () => sceneRef.current?.showRegion(),
       pickDestination: (pick) => sceneRef.current?.setDestinationPick(pick),
       markDestination: (cell) => sceneRef.current?.markDestination(cell),
+      watchCompass: (listener) => sceneRef.current?.watchCompass(listener),
       projectCell: (cell) => sceneRef.current?.projectCell(cell) ?? null,
       projectTree: (featureId, treeIndex) => sceneRef.current?.projectTree(featureId, treeIndex) ?? null,
       focusCell: (cell, towards) => sceneRef.current?.focusCell(cell, towards),

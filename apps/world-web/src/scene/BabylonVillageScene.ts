@@ -23,6 +23,7 @@ import {
 } from '@arbestra/contracts';
 import { InhabitantCamera } from './inhabitant-camera';
 import { cameraFocusAt, turnTowards } from './camera-focus';
+import { type CompassReading, readCompass, sameReading } from './region-compass';
 import { buildStonemason, buildStonemasonFire } from './stonemason-factory';
 import { buildProceduralBuildingLod, buildCachedProceduralBuildingLod } from './building-lod-procedural';
 import { buildTownHallMarket } from './town-hall-market-factory';
@@ -1957,6 +1958,7 @@ export class BabylonVillageScene {
           this.#marketBeacon.update(now, foot.x, this.#marketBeaconAnchor.height, foot.z, this.#mode !== 'world');
         }
         this.#destinationMarker.update(this.#camera.radius);
+        this.#updateCompass();
         if (this.#space && this.#store)
           this.#visitorCamps.update(
             this.#groundKey(),
@@ -2685,6 +2687,21 @@ export class BabylonVillageScene {
     if (pick) this.cancelGesture();
     this.#destinationPick = pick;
     this.#destinationDown = null;
+  }
+  #compass: ((reading: CompassReading) => void) | null = null;
+  #compassReading: CompassReading | null = null;
+  /** The compass of the region view follows the camera until it is given up with null. */
+  public watchCompass(listener: ((reading: CompassReading) => void) | null): void {
+    this.#compass = listener;
+    this.#compassReading = null;
+  }
+  #updateCompass(): void {
+    if (!this.#compass || !this.#space) return;
+    const { target, alpha } = this.#camera,
+      reading = readCompass(alpha, this.#space.inverse(target.x, target.z).cellY, this.#space.height);
+    if (sameReading(this.#compassReading, reading)) return;
+    this.#compassReading = reading;
+    this.#compass(reading);
   }
   public markDestination(cell: Cell | null): void {
     const at = cell && this.#space?.project(cell);
