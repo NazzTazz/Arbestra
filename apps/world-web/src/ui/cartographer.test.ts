@@ -126,7 +126,7 @@ describe('what the sheet of a resource offers', () => {
   it('waits for the cartographer in training instead of asking for one', () => {
     const training = activity({ kind: 'training', target: null, completesAt: at(130) });
     expect(offer(view(2, [], [training]))).toMatchObject({
-      message: 'Ton cartographe est en formation, prêt dans 3 min.',
+      message: 'Votre cartographe est en formation, prêt dans 3 min.',
       university: false,
     });
     // One trained elsewhere does not count.
@@ -137,7 +137,7 @@ describe('what the sheet of a resource offers', () => {
       asleep = cohort({ id: 'c2', activity: 'resting' });
     expect(offer(view(2, [away, asleep]))).toEqual({
       kind: 'missing',
-      message: 'Tes cartographes sont en mission ou se reposent.',
+      message: 'Vos cartographes sont en mission ou se reposent.',
       university: false,
     });
     expect(offer(view(2, [away, asleep, cohort({ id: 'c3' })])).kind).toBe('ready');
@@ -323,7 +323,7 @@ describe('the University', () => {
       }),
     );
   it('never asks for coordinates: the place is chosen on the map', () => {
-    expect(panel(2)).toContain('Tu choisis l’endroit sur la carte.');
+    expect(panel(2)).toContain('Vous choisissez l’endroit sur la carte.');
     expect(panel(2)).not.toContain('type="number"');
     expect(panel(1)).toContain('touche-la en Exploitation');
   });

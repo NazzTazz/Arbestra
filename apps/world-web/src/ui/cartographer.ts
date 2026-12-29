@@ -121,7 +121,7 @@ export function cartographerOffer(
     return training
       ? {
           kind: 'missing',
-          message: `Ton cartographe est en formation, prêt dans ${countdown(Date.parse(training.completesAt) - now)}.`,
+          message: `Votre cartographe est en formation, prêt dans ${countdown(Date.parse(training.completesAt) - now)}.`,
           university: false,
         }
       : {
@@ -133,7 +133,7 @@ export function cartographerOffer(
   if (!cartographers.some((c) => c.activity === 'idle' && !c.assignmentId))
     return {
       kind: 'missing',
-      message: 'Tes cartographes sont en mission ou se reposent.',
+      message: 'Vos cartographes sont en mission ou se reposent.',
       university: false,
     };
   return {

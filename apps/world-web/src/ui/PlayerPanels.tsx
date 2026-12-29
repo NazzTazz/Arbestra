@@ -294,7 +294,7 @@ export function DepositPanel({
         <CartographerLine
           offer={cartographer}
           options={travelOptions}
-          invitation="C’est trop loin. Un cartographe peut relever ce lieu, pour que tes habitants y travaillent."
+          invitation="C’est trop loin. Un cartographe peut relever ce lieu, pour que vos habitants y travaillent."
           pending={pending}
           onSend={onSend}
           onUniversity={onUniversity}

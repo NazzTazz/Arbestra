@@ -275,7 +275,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               )
                 pushNotification(
                   program.code === 'astronomy-1'
-                    ? 'Le monde est annulaire. Dézoome pour découvrir sa forme.'
+                    ? 'Le monde est annulaire. Dézoomez pour découvrir sa forme.'
                     : `Connaissance acquise : ${program.title}`,
                 );
           }
@@ -366,7 +366,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     // The stock may have moved since the bag was packed.
     const packed = fitLuggage(luggage, state?.village.resources ?? []);
     if (!expeditions.submit({ ...command, ...departureOptions(packed) }))
-      pushNotification('Quatre départs se préparent déjà. Réessaie dans un instant.', 'warning');
+      pushNotification('Quatre départs se préparent déjà. Réessayez dans un instant.', 'warning');
     // An offering is chosen for one departure, the stop remains.
     else setLuggage({ ...NO_LUGGAGE, stop: luggage.stop });
   }
@@ -2454,8 +2454,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           <div className="place-choice" role="status">
             <span>
               {terrainView === 'world'
-                ? 'Rapproche-toi pour choisir un endroit.'
-                : 'Touche l’endroit où envoyer ton cartographe.'}
+                ? 'Rapprochez-vous pour choisir un endroit.'
+                : 'Touchez l’endroit où envoyer votre cartographe.'}
             </span>
             <button type="button" onClick={stopChoosing}>
               Annuler

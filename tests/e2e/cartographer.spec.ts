@@ -374,7 +374,7 @@ test('depuis l’université, la destination se choisit sur la carte, sans coord
   await knowledge.getByRole('button', { name: /Envoyer un cartographe/ }).click();
 
   await expect(canvas).toHaveAttribute('data-view-mode', 'region', { timeout: 20_000 });
-  const guide = page.getByText('Touche l’endroit où envoyer ton cartographe.');
+  const guide = page.getByText('Touchez l’endroit où envoyer votre cartographe.');
   await expect(guide).toBeVisible();
   await page.waitForTimeout(1_000);
   await tap(centre.x + box.width * 0.2, centre.y - 60);

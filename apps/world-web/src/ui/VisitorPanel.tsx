@@ -41,7 +41,7 @@ export function VisitorPanel({
     carrots = resources.find((resource) => resource.code === 'carrot')?.amount ?? 0;
   return (
     <div className="building-details visitor-sheet">
-      <span>{here ? (visitor.lodgedBuildingId ? 'Hébergé chez toi' : 'Campe près de chez toi') : 'Reparti'}</span>
+      <span>{here ? (visitor.lodgedBuildingId ? 'Hébergé chez vous' : 'Campe près de chez vous') : 'Reparti'}</span>
       <strong>Un voyageur</strong>
       {visitor.answer === 'meal' ? (
         <p>{mealTale(visitor.rumour)}</p>
@@ -108,7 +108,7 @@ export function VisitorBadge({
       {waiting.map((visitor) => (
         <button type="button" key={visitor.id} onClick={() => onOpen(visitor)}>
           <span aria-hidden="true">⛺</span>
-          {visitor.lodgedBuildingId ? 'Un voyageur loge chez toi' : 'Un voyageur campe près de chez toi'}
+          {visitor.lodgedBuildingId ? 'Un voyageur loge chez vous' : 'Un voyageur campe près de chez vous'}
         </button>
       ))}
     </div>

@@ -164,7 +164,7 @@ test('un visiteur campe, partage un repas et laisse un récit', async ({ page, i
   const at = await camp(HOUR);
   await openVillage(page);
   const badge = page.getByRole('region', { name: 'Visiteurs' }).getByRole('button');
-  await expect(badge).toContainText('Un voyageur campe près de chez toi', { timeout: 20_000 });
+  await expect(badge).toContainText('Un voyageur campe près de chez vous', { timeout: 20_000 });
   await badge.click();
   const sheet = page.getByTestId('world-context-menu');
   await expect(sheet).toContainText('Son sac contient 120 bois');

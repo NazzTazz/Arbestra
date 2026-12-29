@@ -61,7 +61,7 @@ export function SciencePanel({
       </header>
       {error && <p className="error">{error}</p>}
       {!campus ? (
-        <p>Construis une Université pour ouvrir des centres de recherche et de formation.</p>
+        <p>Construisez une Université pour ouvrir des centres de recherche et de formation.</p>
       ) : (
         <div className="science-capacity">
           <label>
@@ -117,7 +117,7 @@ export function SciencePanel({
                       <h4>{p.title}</h4>
                       <p>
                         {p.status === 'acquired' && p.code === 'astronomy-1'
-                          ? 'Le modèle du monde annulaire est établi. Tu peux dézoomer librement ; les terres inconnues restent à relever.'
+                          ? 'Le modèle du monde annulaire est établi. Vous pouvez dézoomer librement ; les terres inconnues restent à relever.'
                           : p.description}
                       </p>
                       {sources.length > 0 && (
@@ -192,7 +192,7 @@ export function SciencePanel({
           {science.levels.geography >= 2 ? (
             <button type="button" disabled={!science.cartographers} onClick={onSend}>
               Envoyer un cartographe
-              <small>Tu choisis l’endroit sur la carte.</small>
+              <small>Vous choisissez l’endroit sur la carte.</small>
             </button>
           ) : (
             <p>
