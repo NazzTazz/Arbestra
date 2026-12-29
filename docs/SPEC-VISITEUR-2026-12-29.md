@@ -17,7 +17,7 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 - une offrande que personne n'a reçue **revient avec le cartographe** ;
 - l'arrêt chez les voisins est **au choix du voyageur, coché d'avance** ;
 - le visiteur campe dans **une petite tente**, que Tristan modélise ;
-- l'hôte peut choisir de **l'héberger dans une maison en dur**.
+- l'hôte peut choisir de **l'héberger dans une maison en dur** ; le jeu choisit la maison, la plus proche qui a un lit libre.
 
 Le reste de cette page est **proposé**.
 
@@ -103,13 +103,17 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 - **Découvertes** : celles de l'hôte sont acquises à sa réponse, celles du voyageur au retour. Le partage est borné et enregistré par lot.
 - **Hors connexion** : tout avance sans aucun des deux joueurs.
 
-## 7. Tranches
+## 7. Découpage proposé
 
-1. **Suivre la fumée** : sans elle, les rencontres seraient trop rares (§5).
-2. **Une rencontre complète** : offrande, tente, repère, fiche, repas, hébergement, récit. Une dizaine de récits, relus par Tristan.
-3. **Comparer les cartes.**
+Une PR par tranche. Rien ne change pour les joueurs avant la tranche 3 : le serveur n'arrête un cartographe que si le client le demande.
 
-Les tranches 1 et 2 sont livrées ensemble : suivre une fumée sans rencontre au bout serait une promesse vide.
+1. **Serveur, le voyage** : table des visites, offrande débitée au départ et rapportée, choix de l'arrêt, camp de 48 heures, rappel. Preuves : conservation des ressources, aucun cartographe bloqué.
+2. **Serveur, l'accueil** : héberger, offrir un repas, laisser repartir ; retour avancé par une tâche du village voyageur ; visite publiée chez l'hôte sans l'origine. Preuves : réponse et rappel simultanés, deux réponses simultanées, maison démolie.
+3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande, récits. Recette de Tristan avec deux comptes, textes compris. La tente a une forme provisoire tant que le modèle n'est pas prêt.
+4. **Suivre la fumée** : l'indice de l'Oracle et l'envoi vers le voisin inconnu le plus proche.
+5. **Comparer les cartes**, après les premiers retours.
+
+**Les tranches 1 à 4 vont ensemble sur l'alpha** : sans la fumée, presque personne ne se croiserait (§5).
 
 Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'hôte (déjà validés dans #94).
 
@@ -133,5 +137,4 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 |---|---|
 | L'hôte apprend-il d'où vient le visiteur ? | non, comme déjà validé |
 | Que gagne-t-on à héberger ? | le voyageur repart l'énergie pleine ; le repas n'en rend que 2 points |
-| L'hôte choisit-il la maison ? | non, le jeu prend la plus proche qui a une place |
 | Suivre la fumée | oui, et en premier : la mesure montre que les croisements sont rares |
