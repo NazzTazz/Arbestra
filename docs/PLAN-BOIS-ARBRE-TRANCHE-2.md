@@ -1,5 +1,7 @@
 # Bois par arbre : plan d'implémentation de la tranche serveur
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.29.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [économie](architecture/economy.md).
+
 Date : 28 octobre 2026. Base : `92223e9`. Spec : [SPEC-BOIS-ARBRE-UNITE.md](SPEC-BOIS-ARBRE-UNITE.md).
 
 Statut : **plan validé par Tristan le 28 octobre au soir, avec ses réponses (spec §7) : arbre de 500 (5 lots), défrichage arbre par arbre, file d'attente consommée par le panneau Chantier, « Annuler » qui retire de la file.** Les points ci-dessous qui supposaient 300 ou une annulation de lots en route sont remplacés par ces décisions. Le plan a été établi par lecture du code (sous-agent) ; les volumes ont été vérifiés en base de dev. Les numéros de ligne datent de `92223e9`.

@@ -1,5 +1,7 @@
 # Bois : l'arbre comme unité de récolte
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.29.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [économie](architecture/economy.md).
+
 Date : 28 octobre 2026. Base : `wip/v2-commandes-bornees`, `5203f2c`.
 
 Statut : **décisions de Tristan du 28 octobre intégrées (deuxième série le soir : arbre de 500, défrichage arbre par arbre, file d'attente), implémentation autorisée.** Deux points ouverts au §7. Analyse et mesures : [ETUDE-BOIS-MODELE-SERVEUR-2026-10-28.md](ETUDE-BOIS-MODELE-SERVEUR-2026-10-28.md).

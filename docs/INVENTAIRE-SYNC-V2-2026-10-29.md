@@ -1,5 +1,7 @@
 # Inventaire de la synchronisation V2 — 29 octobre 2026
 
+> **Document figé** le 29 décembre 2026 : chantier terminé avec `alpha-2026.11.04.1`, protocole V1 retiré. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [synchronisation du village](architecture/village-synchronization.md).
+
 Lecture du code sur `e8ee981` (aucun test lancé) ; comptage des références sur alpha en lecture seule. Référence : [SPEC-COMMANDES-BORNEES-SYNCHRONISATION-CIBLEE.md](SPEC-COMMANDES-BORNEES-SYNCHRONISATION-CIBLEE.md) §10 et §14, [AUDIT-SYNC-V2-2026-10-23.md](AUDIT-SYNC-V2-2026-10-23.md).
 
 ## Schéma commun

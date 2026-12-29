@@ -1,5 +1,7 @@
 # Nouveautés présentées par l'Oracle
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.11.04.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : le code et le [changelog](CHANGELOG-ALPHA.md).
+
 Statut : décisions **validées** par Tristan le 2 novembre 2026 ; **implémentée le 2 novembre, à valider** (migration 081 appliquée sur dev, tests ciblés verts, recette navigateur et relecture des textes par Tristan restantes). À livrer avant la recette alpha avec plusieurs testeurs.
 
 ## Besoin

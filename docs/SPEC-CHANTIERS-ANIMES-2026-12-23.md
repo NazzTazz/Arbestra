@@ -1,5 +1,7 @@
 # Chantiers animés — maisons, scierie, hôtel de ville, tailleur de pierre et université se construisent pièce par pièce
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.12.26.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : le code et le [catalogue de bâtiments](architecture/building-catalog.md).
+
 - **Date / base relue** : 23 décembre 2026, branche `wip/chantiers-animes`, partie de `5d53773`.
 - **Statut** : **validée le 23 décembre** (recette visuelle de Tristan sur dev) ; preuves et mesures §8 ; code `5d53773..a565827`, [brief de revue](REVUE-CHANTIERS-ANIMES-2026-12-23.md). **Scierie et moulin au vent : validés le 23 décembre** (§9). **Hôtel de ville : validé le 23 décembre** (§10). **Tailleur de pierre : validé le 24 décembre** (§11). **Université : validée le 24 décembre** (§12).
 - **Périmètre** : client `apps/world-web` et compilateur de modèles (`scripts/bake-buildings.mjs`). Aucun changement serveur, contrat d'API, migration ou donnée.

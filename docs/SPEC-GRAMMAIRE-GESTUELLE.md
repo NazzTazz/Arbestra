@@ -1,5 +1,7 @@
 # Grammaire gestuelle (essai sur le bois)
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.29.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : le code et le [changelog](CHANGELOG-ALPHA.md).
+
 Date : 28 octobre 2026. Base : `wip/v2-commandes-bornees`.
 
 Statut : **décisions de Tristan intégrées ; serveur (2c, 2d, 2e) et client (tranche 3, 29 octobre) livrés, à valider** par la recette de Tristan en local ([PLAN-BOIS-ARBRE-TRANCHE-2.md](PLAN-BOIS-ARBRE-TRANCHE-2.md) ; ce qui est livré : §6). Essayée d'abord sur la coupe et le défrichage des arbres, puis à généraliser.

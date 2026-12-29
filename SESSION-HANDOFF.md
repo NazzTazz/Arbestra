@@ -1,6 +1,6 @@
 # Reprise — état au 27 décembre 2026
 
-Ce fichier décrit les environnements et les repères durables. **Le travail à faire, à valider et à trancher est dans les tickets GitHub.** Le détail d'avant ce passage est [archivé](docs/HANDOFF-ARCHIVE-2026-12-25.md).
+Ce fichier décrit les environnements et les repères durables. **Le travail à faire, à valider et à trancher est dans les tickets GitHub.** Le détail d'avant ce passage est [archivé](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/HANDOFF-ARCHIVE-2026-12-25.md).
 
 ## Où suivre le travail
 

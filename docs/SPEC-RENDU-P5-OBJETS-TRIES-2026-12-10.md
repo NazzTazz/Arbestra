@@ -1,5 +1,7 @@
 # Rendu P5 — moins d'objets triés par image
 
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.12.26.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : le code et le [changelog](CHANGELOG-ALPHA.md).
+
 - **Date / base relue** : 10 décembre 2026, branche `wip/v2-commandes-bornees` à `d3424da` (déployée sur staging, `staging-2026.12.10.1`).
 - **Statut** : implémentée le 10 décembre (`6461a3a`), revue faite, **à valider** : relevé de cadence du 22 décembre fait (§10 : gain mesuré, épisodes d'images longues présents sur les deux versions) ; reste la recette visuelle de Tristan (§6).
 - **Périmètre** : client `apps/world-web` seulement. Aucun changement serveur, contrat, migration ou donnée.

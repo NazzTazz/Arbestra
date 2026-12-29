@@ -1,5 +1,7 @@
 # Trajets à 8 directions et recherche à la case
 
+> **Document figé** le 29 décembre 2026 : livré en partie avec `alpha-2026.12.26.1`, la suite est remplacée. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [trajets de village](SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) et [trajets entre villages](SPEC-TRAJETS-ENTRE-VILLAGES-2026-12-25.md).
+
 22 novembre 2026, sur `fd7d699`. Statut : **spécification validée par Tristan le 22 novembre** sur ses deux décisions (§1) ; le reste est la cible technique, à vérifier contre le code par chaque tranche avant de coder.
 
 Contexte : [audit du 22 novembre](AUDIT-GLOBAL-2026-11-22.md) §2, [spec de la refonte des trajets](SPEC-REFONTE-TRAJETS-2026-11-10.md) (T1 à T3 livrées, T4 à T6 non faites). Cette spec **remplace T5** (invalidation locale) et prépare T4 et T6.
