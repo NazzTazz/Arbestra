@@ -4,7 +4,7 @@
 
 22 novembre 2026, sur `fd7d699`. Statut : **spécification validée par Tristan le 22 novembre** sur ses deux décisions (§1) ; le reste est la cible technique, à vérifier contre le code par chaque tranche avant de coder.
 
-Contexte : [audit du 22 novembre](AUDIT-GLOBAL-2026-11-22.md) §2, [spec de la refonte des trajets](SPEC-REFONTE-TRAJETS-2026-11-10.md) (T1 à T3 livrées, T4 à T6 non faites). Cette spec **remplace T5** (invalidation locale) et prépare T4 et T6.
+Contexte : [audit du 22 novembre](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-GLOBAL-2026-11-22.md) §2, [spec de la refonte des trajets](SPEC-REFONTE-TRAJETS-2026-11-10.md) (T1 à T3 livrées, T4 à T6 non faites). Cette spec **remplace T5** (invalidation locale) et prépare T4 et T6.
 
 ## 1. Décisions de Tristan (22 novembre)
 

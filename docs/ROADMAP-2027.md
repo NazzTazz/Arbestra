@@ -259,7 +259,7 @@ Pour que les deux pistes ne se gênent pas :
 - Sortir le worker du processus de l'API ([nᵒ 27](https://github.com/NazzTazz/Arbestra/issues/27)) : chantier structurant, à placer avant la bêta.
 - Migrations de nettoyage de la V2.
 - Voirie S5 et S6, les places ([nᵒ 37](https://github.com/NazzTazz/Arbestra/issues/37)) : pendant l'étape 1.
-- Un parcours navigateur minimal en CI ([audit du 22 novembre](AUDIT-GLOBAL-2026-11-22.md), §3.C) : les parcours se jouent sur GitHub depuis le 25 décembre, sans être encore obligatoires ([nᵒ 32](https://github.com/NazzTazz/Arbestra/issues/32)).
+- Un parcours navigateur minimal en CI ([audit du 22 novembre](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/AUDIT-GLOBAL-2026-11-22.md), §3.C) : les parcours se jouent sur GitHub depuis le 25 décembre, sans être encore obligatoires ([nᵒ 32](https://github.com/NazzTazz/Arbestra/issues/32)).
 
 **Non placé** : [transport attelé](SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md) et entretien des chevaux. Naturel après C4, donc à partir de la fin de l'étape 2.
 

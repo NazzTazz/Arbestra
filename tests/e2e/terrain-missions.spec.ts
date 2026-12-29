@@ -93,7 +93,7 @@ test('une projection de mission attend le sol puis reprend à la même position 
   const id = (await workers())[0]!.id;
   await expect.poll(async () => (await workers())[0]!.enabled).toBe(false);
   // Since October 12 a figure waits where it stands while its ground is
-  // missing (SPEC-DEPLACEMENTS-ET-ANIMATION-CHANTIERS): look there, not at
+  // missing: look there, not at
   // where the absolute clock would put it.
   await move((await workers())[0]!.cellX);
   await expect.poll(async () => (await workers())[0]!.enabled, { timeout: 20000 }).toBe(true);

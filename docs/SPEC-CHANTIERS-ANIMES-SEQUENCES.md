@@ -6,7 +6,7 @@ Date : 25 octobre 2026. Base relue : `wip/v2-commandes-bornees`, `9d4eefb`.
 
 Statut : **spécification proposée, arbitrages de Tristan intégrés, implémentation non autorisée par cette rédaction.**
 
-Ce document complète [SPEC-DEPLACEMENTS-ET-ANIMATION-CHANTIERS.md](SPEC-DEPLACEMENTS-ET-ANIMATION-CHANTIERS.md). Toutes ses garanties validées restent en vigueur et ne sont pas rouvertes :
+Ce document complète [SPEC-DEPLACEMENTS-ET-ANIMATION-CHANTIERS.md](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-DEPLACEMENTS-ET-ANIMATION-CHANTIERS.md). Toutes ses garanties validées restent en vigueur et ne sont pas rouvertes :
 - autorité du serveur et décalage visuel accepté ;
 - conservation de tous les participants ;
 - tables de rôles bois et pierre ;

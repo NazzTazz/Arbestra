@@ -4,7 +4,7 @@
 
 Date : 28 octobre 2026. Base : `wip/v2-commandes-bornees`, `5203f2c`.
 
-Statut : **décisions de Tristan du 28 octobre intégrées (deuxième série le soir : arbre de 500, défrichage arbre par arbre, file d'attente), implémentation autorisée.** Deux points ouverts au §7. Analyse et mesures : [ETUDE-BOIS-MODELE-SERVEUR-2026-10-28.md](ETUDE-BOIS-MODELE-SERVEUR-2026-10-28.md).
+Statut : **décisions de Tristan du 28 octobre intégrées (deuxième série le soir : arbre de 500, défrichage arbre par arbre, file d'attente), implémentation autorisée.** Deux points ouverts au §7. Analyse et mesures : [ETUDE-BOIS-MODELE-SERVEUR-2026-10-28.md](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/ETUDE-BOIS-MODELE-SERVEUR-2026-10-28.md).
 
 Cette spec remplace, côté serveur et sélection, l'ordre de coupe fixe, la part `B = I / N`, la repousse et le seuil de 10 % de [SPEC-BOSQUETS-SOUCHES-REPOUSSE.md](SPEC-BOSQUETS-SOUCHES-REPOUSSE.md). Restent valables de cette spec-là :
 - l'abattage du vrai arbre ;
@@ -20,7 +20,7 @@ Les jeunes arbres et la repousse sont reportés à la tranche **croissance spont
 | Sujet | Décision (Tristan, 28 octobre) |
 |---|---|
 | Unité de récolte | **L'arbre.** Le joueur désigne les arbres qu'il coupe ; c'est l'arbre désigné qui tombe. |
-| Bois d'un arbre | **500 unités**, comme le fixe la doc RC1 (« un arbre représente 500 bois bruts », [SPEC-CARTE-SPAWN-RC1.md](SPEC-CARTE-SPAWN-RC1.md)). |
+| Bois d'un arbre | **500 unités**, comme le fixe la doc RC1 (« un arbre représente 500 bois bruts », [SPEC-CARTE-SPAWN-RC1.md](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-CARTE-SPAWN-RC1.md)). |
 | Lot | **100 unités.** Un arbre fait donc **5 lots**. |
 | Abattage | Quand on commence à débiter un arbre, **il tombe**. Le **tronc au sol** représente ensuite le stock de bois restant. Tronc épuisé : il ne reste qu'une **souche**. |
 | Repousse | **Aucune.** Un arbre coupé ne repousse pas. La croissance spontanée viendra plus tard, avec un placement qui ne gêne pas les joueurs. |

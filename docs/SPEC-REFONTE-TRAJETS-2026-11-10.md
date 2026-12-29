@@ -4,7 +4,7 @@
 
 10 novembre 2026. Base relue : `7607008`, branche `wip/v2-commandes-bornees`. Statut : **spécification validée par Tristan le 10 novembre** (audit d'architecture intégré, §11 ; points du §8 validés tels que proposés). Aucun code modifié.
 
-Cadre : [invariants et décisions de game design](DECISIONS-NAVIGATION-2026-10-31.md) (1 à 11), [diagnostic du 31 octobre](DIAGNOSTIC-NAVIGATION-2026-10-31.md), [carte des verrous](VERROUS-2026-11-04.md), [dette « Trajets »](DETTE-TECHNIQUE.md). Cette spec **remplace**, pour la navigation, les sections 3 à 5 de la [spec proposée du 23 octobre](SPEC-REFONTE-NAVIGATION-ECONOMIE.md) : son §8.2 (durée égale au plus court chemin) est écarté par la décision 8, et son champ de distance « tous buts » par la décision 9 et l'invariant 6. Le registre `resource_movements` et les `processes` (§6 du 23) sont hors scope.
+Cadre : [invariants et décisions de game design](DECISIONS-NAVIGATION-2026-10-31.md) (1 à 11), [diagnostic du 31 octobre](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/DIAGNOSTIC-NAVIGATION-2026-10-31.md), [carte des verrous](VERROUS-2026-11-04.md), [dette « Trajets »](DETTE-TECHNIQUE.md). Cette spec **remplace**, pour la navigation, les sections 3 à 5 de la [spec proposée du 23 octobre](SPEC-REFONTE-NAVIGATION-ECONOMIE.md) : son §8.2 (durée égale au plus court chemin) est écarté par la décision 8, et son champ de distance « tous buts » par la décision 9 et l'invariant 6. Le registre `resource_movements` et les `processes` (§6 du 23) sont hors scope.
 
 ## 0. Résultat attendu
 
