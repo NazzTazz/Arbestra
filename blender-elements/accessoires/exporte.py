@@ -19,7 +19,9 @@ mailles = buissons.mailles()
 def pose(nom, x, y, quarts):
     o = bpy.data.objects.new(nom, mailles[nom]); o.location = (x, y, 0); o.rotation_euler.z = quarts * math.pi / 2
     bpy.context.collection.objects.link(o); return o
-for nom in mailles: sort(nom, [pose(nom, 0, 0, 0)])
+for nom, forme in (('cube', 'cube-seul'), ('quart', 'quart-seul'), ('rond', 'rond')):
+    for niveau in ('', '-pres'): sort(f'buisson-{nom}{niveau}', [pose(f'buisson-{forme}{niveau}', 0, 0, 0)])
+sort('essai-haies', [pose(nom + '-pres', *place) for nom, *place in buissons.labyrinthe()])
 centre = fontaine.construit(bpy.context.collection)
 sort('fontaine', centre)
 sort('essai-jardin', [pose(nom + '-pres', *place) for nom, *place in buissons.jardin()] + centre)

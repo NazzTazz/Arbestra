@@ -1,7 +1,7 @@
 """Buissons taillés pour Arbestra (Blender 5.2). 1 unité = 1 m, une case = 2,5 m.
 
-Le cube et le quart de rond ont la même largeur (un quart de case) et des faces de contact planes :
-posés côte à côte, ils forment une haie continue qui peut tourner.
+Le cube et le quart de rond font un quart de case. Posés côte à côte, ils forment une haie continue :
+la forme de chacun se déduit de ses voisins (`raccorde`), et seules les arêtes libres sont arrondies.
 De près (`-pres`) : une coque texturée de petites feuilles et des rameaux détourés qui en sortent.
 De loin : la même texture sur une coque plus simple, sans rameaux.
 Toutes les normales sont celles du volume : la touffe s'éclaire d'un bloc, pas feuille par feuille.
@@ -41,14 +41,6 @@ class Buisson:
         for x in q: x.z = max(x.z, .004)
         a, e = r.randrange(2) / 2, r.randrange(2) / 2; uv = [(a, e), (a + .5, e), (a + .5, e + .5), (a, e + .5)]
         k = r.uniform(.92, 1.1); s.face(q, [n] * 4, uv if r.random() < .5 else [uv[1], uv[0], uv[3], uv[2]], [gris(k * (.68 + .34 * min(1, x.z / HAUT))) for x in q], 1)
-    def garnis(s, pt, n, nu, nv, taille, couche=.62):
-        for i in range(nu):
-            for j in range(nv):
-                u, v = (i + s.r.uniform(.15, .85)) / nu, (j + s.r.uniform(.15, .85)) / nv; s.rameau(pt(u, v), n(u, v), taille, couche)
-
-    def lisiere(s, pt, n, nb, taille=.115):
-        """Rameaux le long d'une arête : un taillis n'a pas de bord net."""
-        for i in range(nb): u = (i + s.r.uniform(.2, .8)) / nb; s.rameau(pt(u), n(u), taille, .5)
     def boite(s):
         """UV projetés selon l'axe dominant de chaque facette : pas de texture pincée au sommet d'une boule."""
         for f, m in zip(s.f, s.m):
@@ -56,33 +48,85 @@ class Buisson:
             a, b, c = (Vector(s.v[f[k]]) for k in (0, 1, 2)); q = (b - a).cross(c - a); k = max(range(3), key=lambda x: abs(q[x]))
             for i in f: x = s.v[i]; s.uv[i] = tuple((x[j] / COTE + .31 * k) for j in range(3) if j != k)
 
-def cube(pres):
-    p = Buisson(3); d = 5 if pres else 1
-    for k in range(4):
-        c, w = round(math.cos(k * math.pi / 2)), round(math.sin(k * math.pi / 2)); T = lambda x, y, z, c=c, w=w: (x * c - y * w, x * w + y * c, z)
-        cote, nor = lambda u, v, T=T: T(H, -H + COTE * u, HAUT * v), lambda u, v, T=T: T(1, 0, .25 * v)
-        p.nappe(cote, nor, lambda u, v, k=k: (u + k * .37, v * HAUT / COTE), d, d)
-        if pres:
-            p.garnis(lambda u, v: cote(u, .08 + .84 * v), nor, 4, 4, .125)
-            p.lisiere(lambda u, T=T: T(H, -H + COTE * u, HAUT), lambda u, T=T: T(.7, 0, 1), 6)
-            p.lisiere(lambda u, T=T: T(H, H, HAUT * (.1 + .85 * u)), lambda u, T=T: T(1, 1, .2), 5)
-    haut = lambda u, v: (-H + COTE * u, -H + COTE * v, HAUT)
-    p.nappe(haut, lambda u, v: (0, 0, 1), lambda u, v: (u + .2, v + .6), d, d)
-    if pres: p.garnis(haut, lambda u, v: (0, 0, 1), 6, 6, .13, .55)
-    return p
+# --- Haies : un profil arrondi, balayé en ligne droite ou en quart de tour. Seules les arêtes libres sont arrondies.
+RAYON = .085
+ARC, MUR, PLAT = math.pi / 2 * RAYON, HAUT - RAYON, COTE - 2 * RAYON
+TOUR = 2 * MUR + 2 * ARC + PLAT
+def profil(c):
+    """Coupe de la haie, du pied gauche au pied droit : (largeur, hauteur, normale en largeur, normale en hauteur)."""
+    if c > .5: w, z, a, b = profil(1 - c); return -w, z, -a, b
+    d = c * TOUR
+    if d <= MUR: return -H, d, -1, 0
+    if d <= MUR + ARC: a = (d - MUR) / RAYON; return -H + RAYON * (1 - math.cos(a)), MUR + RAYON * math.sin(a), -math.cos(a), math.sin(a)
+    return -H + RAYON + d - MUR - ARC, HAUT, 0, 1
+creux = lambda d: RAYON - math.sqrt(max(0, RAYON ** 2 - (RAYON - d) ** 2)) if d < RAYON else 0
+def coupes(bornes):
+    """bornes : (longueur, divisions) à la suite ; rend les positions de 0 à 1."""
+    t, x, L = [0.], 0., sum(l for l, _ in bornes)
+    for l, n in bornes: t += [(x + l * (k + 1) / n) / L for k in range(n)]; x += l
+    return t
+def bords(L, debut, fin, pres, m):
+    pas = [1 - math.cos(math.pi / 8 * k) for k in range(5)] if pres else [0, .3, 1]; a, b = RAYON / L if debut else 0, RAYON / L if fin else 0
+    return sorted({round(a * x, 6) for x in pas} | {round(1 - b * x, 6) for x in pas} | {round(a + (1 - a - b) * k / m, 6) for k in range(m + 1)})
 
-def quart(pres):
-    """Quart de disque : le coin du carré reste vif côté intérieur, l'arrondi est vers +x +y."""
-    p = Buisson(5); d = 5 if pres else 1; m = 8 if pres else 5
-    arc = lambda t, r: (-H + COTE * r * math.cos(t * math.pi / 2), -H + COTE * r * math.sin(t * math.pi / 2)); L = math.pi / 2
-    faces = [(lambda u, v: (-H + COTE * u, -H, HAUT * v), lambda u, v: (0, -1, .25 * v), 1, d, 4), (lambda u, v: (-H, H - COTE * u, HAUT * v), lambda u, v: (-1, 0, .25 * v), 1, d, 4),
-             (lambda u, v: (*arc(u, 1), HAUT * v), lambda u, v: (math.cos(u * L), math.sin(u * L), .25 * v), L, m, 6)]
-    for pt, n, l, nu, g in faces:
-        p.nappe(pt, n, lambda u, v, l=l: (u * l, v * HAUT / COTE), nu, d)
-        if pres: p.garnis(lambda u, v: pt(u, .08 + .84 * v), n, g, 4, .125); p.lisiere(lambda u: pt(u, 1), lambda u: Vector(n(u, 0)) * .7 + Vector((0, 0, 1)), round(6 * l))
-    haut = lambda u, v: (*arc(v, u), HAUT); p.nappe(haut, lambda u, v: (0, 0, 1), lambda u, v: tuple(x / COTE for x in arc(v, u)), 4 if pres else 1, m)
-    if pres: p.garnis(lambda u, v: (*arc(v, math.sqrt(u)), HAUT), lambda u, v: (0, 0, 1), 5, 6, .13, .55)
+def haie(pres, graine, place, L, debut=False, fin=False, sol=None, cs=None, m=None, tourne=False, T=TOUR):
+    """place(l, w) -> (x, y). debut, fin : extrémités libres, refermées par un bout arrondi."""
+    p = Buisson(graine); R = p.r
+    def brut(l, c):
+        w, z, a, b = profil(c); d = (creux(l * L) if debut else 0) + (creux((1 - l) * L) if fin else 0); x, y = place(l, w - a * d); return Vector((x, y, z - b * d))
+    S = sol or brut; e0 = .01; sens = 1 if (S(.5, .4 + e0) - S(.5, .4)).cross(S(.5 + e0, .4) - S(.5, .4)).z > 0 else -1   # le dessus regarde vers le haut
+    def normale(l, c):
+        e = 2e-3; c = min(1 - e, max(e, c)); u = S(min(1, l + e), c) - S(max(0, l - e), c); v = S(l, c + e) - S(l, c - e); n = v.cross(u) * sens
+        if n.length < 1e-9: return normale(min(1 - 2 * e, max(2 * e, l)), c + (.02 if c < .5 else -.02))
+        return n.normalized()
+    cs = cs or coupes([(MUR, 4 if pres else 1), (ARC, 4 if pres else 2), (PLAT, 4 if pres else 1), (ARC, 4 if pres else 2), (MUR, 4 if pres else 1)]); ls = bords(L, debut or bool(sol), fin or bool(sol), pres, m or (4 if pres else 1)); g = {}
+    for i, l in enumerate(ls):
+        for j, c in enumerate(cs):
+            q, n = S(l, c), normale(l, c); loin = min(l, 1 - l) * L
+            if pres and 0 < j < len(cs) - 1 and loin > .05 and not (tourne and c > .72): q = q + n * .02 * min(1, loin / .15) * (.3 + 1.5 * noise.noise(q * 6 + Vector((graine, 3, 7))))
+            g[i, j] = (q, n, (l * L / COTE + graine * .37, c * T / COTE))
+    def pose(k):
+        k = [x for a, x in enumerate(k) if (x[0] - k[a - 1][0]).length > 1e-6]
+        if sens < 0: k.reverse()
+        if len(k) > 2: p.face([x[0] for x in k], [x[1] for x in k], [x[2] for x in k], [ton(x[0].z) for x in k])
+    for i in range(len(ls) - 1):
+        for j in range(len(cs) - 1): pose([g[i, j], g[i, j + 1], g[i + 1, j + 1], g[i + 1, j]])
+    for libre, i, l in ((debut, 0, 0.), (fin, len(ls) - 1, 1.)):   # le bout : une joue plate entre les deux arrondis
+        if not libre: continue
+        n = (S(l, .5) - S(.5, .5)); n.z = 0; e = S(.02 if l == 0 else .98, .5) - S(l, .5); n = -Vector((e.x, e.y, 0)).normalized(); m = len(cs) - 1; f = [(g[i, j][0], n, (g[i, j][0].x / COTE + g[i, j][0].y / COTE, g[i, j][0].z / COTE)) for j in range(m + 1)]
+        for j in range(m // 2):
+            k = [f[j], f[j + 1], f[m - j - 1], f[m - j]]; pose(k if i else k[::-1])
+        if pres:
+            for a in range(4):
+                for b in range(4): u, v = (a + R.uniform(.2, .8)) / 4, (b + R.uniform(.2, .8)) / 4; q = f[1][0].lerp(f[m - 1][0], u); p.rameau((q.x, q.y, .05 + (HAUT - .1) * v), n, .12, .62)
+    if pres:
+        nl, nc = max(3, round(6 * L / COTE)), 15
+        for a in range(nl):
+            for b in range(nc):
+                l, c = (a + R.uniform(.1, .9)) / nl, (b + R.uniform(.1, .9)) / nc; c = .03 + .94 * c; p.rameau(S(l, c), normale(l, c), .12, .6)
+        for c0 in (MUR + ARC * .5, TOUR - MUR - ARC * .5):          # un peu plus de rameaux sur les arrondis
+            if sol and c0 > TOUR / 2: continue
+            for a in range(nl): l = (a + R.uniform(.1, .9)) / nl; c = c0 / TOUR + R.uniform(-.02, .02); p.rameau(S(l, c), normale(l, c), .105, .5)
     return p
+droite = lambda l, w: (-H + COTE * l, -w)
+def virage(carre):
+    """Quart de tour autour du coin intérieur. carre : contour en angle vif adouci, sinon en quart de rond."""
+    def place(l, w):
+        t = l * math.pi / 2; c, s = max(0, math.cos(t)), max(0, math.sin(t)); k = 9 if carre else 2; r = (H - w) * (c ** k + s ** k) ** (-1 / k); return (-H + r * c, -H + r * s)
+    return place
+def carrefour(pres, graine, t):
+    """T : un seul côté libre, vers -y. Croix : aucun. Les coins rentrants suivent l'arrondi des haies voisines."""
+    def sol(l, c):
+        x = -H + COTE * l
+        if t: d = c * (MUR + ARC + PLAT + RAYON); w, z, _, _ = profil(min(d, MUR + ARC) / TOUR); y = w + max(0, d - MUR - ARC)
+        else: y, z = -H + COTE * c, HAUT
+        for a in (-H, H):
+            for b in ((H,) if t else (-H, H)): z -= creux(math.hypot(x - a, y - b))
+        return Vector((x, y, z))
+    fin = [1 - math.cos(math.pi / 8 * k) for k in range(5)] if pres else [0, .3, 1]; m = 4 if pres else 1; D = MUR + ARC + PLAT + RAYON
+    if t: cs = coupes([(MUR, m), (ARC, 4 if pres else 2), (PLAT, m)] )[:-1]; cs = [c * (D - RAYON) / D for c in cs] + [1 - RAYON / D * x for x in reversed(fin)]
+    else: cs = sorted({round(RAYON / COTE * x, 6) for x in fin} | {round(1 - RAYON / COTE * x, 6) for x in fin} | {.5})
+    return haie(pres, graine, None, COTE, sol=sol, cs=cs, T=D if t else COTE)
 
 def boule(pres):
     p = Buisson(9); R = .305; z0 = .27; bas = -math.asin(z0 / R); n, m = (14, 8) if pres else (9, 5)
@@ -113,16 +157,43 @@ def matiere(nom, fichier, detoure):
     if detoure:                                            # un seuil net : pas de tri de transparence
         s = t.nodes.new('ShaderNodeMath'); s.operation = 'GREATER_THAN'; s.inputs[1].default_value = .45; s.location = (-300, -120); t.links.new(i.outputs['Alpha'], s.inputs[0]); t.links.new(s.outputs[0], b.inputs['Alpha'])
     return m
+FORMES = {                                                 # côtés raccordés dans la forme de base : 0 +x, 1 +y, 2 -x, 3 -y
+    'cube-seul': ((), lambda pres: haie(pres, 1, droite, COTE, True, True)),
+    'cube-bout': ((0,), lambda pres: haie(pres, 2, droite, COTE, True, False)),
+    'cube-droit': ((0, 2), lambda pres: haie(pres, 3, droite, COTE)),
+    'cube-angle': ((2, 3), lambda pres: haie(pres, 4, virage(True), COTE * 1.25, m=8 if pres else 4, tourne=True)),
+    'cube-t': ((0, 1, 2), lambda pres: carrefour(pres, 5, True)),
+    'cube-croix': ((0, 1, 2, 3), lambda pres: carrefour(pres, 6, False)),
+    'quart-seul': ((), lambda pres: haie(pres, 7, virage(False), COTE, True, True, m=7 if pres else 4, tourne=True)),
+    'quart-bout-a': ((2,), lambda pres: haie(pres, 8, virage(False), COTE, True, False, m=7 if pres else 4, tourne=True)),
+    'quart-bout-b': ((3,), lambda pres: haie(pres, 9, virage(False), COTE, False, True, m=7 if pres else 4, tourne=True)),
+    'quart-raccorde': ((2, 3), lambda pres: haie(pres, 10, virage(False), COTE, m=7 if pres else 4, tourne=True)),
+    'rond': ((), boule)}
 def mailles():
     mats = [matiere('feuillage', 'feuillage.jpg', False), matiere('rameaux', 'rameaux.png', True)]
-    return {n + s: maille(n + s, f(pres), mats) for s, pres in (('', False), ('-pres', True)) for n, f in (('buisson-cube', cube), ('buisson-rond', boule), ('buisson-quart', quart))}
+    return {'buisson-' + n + s: maille('buisson-' + n + s, f(pres), mats) for s, pres in (('', False), ('-pres', True)) for n, (_, f) in FORMES.items()}
+def raccorde(plan):
+    """plan : {(i, j): 'cube' | 'rond' | ('quart', q)} sur la grille des quarts de case -> [(forme, i, j, quarts de tour)].
+    Comme les routes : le joueur pose un élément, sa forme se déduit des voisins."""
+    PAS = ((1, 0), (0, 1), (-1, 0), (0, -1)); sens = lambda k, d: k == 'cube' or (isinstance(k, tuple) and d in {(2 + k[1]) % 4, (3 + k[1]) % 4})
+    sortie = []
+    for (i, j), k in plan.items():
+        liens = {d for d, (a, b) in enumerate(PAS) if sens(k, d) and sens(plan.get((i + a, j + b)), (d + 2) % 4)}
+        if k == 'rond': sortie.append(('buisson-rond', i, j, 0)); continue
+        famille, tours = ('cube', range(4)) if k == 'cube' else ('quart', (k[1],))
+        sortie.append(next(('buisson-' + n, i, j, q) for q in tours for n, (base, _) in FORMES.items() if n.startswith(famille) and {(d + q) % 4 for d in base} == liens))
+    return sortie
 
 def jardin():
     """Essai de composition sur une place 3 × 3 : (forme, x, y, quarts de tour)."""
-    L, b = [], 3.75 - COTE / 2
-    for q in range(4):
-        c, w = round(math.cos(q * math.pi / 2)), round(math.sin(q * math.pi / 2)); T = lambda x, y: (x * c - y * w, x * w + y * c)
-        L.append(('buisson-quart', *T(b, b), q))
-        for i in (1, 2, 3): L += [('buisson-cube', *T(b - i * COTE, b), q), ('buisson-cube', *T(b, b - i * COTE), q + i)]
-        L.append(('buisson-rond', *T(2.35, 2.35), q))
-    return L
+    plan = {}
+    for q, (a, b) in enumerate(((11, 11), (0, 11), (0, 0), (11, 0))):
+        u, v = (-1 if a else 1), (-1 if b else 1); plan[a, b] = ('quart', q)
+        for i in (1, 2, 3): plan[a + u * i, b] = plan[a, b + v * i] = 'cube'
+    L = [(n, (i - 5.5) * COTE, (j - 5.5) * COTE, q) for n, i, j, q in raccorde(plan)]
+    return L + [('buisson-rond', x * 2.35, y * 2.35, q) for q, (x, y) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1)))]
+def labyrinthe():
+    """Une haie qui utilise toutes les formes : bouts, droits, angles vifs et ronds, T et croix."""
+    plan = {(i, 3): 'cube' for i in range(7)} | {(3, j): 'cube' for j in range(7)} | {(i, 6): 'cube' for i in range(1, 6)} | {(6, j): 'cube' for j in range(1, 6)}
+    plan |= {(6, 6): ('quart', 0), (0, 6): ('quart', 1), (0, 5): 'cube', (0, 4): 'cube', (6, 0): 'cube', (5, 0): 'cube', (0, 0): ('quart', 2), (1, 0): 'cube'}
+    return [(n, (i - 3) * COTE, (j - 3) * COTE, q) for n, i, j, q in raccorde(plan)]
