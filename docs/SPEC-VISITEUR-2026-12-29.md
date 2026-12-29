@@ -13,7 +13,11 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 **Décidé par Tristan le 29 décembre** :
 
 - le visiteur campe **48 heures** au plus ;
-- il peut **emmener des ressources en offrande**, dans la limite de ce que porte un cartographe : **250**.
+- il peut **emmener des ressources en offrande**, dans la limite de ce que porte un cartographe : **250** ;
+- une offrande que personne n'a reçue **revient avec le cartographe** ;
+- l'arrêt chez les voisins est **au choix du voyageur, coché d'avance** ;
+- le visiteur campe dans **une petite tente**, que Tristan modélise ;
+- l'hôte peut choisir de **l'héberger dans une maison en dur**.
 
 Le reste de cette page est **proposé**.
 
@@ -37,17 +41,18 @@ Le reste de cette page est **proposé**.
 ### L'hôte
 
 1. Une notification, puis un repère qui reste tant que le visiteur est là : « Un voyageur a posé son sac près de chez vous. Il a l'air d'avoir des choses à raconter. »
-2. Dans le village, un personnage près d'un feu de camp, visible de jour comme de nuit. On le touche pour ouvrir sa fiche.
-3. Un seul geste par visite :
+2. Dans le village, une petite tente et son occupant, visibles de jour comme de nuit. On le touche pour ouvrir sa fiche.
+3. **L'héberger**, s'il reste une place dans une maison : la tente est repliée et le visiteur s'installe. Ce n'est pas la réponse finale : il reste jusqu'au geste suivant, ou jusqu'à la fin des 48 heures. Il repart l'énergie pleine.
+4. Un seul de ces gestes par visite, hébergé ou non :
 
 | Geste | Pour l'hôte | Pour le voyageur |
 |---|---|---|
-| **Offrir un repas** (10 carottes) | un récit qui contient **une vraie information** : la direction et la distance approximative d'un lieu vu en route | son cartographe revient l'énergie pleine |
+| **Offrir un repas** (2 carottes) | un récit qui contient **une vraie information** : la direction et la distance approximative d'un lieu vu en route | son cartographe récupère 2 points d'énergie, comme pour deux repas |
 | **Comparer les cartes** | les cases vues en route par le voyageur, dans la limite du §4 | les cases connues de l'hôte à 48 cases autour du camp |
 | **Le laisser repartir** | rien, l'offrande repart avec lui | il reprend sa route aussitôt |
 
-4. Le visiteur repart dès la réponse. Sans réponse, il lève le camp après **48 heures**, sans reproche ni pénalité.
-5. **L'offrande** est visible sur sa fiche. L'hôte la reçoit avec son repas ou sa comparaison de cartes, sans avoir à choisir entre les deux.
+5. Le visiteur repart dès la réponse. Sans réponse, il lève le camp après **48 heures**, sans reproche ni pénalité.
+6. **L'offrande** est visible sur sa fiche. L'hôte la reçoit au premier accueil : hébergement, repas ou comparaison de cartes.
 
 Quarante-huit heures, pour qu'un joueur absent une journée entière trouve encore son visiteur.
 
@@ -60,6 +65,8 @@ Quarante-huit heures, pour qu'un joueur absent une journée entière trouve enco
 - **Un repas ne touche qu'un seul village** : les carottes viennent de l'hôte, rien n'est écrit chez le voyageur dans la même transaction.
 - **Une offrande n'est jamais perdue ni créée.** Elle quitte le stock au départ. Si personne ne la reçoit (aucun village croisé, refus, pas de réponse, rappel), le cartographe la rapporte. Rapporter ce qu'il porte n'est pas un remboursement.
 - **L'offrande est un cadeau** : aucun retour n'est promis, et l'hôte ne sait pas de qui elle vient.
+- **Héberger ne prive personne.** Le visiteur prend un couchage libre dans une maison, jamais à l'hôtel de ville. Il ne compte pas dans la population de l'hôte et ne freine pas les arrivées. Si la maison est démolie, il ressort sa tente.
+- **La tente ne gêne pas.** Elle occupe une case libre près du bâtiment croisé, sans la réserver. Si l'hôte construit dessus, elle se déplace.
 - **Trois visiteurs au plus** campent à la fois dans un village. Au-delà, le suivant passe sans s'arrêter.
 - **Pas d'aller-retour entre complices** : un même joueur ne s'arrête chez un même hôte qu'une fois par 24 heures.
 - **Pas de message libre dans cette tranche** : il demande une modération, déjà prévue avant la bêta publique.
@@ -99,7 +106,7 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 ## 7. Tranches
 
 1. **Suivre la fumée** : sans elle, les rencontres seraient trop rares (§5).
-2. **Une rencontre complète** : offrande, camp, repère, fiche, repas, récit. Une dizaine de récits, relus par Tristan.
+2. **Une rencontre complète** : offrande, tente, repère, fiche, repas, hébergement, récit. Une dizaine de récits, relus par Tristan.
 3. **Comparer les cartes.**
 
 Les tranches 1 et 2 sont livrées ensemble : suivre une fumée sans rencontre au bout serait une promesse vide.
@@ -111,6 +118,7 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 - *Pour l'hôte, après un repas* : « Il a mangé pour trois. Entre deux bouchées, il a parlé d'un gros rocher gris, à une centaine de cases au nord. Il avait l'air sérieux. Il avait surtout de la soupe dans la barbe. »
 - *Pour le voyageur, bien reçu* : « Votre cartographe est rentré. Un village inconnu lui a offert à dîner. Il demande pourquoi, ici, on ne fait jamais ça. »
 - *Pour le voyageur, sans réponse* : « Il a campé deux jours devant un village endormi. Il en a profité pour compter les étoiles. Il s'est trompé. »
+- *Pour l'hôte, quand il l'héberge* : « Il a plié sa tente en quatre secondes. Il a mis une heure à la faire rentrer dans son sac. »
 - *Pour l'hôte, avec une offrande* : « Il a posé un sac devant la porte, puis il a regardé ailleurs, très fort. Je crois que c'est pour vous. »
 
 ## 9. Fini quand
@@ -123,7 +131,7 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 
 | Question | Recommandation |
 |---|---|
-| L'arrêt est-il au choix du voyageur ? | oui, coché d'avance |
 | L'hôte apprend-il d'où vient le visiteur ? | non, comme déjà validé |
-| Que devient une offrande que personne n'a reçue ? | le cartographe la rapporte |
+| Que gagne-t-on à héberger ? | le voyageur repart l'énergie pleine ; le repas n'en rend que 2 points |
+| L'hôte choisit-il la maison ? | non, le jeu prend la plus proche qui a une place |
 | Suivre la fumée | oui, et en premier : la mesure montre que les croisements sont rares |
