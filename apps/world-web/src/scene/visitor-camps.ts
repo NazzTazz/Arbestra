@@ -4,8 +4,11 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import type { Material } from '@babylonjs/core/Materials/material';
 import type { Scene } from '@babylonjs/core/scene';
 import { CrewFigures, Held, type FigureMaterials } from './crew-figures';
+import { VillageBraziers } from './village-braziers';
 
 /** blender-elements/tente/assets/tente.glb, named after its content. */
 export const TENT_URL = '/visitors/tente-c065b8575d9b87f1.glb';
@@ -15,6 +18,9 @@ const REACH = 8;
 const CAPACITY = 3;
 /** The place kept free by the model, in front of the entrance, left of the map. */
 const STANDS = { x: 0.48, z: 1.08 };
+/** The camp fire: in front of the traveller, clear of the map and of the ropes. It lights the
+ * traveller at night (Tristan, 29 December). */
+const FIRE = { x: 0.5, z: 1.62 };
 /** The canvas lets the lantern through: seen at night without a light to compute. */
 const NIGHT_GLOW = 0.16;
 const REST = { bL: 0.12, bR: -0.18, jL: 0, jR: 0, buste: 0.04, yaw: 0 };
@@ -124,6 +130,38 @@ export function tentGeometry(file: ArrayBuffer): VertexData {
   return data;
 }
 
+/** Seven stones around three crossed logs, one mesh with vertex colours, its origin on the ground. */
+export function campHearth(scene: Scene, stone: Material): Mesh {
+  const tinted = (mesh: Mesh, r: number, g: number, b: number) => {
+    const colors: number[] = [];
+    for (let i = 0; i < mesh.getTotalVertices(); i++) colors.push(r, g, b, 1);
+    mesh.setVerticesData('color', colors);
+    mesh.material = stone;
+    return mesh;
+  };
+  const stones = Array.from({ length: 7 }, (_, i) => {
+    const angle = (i / 7) * 2 * Math.PI,
+      grey = 0.62 + 0.09 * (i % 3),
+      mesh = MeshBuilder.CreatePolyhedron('camp-stone', { type: 2, size: 0.04 + 0.006 * (i % 2) }, scene);
+    mesh.position.set(0.17 * Math.cos(angle), 0.03, 0.17 * Math.sin(angle));
+    mesh.rotation.set(i, 2 * i, 0);
+    return tinted(mesh, grey, grey, grey);
+  });
+  const logs = Array.from({ length: 3 }, (_, i) => {
+    const mesh = MeshBuilder.CreateCylinder('camp-log', { height: 0.28, diameter: 0.05, tessellation: 6 }, scene);
+    mesh.position.y = 0.04 + 0.02 * i;
+    mesh.rotation.set(Math.PI / 2, (i * Math.PI) / 3, 0);
+    return tinted(mesh, 0.42, 0.26, 0.15);
+  });
+  const hearth = Mesh.MergeMeshes([...stones, ...logs], true)!;
+  hearth.name = 'camp-hearth';
+  hearth.isPickable = false;
+  return hearth;
+}
+
+/** Bigger than a brazier, its light high enough for the traveller's face. */
+const CAMP_FIRE = { hearth: campHearth, light: 4, lightHeight: 0.55, flame: 1.6 };
+
 /** The tents of the visitors camping in the village, each with its traveller. Placed when a visitor
  * or the ground changes: a frame without any change costs one comparison. */
 export class VisitorCamps {
@@ -131,6 +169,7 @@ export class VisitorCamps {
   #source: Mesh | null = null;
   #material: StandardMaterial | null = null;
   #figures: CrewFigures | null = null;
+  #fires: VillageBraziers | null = null;
   #requested = false;
   #disposed = false;
   #camps: readonly CampView[] = [];
@@ -164,6 +203,7 @@ export class VisitorCamps {
         mesh.isPickable = false;
         this.#source = mesh;
         this.#figures = new CrewFigures(this.scene, this.materials, CAPACITY);
+        this.#fires = new VillageBraziers(this.scene, CAMP_FIRE);
         this.#loads++;
       },
       (error) => {
@@ -189,7 +229,8 @@ export class VisitorCamps {
     const inputs = [this.#camps, ground, state, roads, shown, this.#loads];
     if (inputs.every((value, i) => value === this.#placed[i])) return;
     this.#placed = inputs;
-    const camps = shown ? this.#camps : [];
+    const camps = shown ? this.#camps : [],
+      fires: Array<{ x: number; y: number; z: number; seed: number; renderKey: string }> = [];
     while (this.#tents.length < camps.length) {
       const tent = this.#source.createInstance(`visitor-tent-${this.#tents.length}`);
       tent.isPickable = true;
@@ -202,13 +243,27 @@ export class VisitorCamps {
       const at = place(camp);
       tent.position.copyFromFloats(at.x, at.y, at.z);
       tent.metadata = { visitorId: camp.id };
+      fires.push({
+        x: at.x + FIRE.x,
+        y: at.y,
+        z: at.z + FIRE.z,
+        seed: look(camp.id).skin / 3,
+        renderKey: `camp:${camp.id}`,
+      });
       this.#figures!.add({ x: at.x + STANDS.x, y: at.y, z: at.z + STANDS.z }, 0.35, REST, look(camp.id), Held.Nothing);
     });
     this.#figures!.flush();
+    this.#fires!.updatePoints(fires);
+  }
+
+  /** Every frame: the flames, only at night. */
+  animate(now: number, night: boolean): void {
+    this.#fires?.animate(now, night, 1);
   }
 
   dispose(): void {
     this.#disposed = true;
+    this.#fires?.dispose();
     this.#figures?.dispose();
     this.#source?.dispose(false, true);
   }

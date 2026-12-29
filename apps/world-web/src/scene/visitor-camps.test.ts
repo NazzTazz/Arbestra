@@ -3,7 +3,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Scene } from '@babylonjs/core/scene';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { campCell, TENT_URL, tentGeometry, VisitorCamps } from './visitor-camps';
 
 const bytes = () => {
@@ -48,6 +48,32 @@ describe('tentGeometry', () => {
 });
 
 describe('VisitorCamps', () => {
+  // The flame's texture is painted on a canvas.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        constructor(
+          public width: number,
+          public height: number,
+        ) {}
+        getContext() {
+          return { putImageData() {} };
+        }
+      },
+    );
+    vi.stubGlobal(
+      'ImageData',
+      class {
+        data: Uint8ClampedArray;
+        constructor(width: number, height: number) {
+          this.data = new Uint8ClampedArray(width * height * 4);
+        }
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
   it('loads nothing without a visitor, and places its tents only when something changes', async () => {
     const scene = new Scene(new NullEngine()),
       material = new StandardMaterial('m', scene),
@@ -80,11 +106,22 @@ describe('VisitorCamps', () => {
     const tent = scene.getMeshByName('visitor-tent-0')!;
     expect(tent.metadata).toEqual({ visitorId: 'a' });
     expect(tent.position.asArray()).toEqual([5, 1, 7]);
+    // One camp fire in front of the traveller, never rebuilt by a frame, burning only at night.
+    const hearths = () => scene.meshes.filter((m) => m.name === 'brazier-masonry' && !m.isDisposed());
+    expect(hearths()).toHaveLength(1);
+    const hearth = hearths()[0]!,
+      flames = () => scene.particleSystems.find((p) => p.name === 'brazier-fires')!;
+    camps.animate(0, false);
+    expect(flames().isStarted()).toBe(false);
+    for (let now = 0; now < 5000; now += 16) camps.animate(now, true);
+    expect(flames().isStarted()).toBe(true);
+    expect(hearths()).toEqual([hearth]);
     camps.update('moved', state, null, true, 0, place);
     expect(place).toHaveBeenCalledTimes(2);
     camps.setCamps([]);
     camps.update('moved', state, null, true, 0, place);
     expect(tent.isEnabled()).toBe(false);
+    expect(hearths()).toHaveLength(0);
     expect(fetchTent).toHaveBeenCalledTimes(1);
     camps.dispose();
   });
