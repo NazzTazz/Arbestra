@@ -1,6 +1,6 @@
 # Guide du joueur
 
-Rédigé le 28 décembre 2026 à partir du code. Statut : **proposé, à relire par Tristan**.
+Rédigé le 28 décembre 2026 à partir du code ; interface revue dans le jeu le 29 décembre. Statut : **proposé, à relire par Tristan**.
 
 C'est la source des réponses de « Demander à l'Oracle » ([spec](SPEC-ORACLE-AIDE-2026-12-28.md)). Il dit seulement ce que le jeu fait aujourd'hui, sans la voix de l'Oracle : l'Oracle met le ton, le guide donne les faits. Une règle qui change dans le code change ici dans la même PR.
 
@@ -8,21 +8,24 @@ C'est la source des réponses de « Demander à l'Oracle » ([spec](SPEC-ORACLE-
 
 - Vous choisissez un emplacement sur la carte du monde, puis vous posez le kit de départ : un hôtel de ville, deux maisons en troncs et deux jardins d'une parcelle.
 - Le village commence avec 15 habitants, 2 000 bois brut et 50 carottes.
-- L'hôtel de ville se pose en premier. Population et Exploitation s'ouvrent ensuite.
+- Deux façons de poser le kit : **Village initial** pose tout d'un coup ; **Hôtel de ville** pose d'abord la mairie, puis chaque élément où vous voulez. Vous choisissez aussi votre nom et celui du village.
+- Population et Exploitation s'ouvrent une fois l'hôtel de ville posé.
 - Pour poser un élément du kit : clic gauche pour poser, R pour tourner. Un kit laissé en route se reprend avec « Kit initial restant ».
 - Le village continue quand vous êtes déconnecté : cultures, travaux, repos, recherches et convois avancent sans vous.
 
-Un bon début : récolter les jardins, désigner des arbres et de la pierre, puis construire une scierie et un tailleur de pierres.
+Un bon début : récolter les jardins, désigner des arbres et de la pierre, puis construire une scierie et un tailleur de pierre.
 
 ## 2. L'écran
 
-- **En haut** : le nom du village, les ressources, les habitants (présents / couchages) et le **Grimoire**, qui garde les moments marquants du village.
-- **Les modes** :
-  - **Vue libre** : regarder, et ouvrir la fiche d'un bâtiment ;
+- **Barre du bas**, toujours visible, de gauche à droite : le nom du monde et du village ; le bois brut, le bois d'œuvre, les carottes, la pierre brute et la pierre taillée ; les habitants (présents / couchages, et combien sont libres) ; le **Grimoire**, qui garde les moments marquants du village. Toucher les habitants ouvre le mode Population.
+- **Les modes**, juste au-dessus, en bas à gauche. En Vue libre, le menu est replié et ne montre que « Vue libre » : touchez-le pour voir les autres. Toucher le mode en cours replie ou déplie son panneau.
+  - **Vue libre** : regarder, et toucher l'hôtel de ville, une scierie, le tailleur de pierre ou l'université pour ouvrir sa fiche ;
   - **Constructions** : bâtir, améliorer, tracer des routes, modeler le terrain, détruire ;
   - **Population** : nourrir, faire se reposer, relever les habitants ;
   - **Exploitation** : récolter, couper, extraire, fabriquer, ouvrir le marché.
-- **Caméra** : clic droit ou Espace + glisser, molette pour zoomer. Au doigt, deux doigts. V lance un survol, Échap annule l'action en cours.
+- **Caméra** : en Vue libre, glisser au clic gauche tourne la vue, au clic droit la déplace, et la molette zoome. Quand un outil se sert du clic, gardez Espace enfoncé pour bouger la caméra. Au doigt, deux doigts pour zoomer et déplacer.
+- **Touches** : B ouvre ou quitte Constructions, R tourne un bâtiment à poser, V lance un survol, Échap annule ou ferme.
+- **Jour et nuit** : le soleil fait son tour en 12 heures réelles. En Vue libre, menu déplié, une réglette montre le village à une autre heure ; elle ne change que l'éclairage affiché.
 
 ## 3. Les ressources
 
@@ -32,7 +35,7 @@ Un bon début : récolter les jardins, désigner des arbres et de la pierre, pui
 | Bois brut | Arbres | Construire, faire du bois d'œuvre |
 | Pierre brute | Gisements | Construire, paver, faire de la pierre taillée |
 | Bois d'œuvre | Scierie | Maisons, améliorations |
-| Pierre taillée | Tailleur de pierres | Maisons en pierre, hôtel de ville niveau 2 |
+| Pierre taillée | Tailleur de pierre | Maisons en pierre, hôtel de ville niveau 2 |
 
 Les stocks du village n'ont pas de plafond. Seule une parcelle de jardin est limitée, à 600 carottes.
 
@@ -53,7 +56,7 @@ En mode Population, trois groupes : **Disponibles**, **Actifs**, **Au repos**. O
 
 ## 5. Récolter et extraire
 
-Tout se passe en mode Exploitation, onglet **Exploiter** : choisissez Jardins, Bois brut ou Pierre brute, puis touchez une cible ou glissez sur plusieurs. Les ressources sont créditées au retour des habitants.
+Tout se passe en mode Exploitation, onglet **Exploiter** : choisissez Jardins, Bois brut ou Pierre brute : la caméra va à la cible la plus proche. Puis touchez une cible ou glissez sur plusieurs. Les ressources sont créditées au retour des habitants.
 
 **Portée** : les arbres et la pierre s'exploitent jusqu'à 16 cases d'un bâtiment du village. Construire plus loin étend cette portée ; le niveau du bâtiment n'y change rien.
 
@@ -74,28 +77,28 @@ Tout se passe en mode Exploitation, onglet **Exploiter** : choisissez Jardins, B
 - Même rythme que le bois : lots de 100, 10 minutes à un habitant, jusqu'à 10 habitants par lot. Un gisement s'épuise.
 
 ### Chantiers
-Le bouton **Chantiers** règle les équipes du bois et de la pierre : 8 chantiers au plus dans tout le village, 10 habitants au plus par chantier. Chaque ressource commence avec un chantier de 5 habitants. Un réglage s'applique au prochain départ.
+Les équipes se règlent dans un petit panneau, qui s'ouvre en choisissant Bois brut ou Pierre brute. Le bouton **Chantiers**, à droite de l'onglet Exploiter, montre les deux à la fois : 8 chantiers au plus dans tout le village, 10 habitants au plus par chantier. Chaque ressource commence avec un chantier de 5 habitants. Les boutons + et − changent d'un chantier ou de cinq habitants à la fois ; le nombre d'habitants vaut pour tous les chantiers de la ressource. Un réglage s'applique au prochain départ.
 
 ### « Rien ne se passe »
 Causes fréquentes : aucun habitant disponible, énergie trop basse, cible hors de portée, aucun chantier ouvert, ou équipe encore en trajet.
 
 ## 6. Fabriquer
 
-En Exploitation, onglet **Artisanat**, ou en touchant l'atelier.
+Touchez l'atelier, en Vue libre ou en Exploitation. L'onglet **Artisanat** d'Exploitation amène la caméra au plus proche.
 
 | Atelier | Recette | Postes |
 |---|---|---|
 | Scierie | 25 bois brut → 20 bois d'œuvre | 1, 2 ou 3 selon le niveau |
-| Tailleur de pierres | 25 pierre brute → 20 pierre taillée | 3 |
+| Tailleur de pierre | 25 pierre brute → 20 pierre taillée | 3 |
 
 - Un lot demande 10 minutes à un habitant, deux fois moins à deux, trois fois moins à trois.
-- On choisit une durée (1, 3 ou 12 heures) et un nombre d'habitants.
+- On choisit une durée (1, 3 ou 12 heures) et un nombre d'habitants, puis « Produire ».
 - S'il manque de la matière ou des bras, la commande attend. On peut la mettre en pause ou l'annuler ; le lot en cours se termine d'abord.
-- On peut avoir plusieurs scieries, mais un seul tailleur de pierres.
+- On peut avoir plusieurs scieries, mais un seul tailleur de pierre.
 
 ## 7. Construire
 
-En mode Constructions, onglet **Bâtiments** : Habitat, Production, Savoir ou Administration. Choisissez un modèle, puis une case.
+En mode Constructions, trois icônes à gauche ouvrent Bâtiments (la maison), Infrastructure (la route) et Outils (la pelle et le marteau). **Bâtiments** a quatre onglets : Habitat, Production, Savoir et Administration. Choisissez un modèle, puis une case.
 
 | Bâtiment | Taille | Niveau 1 | Niveau 2 | Niveau 3 |
 |---|---|---|---|---|
@@ -104,29 +107,29 @@ En mode Constructions, onglet **Bâtiments** : Habitat, Production, Savoir ou Ad
 | Maison en pierre | 1 case | 25 bois d'œuvre, 10 pierre taillée · 1 min | 300 bois d'œuvre · 2 min | |
 | Jardin | par parcelle | 50 bois brut · 1 min | | |
 | Scierie | 1 case | 50 bois brut · 1 min | 75 bois d'œuvre · 2 min | 113 bois d'œuvre · 4 min |
-| Tailleur de pierres | 2 × 2 | 50 bois brut, 25 pierre brute · 1 min | | |
+| Tailleur de pierre | 2 × 2 | 50 bois brut, 25 pierre brute · 1 min | | |
 | Université | 5 × 6 | 500 bois brut, 300 pierre brute · 10 min | 1 000 et 600 · 20 min | 2 000 et 1 200 · 40 min |
 | Hôtel de ville | 1 × 2 | kit de départ | 500 bois d'œuvre, 120 pierre taillée · 10 min | |
 
-- **Améliorer** : choisissez le même modèle, puis touchez le bâtiment existant. L'hôtel de ville s'améliore depuis sa fiche, en Exploitation.
+- **Améliorer** : choisissez le même modèle, puis touchez le bâtiment existant. L'hôtel de ville s'améliore depuis sa fiche, en Vue libre ou en Exploitation.
 - **Agrandir un jardin** : choisissez Jardin et glissez depuis un jardin existant.
 - **Distance** : à 8 cases au plus d'un bâtiment du village.
 - **Refus courants** : case occupée, route à retirer d'abord, arbre ou rocher, terrain en pente, clairière protégée, équipe de passage, ressources insuffisantes.
-- L'université et le tailleur de pierres nivellent eux-mêmes leur terrain, gratuitement.
+- L'université et le tailleur de pierre nivellent eux-mêmes leur terrain, gratuitement.
 - Les travaux ne mobilisent aucun habitant : les bâtisseurs visibles sont là pour le spectacle.
 
 ### Routes et braseros
-Onglet **Infrastructure**. Terre battue et gravats sont gratuits. Les pavés coûtent 4 pierre brute par case, et les trottoirs 2 de plus. Convois et cartographes vont plus vite sur une route : 0,7 seconde par case au lieu d'une. Un brasero coûte 2 pierre brute et 1 bois brut. On glisse de case en case, droit ou en biais. Des chemins et des braseros apparaissent aussi tout seuls.
+Icône **Infrastructure**, onglets **Voirie** et **Éclairage**. Trois modèles de route : **Terre** (terre battue ou gravats, gratuits), **Petite Pierre** et **Grands Pavés** (4 pierre brute par case). Toucher un modèle ouvre ses variantes, avec ou sans trottoirs ; les trottoirs coûtent 2 pierre brute de plus par case. Convois et cartographes vont plus vite sur une route : 0,7 seconde par case au lieu d'une. Un brasero coûte 2 pierre brute et 1 bois brut ; il se pose sur un emplacement en surbrillance au bord d'une route. On glisse de case en case, droit ou en biais. Des chemins et des braseros apparaissent aussi tout seuls.
 
 ### Terraformation
-Onglet **Outils**. Gratuite et immédiate. On prélève une hauteur, on la règle par quart de case, puis on peint. Ctrl+Z ou « Annuler » remet le terrain comme avant. Le terrain ne bouge pas sous un bâtiment, une route, un arbre, un rocher, ni trop loin du village.
+Icône **Outils**. Gratuite et immédiate. On prélève une hauteur en touchant le sol ou avec la pipette (P), on la règle par quart de case avec + et − ou les flèches, puis on peint. Ctrl+Z ou « Annuler » remet le terrain comme avant. Le terrain ne bouge pas sous un bâtiment, une route, un arbre, un rocher, ni trop loin du village.
 
 ### Détruire
-Onglet **Outils**. On balaie ce qu'il faut démolir, puis « Démolir ». Dix secondes permettent d'annuler. **Rien n'est remboursé**, et ce que contenait le bâtiment est perdu. L'hôtel de ville ne se démolit pas.
+Icône **Outils**. On balaie ce qu'il faut détruire, puis « Démolir ». Pendant dix secondes, on peut « Annuler », ou « Confirmer » pour ne pas attendre. **Rien n'est remboursé**, et ce que contenait le bâtiment est perdu. L'hôtel de ville ne se démolit pas.
 
 ## 8. Le marché
 
-Il ouvre avec l'hôtel de ville niveau 2 : en Exploitation, touchez l'hôtel de ville.
+Il ouvre avec l'hôtel de ville niveau 2. Touchez l'hôtel de ville, en Vue libre ou en Exploitation. Trois onglets : « Consulter les offres », « Publier une offre », « Mes offres ».
 
 **Entre joueurs**
 - Une offre dit ce que vous cherchez, ce que vous donnez et le trajet maximum accepté. Ce que vous offrez est réservé ; annuler avant acceptation vous le rend.
@@ -140,6 +143,8 @@ Il ouvre avec l'hôtel de ville niveau 2 : en Exploitation, touchez l'hôtel de 
 - Fabriquer rapporte plus que d'échanger : 100 bois brut donnent 80 bois d'œuvre à la scierie, 46 chez l'Oracle.
 
 ## 9. L'université et les cartographes
+
+En Vue libre, touchez l'université : l'**Arbre des connaissances** s'ouvre. Choisissez un nombre d'habitants, puis « Démarrer le programme ».
 
 - Niveaux 1, 2 et 3 : 1, 2 ou 3 programmes en même temps, avec 5, 10 ou 15 habitants.
 - Le savoir appartient au joueur dans ce monde ; il ne se perd pas avec le bâtiment.
@@ -155,7 +160,7 @@ Il ouvre avec l'hôtel de ville niveau 2 : en Exploitation, touchez l'hôtel de 
 
 - Sans les deux relevés, le programme s'arrête à 75 % et reprend quand ils sont rapportés.
 - **Former un cartographe** : 10 minutes, avec Géographie 1.
-- **L'envoyer** : touchez une ressource inconnue ou trop lointaine, puis « Envoyer un cartographe ». Il lui faut une seconde par case (moins sur une route) et 60 secondes de relevé. Les nouvelles arrivent avec lui, à son retour. S'il est rappelé, il ne rapporte que ce qu'il a vu.
+- **L'envoyer** : en Exploitation, avec Bois brut ou Pierre brute choisi, touchez une ressource inconnue ou trop lointaine, puis « Envoyer un cartographe ». Il lui faut une seconde par case (moins sur une route) et 60 secondes de relevé. Les nouvelles arrivent avec lui, à son retour. S'il est rappelé, il ne rapporte que ce qu'il a vu.
 
 ## 10. Les autres villages
 

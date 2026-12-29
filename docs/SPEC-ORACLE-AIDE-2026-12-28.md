@@ -13,7 +13,7 @@ Tout le reste de ce document est **proposé**.
 
 ## 2. Côté joueur
 
-- **Entrée** : un champ en tête du Grimoire, déjà présent dans la barre du haut. Pas de nouveau bouton.
+- **Entrée** : un champ en tête du Grimoire, déjà présent dans la barre du bas. Pas de nouveau bouton.
 - **Première fois** : « Votre question est envoyée à Anthropic, dont le modèle prête sa plume à l'Oracle, et l'équipe d'Arbestra peut la relire pendant 60 jours. N'y mettez rien de personnel. » Le joueur accepte une fois ; l'accord est enregistré sur le compte.
 - **Question** : 300 caractères au plus.
 - **Réponse** : deux ou trois phrases, claire avant d'être drôle, vouvoiement, texte brut.
@@ -62,10 +62,10 @@ D'après la [documentation](https://platform.claude.com/docs/en/manage-claude/ap
 | `demolish` | Constructions › Outils › Détruire |
 | `population` | Population |
 | `harvest` | Exploitation › Exploiter |
-| `worksites` | Exploitation › Chantiers |
+| `worksites` | Exploitation › Exploiter › Chantiers |
 | `craft` | Exploitation › Artisanat |
-| `market` | Fiche de l'hôtel de ville, en Exploitation |
-| `science` | Arbre des connaissances |
+| `market` | Fiche de l'hôtel de ville, en Vue libre |
+| `science` | Arbre des connaissances, en Vue libre |
 
 Le client ignore un panneau indisponible (avant la pose de l'hôtel de ville, par exemple) et masque alors le bouton. Ouvrir `demolish` ne désigne rien.
 
