@@ -1,6 +1,6 @@
 # Guide du joueur
 
-Rédigé le 28 décembre 2026 à partir du code ; interface revue dans le jeu le 29 décembre. Statut : **proposé, à relire par Tristan**.
+Rédigé le 28 décembre 2026 à partir du code ; interface revue dans le jeu le 29 décembre. Statut : **validé par Tristan le 29 décembre 2026**.
 
 C'est la source des réponses de « Demander à l'Oracle » ([spec](SPEC-ORACLE-AIDE-2026-12-28.md)). Il dit seulement ce que le jeu fait aujourd'hui, sans la voix de l'Oracle : l'Oracle met le ton, le guide donne les faits. Une règle qui change dans le code change ici dans la même PR.
 
