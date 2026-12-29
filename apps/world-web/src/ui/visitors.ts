@@ -67,7 +67,7 @@ export function voyageTale(voyage: Voyage): string {
           ? `Votre cartographe est rentré. ${host} l’a salué de loin. De très loin.`
           : `Votre cartographe est rentré. Il a campé devant ${voyage.hostName ?? 'un village disparu'}, qui dormait. Il en a profité pour compter les étoiles. Il s’est trompé.`;
   if (voyage.offering === 'given') return `${welcome} Votre offrande a trouvé preneur.`;
-  return voyage.offering === 'returned' ? `${welcome} Il rapporte votre offrande, intacte. Ou presque.` : welcome;
+  return voyage.offering === 'returned' ? `${welcome} Il rapporte votre offrande, intacte.` : welcome;
 }
 
 export interface GrimoirePage {

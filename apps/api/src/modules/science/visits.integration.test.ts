@@ -923,6 +923,50 @@ describe.sequential('a host and its visitor', () => {
     expect(await hostStock()).toMatchObject(FULL);
   });
 
+  it('comes home once, on time, when its village was already reconciled past the whole return', async () => {
+    const { id, visitId, arrivesAt, completesAt } = await camping(),
+      now = at(arrivesAt, HOUR),
+      home = at(completesAt, HOUR),
+      late = at(home, 3 * 60_000);
+    // Its own village is read three minutes after the return it does not know of yet.
+    await reach(traveller, late);
+    expect(await activityOf(id)).toMatchObject({ status: 'in-progress', completesAt: at(completesAt, CAMP_MS) });
+    await welcome('dismiss', visitId, now);
+    await reach(traveller, at(late, 1000));
+    expect(await activityOf(id)).toMatchObject({ status: 'completed', completesAt: home, completedAt: home });
+    expect(await visitOf(id)).toMatchObject({ leavesAt: now, settledAt: now });
+    expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null });
+    // The offering comes back, and only once.
+    const back = await stock(traveller);
+    expect(back).toMatchObject({ wood: GIVEN.wood + 120, carrot: GIVEN.carrot + 80 });
+    await reach(traveller, at(late, 2000));
+    expect(await stock(traveller)).toEqual(back);
+  });
+
+  it('lodges in a larger house what a small one refuses', async () => {
+    const { visitId, arrivesAt } = await camping();
+    await db
+      .insertInto('populationCohorts')
+      .values({
+        worldId: world,
+        villageId: host.village,
+        originVillageId: host.village,
+        memberCount: 5,
+        activity: 'resting',
+        energy: 0,
+        energyProgress: 0,
+        energyUpdatedAt: arrivesAt,
+        restingSince: arrivesAt,
+        foodUsedSinceRest: 0,
+        restBuildingId: house,
+      })
+      .execute();
+    await expect(welcome('lodge', visitId, arrivesAt)).rejects.toMatchObject({ code: 'VISITOR_NO_BED' });
+    await db.updateTable('buildings').set({ level: 2 }).where('id', '=', house).execute();
+    await welcome('lodge', visitId, arrivesAt);
+    expect(await visitors(arrivesAt)).toMatchObject([{ lodgedBuildingId: house }]);
+  });
+
   it('lodges the visitor, who stays, then leaves at full energy even if the house is gone', async () => {
     await db.updateTable('populationCohorts').set({ energy: 3 }).where('id', '=', traveller.cohort).execute();
     const { id, visitId, arrivesAt, completesAt } = await camping();
