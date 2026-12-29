@@ -22,14 +22,30 @@ interface Resident {
   chunk: Pick<TerrainChunk, 'originCellX' | 'originCellY'>;
   root: TransformNode;
   units: Map<string, Unit>;
+  /** groundVersionAt: 0 until a ground unit is published. */
+  groundStamp: number;
+  /** store.featureVersion at the last whole read of the chunk; null: read it whole again. */
+  read: number | null;
+  /** Mask blocks ("x:y") whose units are all built or queued since that read. */
+  blocks: Set<string>;
+  /** Its ground draws roads (no RC1 patch): a road change makes its read stale. */
+  paved: boolean;
+  /** The origin moved while it was hidden: its meshes are placed again when it shows (#show). */
+  moved: boolean;
 }
 interface Job {
   chunkKey: string;
   key: string;
+  /** The mask block of this unit and its centre, which orders the loading. */
+  block: string;
+  x: number;
+  y: number;
   signature: string;
   ground: boolean;
   priority: number;
   distance: number;
+  /** The chunk copy build() reads, shared by the jobs of a chunk (none for a live edit). */
+  chunk?: TerrainChunk;
   build: () => Mesh[];
 }
 export class TerrainRenderer {
@@ -59,6 +75,12 @@ export class TerrainRenderer {
         p,
       );
     this.#roadSignature = '';
+    this.#repave();
+  }
+  /** Roads or infrastructure moved: every chunk drawing them is read whole again,
+   * the visible ones now, the others when they come back into view. */
+  #repave(): void {
+    for (const resident of this.residents.values()) if (resident.paved) resident.read = null;
     for (const key of this.#visible) {
       const chunk = this.store.chunk(key);
       if (chunk && !chunk.rc1) this.#queue(key, chunk);
@@ -75,10 +97,7 @@ export class TerrainRenderer {
       const [cellX, cellY] = key.split(':').map(Number);
       return [key, value, cellX!, cellY!];
     });
-    for (const key of this.#visible) {
-      const chunk = this.store.chunk(key);
-      if (chunk && !chunk.rc1) this.#queue(key, chunk);
-    }
+    this.#repave();
   }
   #cost = new Map<string, number>();
   version = 0;
@@ -88,6 +107,16 @@ export class TerrainRenderer {
   #meshList: { version: number; meshes: Mesh[] } | null = null;
   // Published ground availability, independent of the camera's demand/culling mask.
   groundVersion = 0;
+  /** Source of the per-chunk ground versions: never gives a number twice. */
+  #groundStamps = 0;
+  /** Meshes of evicted chunks, hidden at once and disposed over the next frames:
+   * one list per chunk, its root first, taken from the end so that every mesh
+   * goes before the root (disposing a root disposes its children at once). */
+  #retired: TransformNode[][] = [];
+  /** Nodes of evicted chunks still holding their resources. */
+  get pendingDisposals(): number {
+    return this.#retired.reduce((count, nodes) => count + nodes.length, 0);
+  }
   peakGraphicChunks = 0;
   slowestUnit: { kind: string; ms: number } = { kind: '', ms: 0 };
   readonly integrationMs: number[] = [];
@@ -146,18 +175,67 @@ export class TerrainRenderer {
     this.#shown = shown;
     this.version++;
     this.groundVersion++;
-    for (const [key, resident] of this.residents) resident.root.setEnabled(shown && this.#visible.has(key));
+    for (const [key, resident] of this.residents) this.#show(resident, shown && this.#visible.has(key));
+  }
+  /**
+   * A hidden chunk is not placed again at each origin shift: every one of its hundreds of meshes
+   * would be given its matrix and its bounds for nobody to see, 7 ms a chunk border and up to 28
+   * (ticket 35). It is when it shows.
+   */
+  #show(resident: Resident, shown: boolean): void {
+    resident.root.setEnabled(shown);
+    if (shown) this.#place(resident);
+  }
+  #place(resident: Resident): void {
+    if (!resident.moved) return;
+    resident.moved = false;
+    refreshStaticHierarchy(resident.root);
   }
   #remove(key: string): void {
     const r = this.residents.get(key);
     if (!r) return;
-    for (const u of r.units.values()) for (const m of u.meshes) m.dispose(false, false);
-    r.root.dispose();
+    // Gone for every reader and no longer drawn now; destroyed by #destroyRetired.
     this.residents.delete(key);
+    r.root.setEnabled(false);
+    const nodes: TransformNode[] = [r.root];
+    for (const u of r.units.values()) for (const m of u.meshes) nodes.push(m);
+    this.#retired.push(nodes);
+    while (this.#retired.length > TERRAIN_STREAMING.retiredChunks)
+      for (const node of this.#retired.shift()!.reverse()) node.dispose(false, false);
     this.meshVersion++;
     for (const [id, job] of this.#jobs) if (job.chunkKey === key) this.#jobs.delete(id);
     this.version++;
     this.groundVersion++;
+  }
+  /** Disposes retired nodes, oldest chunk first: at most `count`, stopping once
+   * `budgetMs` is spent, one at least so the queue always empties. */
+  #destroyRetired(count: number, budgetMs: number): void {
+    if (!this.#retired.length) return;
+    const started = this.now();
+    for (let done = 0; done < count && this.#retired.length; done++) {
+      if (done && this.now() - started >= budgetMs) break;
+      const nodes = this.#retired[0]!;
+      nodes.pop()!.dispose(false, false);
+      if (!nodes.length) this.#retired.shift();
+    }
+  }
+  /** A job dropped before it was built: its block must be signed again. */
+  #drop(id: string, job: Job): void {
+    this.#jobs.delete(id);
+    this.residents.get(job.chunkKey)?.blocks.delete(job.block);
+  }
+  /** Cells from the focus to a block centre: what orders the loading. */
+  #distance(x: number, y: number, focus: TravelCell): number {
+    return Math.max(
+      Math.abs(delta(x, focus.cellX, this.space.width)),
+      Math.abs(delta(y, focus.cellY, this.space.height)),
+    );
+  }
+  /** The ground of the block under the focus comes before any other. */
+  #groundPriority(x: number, y: number, focus: TravelCell): number {
+    const left = x - (UNIT - 1) / 2,
+      top = y - (UNIT - 1) / 2;
+    return focus.cellX >= left && focus.cellX < left + UNIT && focus.cellY >= top && focus.cellY < top + UNIT ? -2 : 0;
   }
   demand(
     demand: readonly ChunkDemand[],
@@ -185,7 +263,7 @@ export class TerrainRenderer {
         if ([...mask].join('|') !== [...(previousMasks.get(d.key) ?? [])].join('|')) this.version++;
       }
     // Outside the demand, old terrain survives a network failure within the hard cap.
-    for (const [id, job] of this.#jobs) if (!this.#visible.has(job.chunkKey)) this.#jobs.delete(id);
+    for (const [id, job] of this.#jobs) if (!this.#visible.has(job.chunkKey)) this.#drop(id, job);
     while (
       this.residents.size + demand.filter((d) => d.visible && !this.residents.has(d.key)).length >
       TERRAIN_STREAMING.graphicChunks - 1
@@ -201,15 +279,17 @@ export class TerrainRenderer {
       this.#remove(victim[0]);
     }
     for (const [key, r] of this.residents) {
-      r.root.setEnabled(this.#shown && this.#visible.has(key));
       if (wanted.has(key)) {
         const p = this.space.project({ cellX: r.chunk.originCellX, cellY: r.chunk.originCellY });
         if (r.root.position.x !== p.x || r.root.position.z !== p.z) {
           r.root.position.set(p.x, 0, p.z);
-          refreshStaticHierarchy(r.root);
+          r.moved = true;
         }
       }
+      this.#show(r, this.#shown && this.#visible.has(key));
     }
+    // Resident chunks the store has not changed: only their mask moved.
+    const followed = new Map<string, Resident>();
     for (const d of demand)
       if (
         d.visible &&
@@ -218,23 +298,94 @@ export class TerrainRenderer {
           !previousVisible.has(d.key) ||
           [...this.#masks.get(d.key)!].join('|') !== [...(previousMasks.get(d.key) ?? [])].join('|'))
       ) {
+        const resident = this.residents.get(d.key);
+        // A prediction changes a chunk without marking it changed: compare its version too.
+        if (!this.store.changed.has(d.key) && resident && resident.read === this.store.featureVersion?.(d.key)) {
+          followed.set(d.key, resident);
+          continue;
+        }
         const chunk = this.store.chunk(d.key);
         if (!chunk) continue;
         this.#queue(d.key, chunk);
         this.store.changed.delete(d.key);
       }
+    if (followed.size) this.#follow(followed);
   }
-  #queue(chunkKey: string, chunk: TerrainChunk): void {
+  /**
+   * A mask that moved over chunks read and unchanged: the jobs of the blocks that
+   * left it are dropped, the others take their new distance, and only the blocks
+   * with nothing built or queued are signed. Built units are not looked at: a
+   * whole read recopied the chunk and re-signed them all for one block more.
+   */
+  #follow(followed: ReadonlyMap<string, Resident>): void {
     this.#orderDirty = true;
+    const focus = this.focus(),
+      copies = new Map<string, TerrainChunk>();
+    for (const [id, job] of this.#jobs) {
+      if (!followed.has(job.chunkKey)) continue;
+      if (!this.#masks.get(job.chunkKey)!.has(job.block)) {
+        this.#drop(id, job);
+        continue;
+      }
+      if (job.chunk) copies.set(job.chunkKey, job.chunk);
+      if (job.priority === TerrainRenderer.EDIT_PRIORITY) continue;
+      job.distance = this.#distance(job.x, job.y, focus);
+      if (job.ground) job.priority = this.#groundPriority(job.x, job.y, focus);
+    }
+    for (const [chunkKey, resident] of followed) {
+      const entered = new Set([...this.#masks.get(chunkKey)!].filter((block) => !resident.blocks.has(block)));
+      if (!entered.size) continue;
+      // The copy the waiting jobs hold has the same content: no second one.
+      const chunk = copies.get(chunkKey) ?? this.store.chunk(chunkKey);
+      if (chunk) this.#sign(chunkKey, resident, chunk, entered);
+    }
+  }
+  /** Reads a chunk whole, new or changed: signs every block of its mask, and
+   * drops what left the mask or the chunk. */
+  #queue(chunkKey: string, chunk: TerrainChunk): void {
     let resident = this.residents.get(chunkKey);
     if (!resident) {
       const root = new TransformNode(`terrain-chunk-${chunkKey}`, this.scene);
       const p = this.space.project({ cellX: chunk.originCellX, cellY: chunk.originCellY });
       root.position.set(p.x, 0, p.z);
       freezeStaticHierarchy(root);
-      resident = { chunk: { originCellX: chunk.originCellX, originCellY: chunk.originCellY }, root, units: new Map() };
+      resident = {
+        chunk: { originCellX: chunk.originCellX, originCellY: chunk.originCellY },
+        root,
+        units: new Map(),
+        groundStamp: 0,
+        read: null,
+        blocks: new Set(),
+        paved: false,
+        moved: false,
+      };
       this.residents.set(chunkKey, resident);
     }
+    resident.read = this.store.featureVersion?.(chunkKey) ?? null;
+    resident.paved = !chunk.rc1;
+    resident.blocks.clear();
+    const keys = this.#sign(chunkKey, resident, chunk, this.#masks.get(chunkKey)!);
+    const featureKeys = new Set(
+      chunk.features.map(
+        (f) =>
+          `${f.type === 'woodland' ? 'woodland' : 'feature'}:${f.id}${f.type === 'leveling-site' ? `:${f.cellX}:${f.cellY}` : ''}`,
+      ),
+    );
+    // Camera masks control new work, not the lifetime of already built tiles.
+    // Whole residents are still evicted under the same hard chunk cap.
+    for (const [key, u] of resident.units)
+      if ((key.startsWith('feature:') || key.startsWith('woodland:')) && !featureKeys.has(key)) {
+        for (const m of u.meshes) m.dispose(false, false);
+        resident.units.delete(key);
+        this.version++;
+        this.meshVersion++;
+      }
+    for (const [id, j] of this.#jobs) if (j.chunkKey === chunkKey && !keys.has(j.key)) this.#jobs.delete(id);
+  }
+  /** Queues the units of these mask blocks that differ from what is built, and
+   * returns the keys of every unit they hold. */
+  #sign(chunkKey: string, resident: Resident, chunk: TerrainChunk, blocks: ReadonlySet<string>): Set<string> {
+    this.#orderDirty = true;
     const keys = new Set<string>();
     const add = (
       key: string,
@@ -253,15 +404,13 @@ export class TerrainRenderer {
         unchanged?.();
         return;
       }
-      const distance = Math.max(
-        Math.abs(delta(x, focus.cellX, this.space.width)),
-        Math.abs(delta(y, focus.cellY, this.space.height)),
-      );
-      this.#jobs.set(id, { chunkKey, key, signature, ground, priority, distance, build });
+      const half = (UNIT - 1) / 2,
+        block = `${x - half - chunk.originCellX}:${y - half - chunk.originCellY}`;
+      const distance = this.#distance(x, y, focus);
+      this.#jobs.set(id, { chunkKey, key, block, x, y, signature, ground, priority, distance, chunk, build });
     };
     const size = this.store.world.chunkSize;
     const focus = this.focus();
-    const mask = this.#masks.get(chunkKey)!;
     // Units are disjoint UNIT-aligned spans of the chunk: each road cell has one.
     const unitRoads = new Map<string, Map<string, number>>();
     for (const [key, value, cellX, cellY] of this.#roadCells) {
@@ -276,12 +425,12 @@ export class TerrainRenderer {
       roads.set(key, value);
     }
     const wantedFeature = (f: NaturalFeature) =>
-      mask.has(
+      blocks.has(
         `${Math.floor((f.cellX - chunk.originCellX) / UNIT) * UNIT}:${Math.floor((f.cellY - chunk.originCellY) / UNIT) * UNIT}`,
       );
     for (let y = 0; y < size; y += UNIT)
       for (let x = 0; x < size; x += UNIT) {
-        if (!mask.has(`${x}:${y}`)) continue;
+        if (!blocks.has(`${x}:${y}`)) continue;
         const inside = (c: { cellX: number; cellY: number }) =>
           c.cellX >= chunk.originCellX + x &&
           c.cellX < chunk.originCellX + x + UNIT &&
@@ -295,7 +444,7 @@ export class TerrainRenderer {
           cy = chunk.originCellY + y + (UNIT - 1) / 2;
         const roads = unitRoads.get(`${x}:${y}`) ?? new Map<string, number>();
         const groundSignature = this.#groundSignature(chunk, x, y, roads);
-        add(`ground:${x}:${y}`, groundSignature, true, inside(focus) ? -2 : 0, cx, cy, () =>
+        add(`ground:${x}:${y}`, groundSignature, true, this.#groundPriority(cx, cy, focus), cx, cy, () =>
           buildTerrainUnit(
             this.scene,
             chunk,
@@ -344,22 +493,8 @@ export class TerrainRenderer {
         () => this.onWoodlandUnchanged?.(batch[0]!),
       );
     }
-    const featureKeys = new Set(
-      chunk.features.map(
-        (f) =>
-          `${f.type === 'woodland' ? 'woodland' : 'feature'}:${f.id}${f.type === 'leveling-site' ? `:${f.cellX}:${f.cellY}` : ''}`,
-      ),
-    );
-    // Camera masks control new work, not the lifetime of already built tiles.
-    // Whole residents are still evicted under the same hard chunk cap.
-    for (const [key, u] of resident.units)
-      if ((key.startsWith('feature:') || key.startsWith('woodland:')) && !featureKeys.has(key)) {
-        for (const m of u.meshes) m.dispose(false, false);
-        resident.units.delete(key);
-        this.version++;
-        this.meshVersion++;
-      }
-    for (const [id, j] of this.#jobs) if (j.chunkKey === chunkKey && !keys.has(j.key)) this.#jobs.delete(id);
+    for (const block of blocks) resident.blocks.add(block);
+    return keys;
   }
   /** RC1 ground reads its immutable patch and terraces, never road decorations;
    * a shared-vertex unit, only its own vertices (rc1VertexUnitSignature). */
@@ -422,13 +557,13 @@ export class TerrainRenderer {
         this.#jobs.set(id, {
           chunkKey,
           key,
+          block: unit,
+          x: cx,
+          y: cy,
           signature,
           ground: true,
           priority: TerrainRenderer.EDIT_PRIORITY,
-          distance: Math.max(
-            Math.abs(delta(cx, focus.cellX, this.space.width)),
-            Math.abs(delta(cy, focus.cellY, this.space.height)),
-          ),
+          distance: this.#distance(cx, cy, focus),
           build: () => buildTerrainUnit(this.scene, chunk, x, y, this.space, this.groundMaterial, this.waterMaterial),
         });
         this.#orderDirty = true;
@@ -473,6 +608,7 @@ export class TerrainRenderer {
       this.peakGraphicChunks = Math.max(this.peakGraphicChunks, this.residents.size + 1);
       const buildStarted = this.now(),
         meshes = job.build();
+      this.#place(resident);
       for (const mesh of meshes) {
         mesh.unfreezeWorldMatrix();
         mesh.parent = resident.root;
@@ -488,10 +624,13 @@ export class TerrainRenderer {
       published++;
       if (cost > this.slowestUnit.ms) this.slowestUnit = { kind, ms: cost };
       if (job.ground) {
+        resident.groundStamp = ++this.#groundStamps;
         this.version++;
         this.groundVersion++;
       }
     }
+    // Outside the admission budget: eviction never delays the ground coming in.
+    this.#destroyRetired(TERRAIN_STREAMING.disposalsPerFrame, TERRAIN_STREAMING.disposalMs);
     const elapsed = this.now() - started;
     this.integrationMs.push(elapsed);
     if (this.integrationMs.length > 3600) this.integrationMs.shift();
@@ -499,6 +638,18 @@ export class TerrainRenderer {
       this.activeIntegrationMs.push(elapsed);
       if (this.activeIntegrationMs.length > 3600) this.activeIntegrationMs.shift();
     }
+  }
+  /**
+   * Version of the ground published in the chunk holding this cell: 0 without any
+   * (or with the terrain hidden), else a number that changes with every ground
+   * unit published or replaced there and is never reused. O(1): tells whether the
+   * ground under a village changed, which the global groundVersion cannot.
+   */
+  groundVersionAt(cellX: number, cellY: number): number {
+    if (!this.#shown) return 0;
+    const { widthCells: w, heightCells: h } = this.store.world;
+    const key = this.store.key(normalize(Math.round(cellX), w), normalize(Math.round(cellY), h));
+    return this.residents.get(key)?.groundStamp ?? 0;
   }
   /** Published tiles outlive the camera mask; Babylon culls their retained geometry. */
   hasGround(x: number, y: number): boolean {
@@ -527,12 +678,14 @@ export class TerrainRenderer {
     for (const r of this.residents.values()) {
       r.root.position.x -= x;
       r.root.position.z -= z;
-      refreshStaticHierarchy(r.root);
+      r.moved = true;
+      if (r.root.isEnabled()) this.#place(r);
     }
     this.version++;
   }
   dispose(): void {
     for (const key of [...this.residents.keys()]) this.#remove(key);
+    this.#destroyRetired(Infinity, Infinity);
     this.#jobs.clear();
     this.#ordered.length = 0;
   }
