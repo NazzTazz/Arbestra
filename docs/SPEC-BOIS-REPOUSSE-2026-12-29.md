@@ -1,6 +1,6 @@
 # Bois : repousse sur place et fin de la bascule de défrichage
 
-29 décembre 2026. Ticket [#119](https://github.com/NazzTazz/Arbestra/issues/119). Statut : **spec proposée, rien n'est codé**.
+29 décembre 2026. Ticket [#119](https://github.com/NazzTazz/Arbestra/issues/119). Statut : **choix principaux validés par Tristan le 29 décembre, rien n'est codé**.
 
 Le joueur qui revient voit que la forêt a bougé sans lui. Il n'a plus qu'un geste pour le bois, et ne rencontre plus de souche éternelle.
 
@@ -12,9 +12,13 @@ Le texte a été confronté au code le 29 décembre, par lecture seulement : auc
 
 **Décidé par Tristan le 28 décembre** : le bois se renouvelle, lentement ; la pierre ne se renouvelle pas.
 
-Tout le reste de ce document est **proposé**. Il reviendrait sur ces décisions :
+**Validé par Tristan le 29 décembre** : les cinq choix du §11. Les durées restent à confirmer après le relevé de l'alpha.
 
-| Décision en vigueur | Proposition |
+Le reste de ce document est **proposé**, notamment le sort des coupes et des défrichages déjà en file (§5) et l'étalement des souches de l'alpha (§7).
+
+Ces choix remplacent des décisions antérieures :
+
+| Ancienne décision | Nouvelle décision |
 |---|---|
 | 28 octobre : un arbre coupé ne repousse pas | Il repousse au même emplacement |
 | 28 octobre : appui long pour basculer entre coupe et défrichage ([gestes](SPEC-GRAMMAIRE-GESTUELLE.md)) | La bascule disparaît ; le retrait passe par une fiche |
@@ -164,12 +168,12 @@ Vérification navigateur du parcours et mesures avant/après selon [AGENTS.md](.
 - **Pierre** : le secours quand elle s'épuise reste à trancher dans le ticket #119.
 - Forêt qui gagne des cases vides, effet de la météo et du soleil, bois partiel sur les jeunes arbres.
 
-## 11. À trancher par Tristan
+## 11. Choix validés par Tristan le 29 décembre
 
-| Choix | Recommandation |
+| Choix | Décision |
 |---|---|
 | Repousse sur place et fin de la bascule | Oui, avec « Libérer cette case » |
-| Durées des étapes | 2, 6 et 14 jours, à confirmer après le relevé de l'alpha |
-| Construire sur une case boisée | Tranche suivante |
+| Durées des étapes | 2, 6 et 14 jours, **à confirmer** après le relevé de l'alpha |
+| Construire sur une case boisée | Tranche suivante, avec sa propre spec |
 | Droit de retrait définitif | Portée de construction, 8 cases |
 | Retrait en file sur un arbre devenu adulte | La demande tombe, l'arbre reste |
