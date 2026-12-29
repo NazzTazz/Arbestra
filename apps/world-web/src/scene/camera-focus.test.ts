@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cameraFocusAt, turnTowards } from './camera-focus';
+import { cameraFocusAt, followGround, targetHeight, turnTowards } from './camera-focus';
 it('glides across X, Y and the corner through the shortest torus displacement', () => {
   expect(cameraFocusAt({ cellX: 511, cellY: 20 }, { cellX: 1, cellY: 20 }, 512, 256, 0.5)).toMatchObject({
     cellX: 0,
@@ -36,4 +36,21 @@ it('turns the short way until the direction asked for is straight ahead', () => 
       expect(-Math.cos(alpha + by)).toBeCloseTo(x / length);
       expect(-Math.sin(alpha + by)).toBeCloseTo(y / length);
     }
+});
+
+it('keeps a low view above the highest ground under it, climbing a step of the relief over a few frames', () => {
+  // Flat ground at the height of the focus: nothing moves.
+  expect(followGround(targetHeight(1, 2.4), [1, 1, 1], 2.4, 22)).toBeCloseTo(targetHeight(1, 2.4), 9);
+  // A hill under the eye, three units higher than under the target: the view rises towards it.
+  let height = targetHeight(1, 2.4);
+  const steps: number[] = [];
+  for (let frame = 0; frame < 60; frame++) steps.push((height = followGround(height, [1, 2.5, 4], 2.4, 22)));
+  expect(steps[0]!).toBeGreaterThan(targetHeight(1, 2.4));
+  expect(steps[0]! - targetHeight(1, 2.4), 'no jump in one frame').toBeLessThan(0.5);
+  expect(height).toBeCloseTo(targetHeight(4, 2.4), 2);
+  for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThanOrEqual(steps[i - 1]!);
+  // Never under the floor of the low ground, and ground not read yet is no ground at all.
+  expect(followGround(5, [-3], 0, 10_000)).toBeCloseTo(0.45, 6);
+  expect(followGround(5, [null, undefined], 0, 10_000)).toBe(5);
+  expect(followGround(5, [null, 2], 0, 10_000)).toBeCloseTo(targetHeight(2), 6);
 });

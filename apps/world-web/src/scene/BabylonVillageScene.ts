@@ -22,7 +22,7 @@ import {
   WOOD_PER_TREE,
 } from '@arbestra/contracts';
 import { InhabitantCamera } from './inhabitant-camera';
-import { cameraFocusAt, turnTowards } from './camera-focus';
+import { cameraFocusAt, followGround, targetHeight, turnTowards } from './camera-focus';
 import { type CompassReading, readCompass, sameReading } from './region-compass';
 import { buildStonemason, buildStonemasonFire } from './stonemason-factory';
 import { buildProceduralBuildingLod, buildCachedProceduralBuildingLod } from './building-lod-procedural';
@@ -233,6 +233,8 @@ export const WATER_SURFACE_VEIL = 'rgba(78, 140, 196, 0.5)';
 const LOOKOUT_VIEW = { radius: 9, beta: 1.35 };
 /** Looking at the horizon itself: higher above the ground, and the sky in a third of the view. */
 const HORIZON_VIEW = { radius: 9, beta: 1.5, lift: 2.4 };
+/** Up to this radius a view is low enough to meet the relief: it follows the ground (camera-focus.ts). */
+const LOW_VIEW_RADIUS = 12;
 export class BabylonVillageScene {
   readonly #engine: Engine;
   readonly #scene: Scene;
@@ -1851,6 +1853,7 @@ export class BabylonVillageScene {
         this.#updateArrival(now);
         if (this.#mode !== 'world') {
           this.#updateCameraFocus(now);
+          this.#followGround(now);
           this.#wrapCamera();
           if (!this.#arrival && !this.#inhabitantCamera.active) this.#updateCameraProfile();
           this.#updateViewMode();
@@ -5687,15 +5690,41 @@ export class BabylonVillageScene {
         : {}),
     };
   }
+  #groundFollowedAt = 0;
+  /** The low views (towards the horizon, the lookout, the closest zoom) keep above the relief they travel over. */
+  #followGround(now: number): void {
+    const elapsed = Math.min(100, now - this.#groundFollowedAt);
+    this.#groundFollowedAt = now;
+    if (
+      this.#cameraFocus ||
+      !this.#space ||
+      !this.#store ||
+      this.#mode !== 'village' ||
+      this.#arrival ||
+      this.#flyover ||
+      this.#transition.active ||
+      this.#inhabitantCamera.active ||
+      !(this.#horizonLook || this.#camera.radius <= LOW_VIEW_RADIUS)
+    )
+      return;
+    const target = this.#camera.target,
+      eye = this.#camera.position,
+      grounds = [0, 0.5, 1].map((along) => {
+        const cell = this.#space!.inverse(target.x + (eye.x - target.x) * along, target.z + (eye.z - target.z) * along);
+        return this.#store!.ground(cell.cellX, cell.cellY)?.height;
+      });
+    target.y = followGround(target.y, grounds, this.#horizonLook ? HORIZON_VIEW.lift : 0, elapsed);
+  }
   #updateCameraFocus(now: number): void {
     const focus = this.#cameraFocus;
     if (!focus || !this.#space) return;
     const progress = focus.duration ? (now - focus.at) / focus.duration : 1;
     const target = cameraFocusAt(focus.from, focus.to, this.#space.width, this.#space.height, progress),
       p = this.#space.project(target);
-    const height =
-      Math.max(0.45, (this.#store?.ground(focus.to.cellX, focus.to.cellY)?.height ?? 0) + 0.35) +
-      (focus.close?.lift ?? 0);
+    const height = targetHeight(
+      this.#store?.ground(focus.to.cellX, focus.to.cellY)?.height ?? 0,
+      focus.close?.lift ?? 0,
+    );
     this.#camera.target.set(p.x, focus.height + (height - focus.height) * target.eased, p.z);
     const radius = focus.close?.radius ?? 42;
     this.#camera.radius = focus.radius + (radius - focus.radius) * target.eased;
