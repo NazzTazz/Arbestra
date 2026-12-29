@@ -340,7 +340,15 @@ export class WorkerTraffic {
   /** Walking factor of the ground (roads), set by the owner before each step. */
   factor: WalkFactor = flatWalk;
   #waitOrder = new Map<string, number>();
+  #built: string | null = null;
+  /** Same ways as last time: nothing to do. Every piece of ground streamed in while the view travels
+   * asks for the plan again, and it reads the ways alone. */
   rebuild(paths: readonly WorkerPoint[][]) {
+    const built = paths
+      .map((path) => path.map((p) => `${p.x},${p.z},${p.key ?? ''},${p.width ?? ''},${p.lane ?? ''}`).join(';'))
+      .join('|');
+    if (built === this.#built) return;
+    this.#built = built;
     const nodes = new Map<string, { point: WorkerPoint; links: Set<string>; turn: boolean }>();
     // A door lane carries one direction only: bodies keep their distance there,
     // and no walker ever holds it against the opposite flow.
@@ -373,17 +381,43 @@ export class WorkerTraffic {
           conflicts.push([`${edge}:${forward ? n : steps - n}/${steps}`, { point, links: new Set(), turn: true }]);
         }
       }
-    const clusters: Array<{ keys: string[]; points: WorkerPoint[] }> = [];
+    interface Cluster {
+      order: number;
+      keys: string[];
+      points: WorkerPoint[];
+      into: Cluster | null;
+    }
+    // Squares as wide as the reach: only the nine around a point can touch it. Comparing every pair
+    // made the long ways of a few cartographers cost 80 ms a plan and more (recette of 29 December).
+    const reach = 1.1,
+      squares = new Map<string, Array<{ point: WorkerPoint; cluster: Cluster }>>(),
+      clusters = new Set<Cluster>();
+    let order = 0;
     for (const [key, n] of new Map(conflicts)) {
-      const touching = clusters.filter((c) => c.points.some((p) => Math.hypot(p.x - n.point.x, p.z - n.point.z) < 1.1));
-      const cluster = touching[0] ?? { keys: [], points: [] };
-      if (!touching.length) clusters.push(cluster);
+      const column = Math.floor(n.point.x / reach),
+        row = Math.floor(n.point.z / reach),
+        found = new Set<Cluster>();
+      for (let x = column - 1; x <= column + 1; x++)
+        for (let z = row - 1; z <= row + 1; z++)
+          for (const near of squares.get(`${x}:${z}`) ?? [])
+            if (Math.hypot(near.point.x - n.point.x, near.point.z - n.point.z) < reach) {
+              while (near.cluster.into) near.cluster = near.cluster.into;
+              found.add(near.cluster);
+            }
+      const touching = [...found].sort((a, b) => a.order - b.order),
+        cluster: Cluster = touching[0] ?? { order: order++, keys: [], points: [], into: null };
+      clusters.add(cluster);
       cluster.keys.push(key);
       cluster.points.push(n.point);
+      const square = `${column}:${row}`,
+        there = squares.get(square);
+      if (there) there.push({ point: n.point, cluster });
+      else squares.set(square, [{ point: n.point, cluster }]);
       for (const other of touching.slice(1)) {
         cluster.keys.push(...other.keys);
         cluster.points.push(...other.points);
-        clusters.splice(clusters.indexOf(other), 1);
+        other.into = cluster;
+        clusters.delete(other);
       }
     }
     const next = new Map<string, Passage>();
@@ -409,6 +443,7 @@ export class WorkerTraffic {
     for (const [id, p] of next) this.passages.set(id, p);
   }
   shift(x: number, z: number) {
+    this.#built = null;
     for (const passage of this.passages.values())
       for (const p of passage.points) {
         p.x -= x;
@@ -416,6 +451,7 @@ export class WorkerTraffic {
       }
   }
   reset() {
+    this.#built = null;
     this.passages.clear();
     this.#waitOrder.clear();
   }
