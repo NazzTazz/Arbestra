@@ -22,6 +22,7 @@ import type { VillageEconomy } from './reconcile-economy.js';
 import { readExtractionPools } from '../deposits/extraction-pools.js';
 import { readExtractions } from '../deposits/stone-extractions.js';
 import { readWorksites } from '../deposits/worksites.js';
+import { expeditionIds, readCamps, voyageView } from '../science/visits.js';
 import { readExploitationOrders } from './exploitation-budget.js';
 import { ownTradeOffers, readPrivateTradeJourneys } from './trade-economy.js';
 import {
@@ -509,6 +510,7 @@ export async function readRegisteredPrivateChanges(
         .where('status', '=', 'in-progress')
         .orderBy('id')
         .execute();
+      const camps = await readCamps(tx, worldId, expeditionIds(rows));
       changes.push({
         component,
         upsert: rows.map((row) => ({
@@ -523,6 +525,7 @@ export async function readRegisteredPrivateChanges(
           path: row.pathCells,
           target: row.surveyCells[0] ?? null,
           transportMs: row.transportMs,
+          ...voyageView(row, camps),
         })),
         remove: absent(ids, rows, (row) => row.id),
       });

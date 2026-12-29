@@ -20,6 +20,17 @@ Points fractionnaires et coutures sont compatibles avec durée/budget/rappel. Le
 
 La [spec](../SPEC-EXPEDITIONS-RC1-ASYNCHRONES.md) et le [bilan vérifié](../IMPLEMENTATION-EXPEDITIONS-RC1-ASYNCHRONES.md) portent les mesures et leurs limites. La recette visuelle complète reste à valider ; migration042 appliquée en test seulement.
 
+## Arrêt chez un voisin et offrande
+
+Migration 091, première tranche de la [spec du visiteur](../SPEC-VISITEUR-2026-12-29.md). Le client le demande par `stopAtNeighbours` et `offering` ; sans ces champs, rien ne change. Règles dans `science/visits.ts`.
+
+- **Au départ** : l'offrande (250 unités en tout) est débitée et inscrite sur `science_activities.offering`. Si l'aller passe à 16 cases ou moins d'un bâtiment d'un autre joueur, une ligne `science_visits` est prévue chez le premier village croisé. Le reçu et l'heure de retour ne disent pas si c'est le cas.
+- **À l'arrivée** : transition `science-visit` de l'économie du voyageur. L'hôte est relu sans verrou ; un verrou consultatif par monde, pris après la science, sérialise le compte des visiteurs. Accueil possible : camp de 48 heures et retour repoussé d'autant. Sinon le voyageur continue, à l'heure.
+- **Énergie** : pendant le camp, `energy_updated_at` est placé à la fin du camp ; l'énergie ne bouge pas jusque-là.
+- **Rappel** : le temps de camp ne compte pas comme de la marche. Rappelé au camp, le voyageur part aussitôt.
+- **Au retour** : l'offrande est créditée dans la transition qui termine l'expédition, donc une seule fois.
+- **Projection** : le joueur voit `camp` (début et fin) et `offering`, jamais l'hôte.
+
 ## Parcours et observations
 
 Un cartographe formé parcourt un itinéraire sur le terrain praticable réel, avec aller/relevé/retour dans son budget. Rapports intégrés uniquement au retour : cellules réellement visitées, lieu effectivement relevé, éventuel extérieur de village. Un rappel ne révèle pas le reste de l’objectif. Les implantations étrangères sont des rapports datés, sans flux de bâtiments ou d’occupations live. Les gisements connus restent actualisables ; le modèle scientifique ne change pas la règle de construction historique.

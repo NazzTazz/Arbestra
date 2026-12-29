@@ -36,6 +36,7 @@ export const commandScopeInventory = {
     'roadCells',
     'scienceActivities',
     'scienceContributions',
+    'scienceVisits',
     'starterPoseReceipts',
     'terrainEditReceipts',
     'tradeDeliveries',

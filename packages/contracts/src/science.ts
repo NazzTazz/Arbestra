@@ -1,5 +1,6 @@
 import './formats.js';
 import { Type, type Static } from '@sinclair/typebox';
+import { ExpeditionStopSchema, OfferingSchema } from './expeditions.js';
 
 export const ScienceDisciplineSchema = Type.Union([
   Type.Literal('mathematics'),
@@ -74,6 +75,15 @@ export const ScienceStateSchema = Type.Object({
       /** One-way duration of a survey or exploration, fixed at its admission;
        * null before 10 November (derive it from the path), absent from older servers. */
       transportMs: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
+      /** The cartographer camps, or has camped, near a village on the way out. Neither the
+       * place nor the host is told. Absent until the arrival. */
+      camp: Type.Optional(
+        Type.Object({
+          arrivesAt: Type.String({ format: 'date-time' }),
+          leavesAt: Type.String({ format: 'date-time' }),
+        }),
+      ),
+      offering: Type.Optional(OfferingSchema),
     }),
   ),
   cartographers: Type.Integer({ minimum: 0 }),
@@ -108,6 +118,7 @@ export const ScienceCommandSchema = Type.Union([
     commandId: Type.Optional(Type.String({ format: 'uuid' })),
     target: PointSchema,
     budgetSeconds: Type.Integer({ minimum: 60, maximum: 86400 }),
+    ...ExpeditionStopSchema,
   }),
   Type.Object({ action: Type.Literal('recall'), activityId: Type.String({ format: 'uuid' }) }),
 ]);

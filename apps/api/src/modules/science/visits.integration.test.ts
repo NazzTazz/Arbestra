@@ -1,0 +1,677 @@
+import { randomUUID } from 'node:crypto';
+import { sql, type Transaction } from 'kysely';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ROUTE_POLICY_VERSION, type ExpeditionIntent, type Offering, type RouteQuery } from '@arbestra/contracts';
+import { createDatabase } from '../../database/connection.js';
+import { migrateToLatest } from '../../database/migrate.js';
+import type { Database } from '../../database/schema.js';
+import { testDatabaseUrl } from '../../database/test-environment.js';
+import { beginVillageEconomy, reconcileVillageEconomy } from '../villages/reconcile-economy.js';
+import { navigationRevision } from '../navigation/context.js';
+import { acquireExpedition, finaliseExpedition, receiveExpedition } from './expeditions.js';
+import { scienceCommand, scienceSnapshot } from './service.js';
+import { CAMP_MS } from './visits.js';
+
+const url = testDatabaseUrl(),
+  target = new URL(url);
+if (target.hostname !== '127.0.0.1' || !/^\/arbestra(_\d+)?_test$/.test(target.pathname))
+  throw Error('Unexpected private visit test DB');
+const db = createDatabase(url),
+  world = randomUUID(),
+  slug = 'visits-' + world,
+  HOUR = 3_600_000,
+  // The travellers' villages are far from each other's way; the host stands beside the first one's.
+  traveller = { account: randomUUID(), village: randomUUID(), hall: randomUUID(), cohort: randomUUID(), y: 8 },
+  other = { account: randomUUID(), village: randomUUID(), hall: randomUUID(), cohort: randomUUID(), y: 28 },
+  host = { account: randomUUID(), village: randomUUID(), hall: randomUUID() };
+type Traveller = typeof traveller;
+const at = (date: Date, ms: number) => new Date(date.getTime() + ms);
+/** Every village moves through time on its own; dates may be in the future. */
+const economyAt = (tx: Transaction<Database>, who: Traveller, through?: Date) =>
+  beginVillageEconomy(tx, world, who.village, undefined, [], [], { readWorld: true }, [who.village], through);
+const reach = (who: Traveller, through: Date) => db.transaction().execute((tx) => economyAt(tx, who, through));
+const way = (who: Traveller) => [
+  { cellX: 8, cellY: who.y },
+  { cellX: 20, cellY: who.y },
+  { cellX: 56, cellY: who.y },
+];
+const depart = (who: Traveller, options: { stopAtNeighbours?: boolean; offering?: Offering } = {}, through?: Date) =>
+  db.transaction().execute(async (tx) => {
+    const id = await scienceCommand(
+      tx,
+      await economyAt(tx, who, through),
+      { action: 'explore', target: { cellX: 56, cellY: who.y }, budgetSeconds: 3600, ...options },
+      way(who),
+    );
+    return id!;
+  });
+const recall = (who: Traveller, activityId: string, through: Date) =>
+  db
+    .transaction()
+    .execute(async (tx) => scienceCommand(tx, await economyAt(tx, who, through), { action: 'recall', activityId }));
+const activityOf = (id: string) =>
+  db.selectFrom('scienceActivities').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+const visitOf = (id: string) =>
+  db.selectFrom('scienceVisits').selectAll().where('activityId', '=', id).executeTakeFirst();
+/** Deadlines at which the worker will wake this expedition. */
+const wakes = async (id: string) =>
+  (
+    await db
+      .selectFrom('scheduledTasks')
+      .select('dueAt')
+      .where('worldId', '=', world)
+      .where('subjectId', '=', id)
+      .where('completedAt', 'is', null)
+      .orderBy('dueAt')
+      .execute()
+  ).map((task) => task.dueAt);
+const cohortOf = (who: Traveller) =>
+  db.selectFrom('populationCohorts').selectAll().where('id', '=', who.cohort).executeTakeFirstOrThrow();
+async function stock(who: Traveller) {
+  const rows = await db
+    .selectFrom('villageResources')
+    .select(['resourceCode', 'amount'])
+    .where('villageId', '=', who.village)
+    .execute();
+  return Object.fromEntries(rows.map((r) => [r.resourceCode, Number(r.amount)]));
+}
+const FULL = { wood: 2000, carrot: 2000, stone: 2000 };
+const gift: Offering = [
+  { resourceCode: 'wood', amount: 150 },
+  { resourceCode: 'carrot', amount: 100 },
+];
+const GIVEN = { wood: 1850, carrot: 1900, stone: 2000 };
+/** Free again, with its energy, and the whole offering back in stock. */
+async function expectHome(who: Traveller, id: string) {
+  expect(await activityOf(id)).toMatchObject({ status: 'completed' });
+  expect(await cohortOf(who)).toMatchObject({ scienceActivityId: null, activity: 'idle' });
+  expect(await stock(who)).toMatchObject(FULL);
+}
+/** A visitor of the host, camping until `leavesAt`, from an account of its own. */
+async function occupy(who: Traveller, arrivesAt: Date, leavesAt: Date) {
+  const { id } = await db
+    .insertInto('scienceActivities')
+    .values({
+      worldId: world,
+      villageId: who.village,
+      accountId: who.account,
+      buildingId: null,
+      programCode: null,
+      kind: 'exploration',
+      workerCount: 1,
+      workMs: 0,
+      startedAt: arrivesAt,
+      completesAt: at(leavesAt, 1000 * HOUR),
+      completedAt: null,
+      status: 'in-progress',
+      pathCells: sql`'[]'::jsonb`,
+      surveyCells: sql`'[]'::jsonb`,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto('scienceVisits')
+    .values({
+      worldId: world,
+      villageId: who.village,
+      accountId: who.account,
+      activityId: id,
+      hostVillageId: host.village,
+      campCellX: 32,
+      campCellY: 8,
+      status: 'arrived',
+      arrivesAt,
+      leavesAt,
+    })
+    .execute();
+}
+async function createVillage(who: { account: string; village: string; hall: string }, x: number, y: number) {
+  await db
+    .insertInto('villages')
+    .values({
+      id: who.village,
+      worldId: world,
+      ownerAccountId: who.account,
+      name: 'Village ' + y,
+      anchorCellX: x,
+      anchorCellY: y,
+      economyActivatedAt: new Date(),
+    })
+    .execute();
+  await db
+    .insertInto('buildings')
+    .values({
+      id: who.hall,
+      worldId: world,
+      villageId: who.village,
+      buildingType: 'town-hall',
+      level: 1,
+      targetLevel: null,
+      status: 'completed',
+      constructionStartedAt: null,
+      constructionCompletesAt: null,
+      completedAt: new Date(),
+    })
+    .execute();
+  await db
+    .insertInto('worldCellOccupancies')
+    .values({ worldId: world, buildingId: who.hall, featureId: null, role: 'anchor', cellX: x, cellY: y })
+    .execute();
+}
+
+beforeAll(async () => {
+  await migrateToLatest(url);
+  await db
+    .insertInto('worlds')
+    .values({
+      id: world,
+      slug,
+      name: 'Private visit fixture',
+      topology: 'torus',
+      widthCells: 128,
+      heightCells: 128,
+      chunkSize: 32,
+      seed: 41,
+      generationVersion: 1,
+      generationStatus: 'ready',
+      isOpen: true,
+      generatedAt: new Date(),
+    })
+    .execute();
+  for (let chunkX = 0; chunkX < 4; chunkX++)
+    for (let chunkY = 0; chunkY < 4; chunkY++)
+      await db
+        .insertInto('worldChunks')
+        .values({
+          worldId: world,
+          chunkX,
+          chunkY,
+          generationVersion: 1,
+          terrainCodes: Array(1024).fill(1),
+          elevations: Array(1024).fill(100),
+        })
+        .execute();
+  for (const { account } of [traveller, other, host]) {
+    await db
+      .insertInto('accounts')
+      .values({ id: account, email: account + '@visits.test', passwordHash: 'fixture' })
+      .execute();
+    await db
+      .insertInto('worldMemberships')
+      .values({ worldId: world, accountId: account, playerName: account })
+      .execute();
+  }
+  for (const who of [traveller, other]) {
+    await createVillage(who, 8, who.y);
+    await db
+      .insertInto('villageResources')
+      .values(
+        Object.keys(FULL).map((resourceCode) => ({ worldId: world, villageId: who.village, resourceCode, amount: 0 })),
+      )
+      .execute();
+    await db
+      .insertInto('playerScience')
+      .values({ worldId: world, accountId: who.account, observationsSince: null, solarReport: null })
+      .execute();
+    for (const level of [1, 2])
+      await db
+        .insertInto('sciencePrograms')
+        .values({
+          worldId: world,
+          accountId: who.account,
+          code: 'geography-' + level,
+          discipline: 'geography',
+          level,
+          workDoneMs: 9999999,
+          paused: false,
+          acquiredAt: new Date(),
+          createdAt: new Date(),
+          workerCap: 1,
+        })
+        .execute();
+    await db
+      .insertInto('populationCohorts')
+      .values({
+        id: who.cohort,
+        worldId: world,
+        villageId: who.village,
+        originVillageId: who.village,
+        memberCount: 1,
+        activity: 'idle',
+        energy: 10,
+        energyProgress: 0,
+        energyUpdatedAt: new Date(),
+        restingSince: null,
+        foodUsedSinceRest: 0,
+        cartographer: true,
+      })
+      .execute();
+  }
+}, 120_000);
+beforeEach(async () => {
+  await db
+    .updateTable('populationCohorts')
+    .set({
+      activity: 'idle',
+      energy: 10,
+      energyProgress: 0,
+      energyUpdatedAt: new Date(),
+      restingSince: null,
+      restBuildingId: null,
+      scienceActivityId: null,
+    })
+    .where('worldId', '=', world)
+    .execute();
+  await db.updateTable('villageResources').set({ amount: 2000 }).where('worldId', '=', world).execute();
+  // The places seen stay: thousands of rows, that no test reads.
+  await db.deleteFrom('scienceVisits').where('worldId', '=', world).execute();
+  await db
+    .updateTable('scienceActivities')
+    .set({ status: 'completed', completedAt: new Date() })
+    .where('worldId', '=', world)
+    .where('status', '=', 'in-progress')
+    .execute();
+  for (const table of ['scheduledTasks', 'expeditionSubmissions'] as const)
+    await db.deleteFrom(table).where('worldId', '=', world).execute();
+  // Ten cells from the way of the first traveller, ten from the way of the other.
+  const standing = await db
+    .selectFrom('villages')
+    .innerJoin('worldCellOccupancies as o', (j) => j.on('o.buildingId', '=', host.hall))
+    .select(['ownerAccountId', 'o.cellY'])
+    .where('villages.id', '=', host.village)
+    .executeTakeFirst();
+  if (!standing) await createVillage(host, 32, 18);
+  else if (standing.cellY !== 18)
+    await db.updateTable('worldCellOccupancies').set({ cellY: 18 }).where('buildingId', '=', host.hall).execute();
+  if (standing && standing.ownerAccountId !== host.account)
+    await db.updateTable('villages').set({ ownerAccountId: host.account }).where('id', '=', host.village).execute();
+});
+afterAll(async () => {
+  await db.deleteFrom('populationCohorts').where('worldId', '=', world).execute();
+  await db.deleteFrom('sciencePlaces').where('worldId', '=', world).execute();
+  await db.deleteFrom('worlds').where('id', '=', world).execute();
+  await db.deleteFrom('accounts').where('id', 'in', [traveller.account, other.account, host.account]).execute();
+  await db.destroy();
+}, 60_000);
+
+describe.sequential('an expedition that stops at a neighbour', () => {
+  it('leaves with the offering, camps 48 hours without tiring, and brings everything back once', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift });
+    const departure = await activityOf(id),
+      planned = (await visitOf(id))!;
+    expect(planned).toMatchObject({ status: 'planned', hostVillageId: host.village, campCellX: 32, campCellY: 8 });
+    expect(planned.arrivesAt.getTime() - departure.startedAt.getTime()).toBe(
+      Math.round((departure.transportMs! * 24) / 48),
+    );
+    // The deadline does not betray that somebody lives on the way.
+    expect(departure.completesAt.getTime() - departure.startedAt.getTime()).toBe(departure.transportMs! * 2 + 60_000);
+    expect(await stock(traveller)).toMatchObject(GIVEN);
+    // Its worker is woken at the arrival, not only at the return.
+    expect(await wakes(id)).toEqual([planned.arrivesAt, departure.completesAt]);
+
+    await reach(traveller, at(planned.arrivesAt, -1));
+    expect(await visitOf(id)).toMatchObject({ status: 'planned' });
+    await reach(traveller, planned.arrivesAt);
+    const leavesAt = at(planned.arrivesAt, CAMP_MS),
+      completesAt = at(departure.completesAt, CAMP_MS);
+    expect(await visitOf(id)).toMatchObject({ status: 'arrived', leavesAt });
+    expect((await activityOf(id)).completesAt).toEqual(completesAt);
+    expect(await wakes(id)).toEqual([planned.arrivesAt, departure.completesAt, completesAt]);
+    const energy = await cohortOf(traveller);
+    await reach(traveller, at(leavesAt, -1));
+    const rested = await cohortOf(traveller);
+    expect([rested.activity, rested.energy, rested.energyProgress]).toEqual([
+      'working',
+      energy.energy,
+      energy.energyProgress,
+    ]);
+
+    await reach(traveller, at(completesAt, -1));
+    expect(await activityOf(id)).toMatchObject({ status: 'in-progress' });
+    expect(await stock(traveller)).toMatchObject(GIVEN);
+    await reach(traveller, completesAt);
+    await expectHome(traveller, id);
+    // The whole trip cost the energy of the walk alone.
+    expect((await cohortOf(traveller)).energy).toBe(9);
+    await reach(traveller, at(completesAt, HOUR));
+    expect(await stock(traveller)).toMatchObject(FULL);
+  });
+
+  it('answers the same when nobody lives on the way, and brings the offering back on time', async () => {
+    await db.updateTable('worldCellOccupancies').set({ cellY: 60 }).where('buildingId', '=', host.hall).execute();
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift }),
+      trip = await activityOf(id);
+    expect(await visitOf(id)).toBeUndefined();
+    expect(await stock(traveller)).toMatchObject(GIVEN);
+    await reach(traveller, trip.completesAt);
+    await expectHome(traveller, id);
+  });
+
+  it('never stops an expedition that did not ask, nor at another village of the same player', async () => {
+    expect(await visitOf(await depart(traveller))).toBeUndefined();
+    await db.updateTable('villages').set({ ownerAccountId: other.account }).where('id', '=', host.village).execute();
+    expect(await visitOf(await depart(other, { stopAtNeighbours: true }))).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'moved away',
+      async () => {
+        await db.updateTable('worldCellOccupancies').set({ cellY: 60 }).where('buildingId', '=', host.hall).execute();
+      },
+    ],
+    [
+      'disappeared',
+      async () => {
+        await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', host.hall).execute();
+        await db.deleteFrom('buildings').where('id', '=', host.hall).execute();
+        await db.deleteFrom('villages').where('id', '=', host.village).execute();
+      },
+    ],
+    [
+      'is full',
+      async (arrivesAt: Date) => {
+        for (let i = 0; i < 3; i++) await occupy(other, at(arrivesAt, -HOUR), at(arrivesAt, 1));
+      },
+    ],
+    [
+      'received the same player within a day',
+      async (arrivesAt: Date) => occupy(traveller, at(arrivesAt, -24 * HOUR + 1), at(arrivesAt, -HOUR)),
+    ],
+  ])('walks on without delay when the host %s', async (_, change) => {
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift }),
+      trip = await activityOf(id),
+      { arrivesAt } = (await visitOf(id))!;
+    await change(arrivesAt);
+    await reach(traveller, arrivesAt);
+    expect(await visitOf(id)).toMatchObject({ status: 'passed', leavesAt: null });
+    expect((await activityOf(id)).completesAt).toEqual(trip.completesAt);
+    await reach(traveller, trip.completesAt);
+    await expectHome(traveller, id);
+  });
+
+  it('camps when a place is free again and a day has passed', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true }),
+      { arrivesAt } = (await visitOf(id))!;
+    for (let i = 0; i < 2; i++) await occupy(other, at(arrivesAt, -HOUR), at(arrivesAt, HOUR));
+    await occupy(other, at(arrivesAt, -HOUR), arrivesAt);
+    await occupy(traveller, at(arrivesAt, -24 * HOUR), at(arrivesAt, -HOUR));
+    await reach(traveller, arrivesAt);
+    expect(await visitOf(id)).toMatchObject({ status: 'arrived' });
+  });
+
+  it('comes home although the host disappears during the camp', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift });
+    await reach(traveller, (await visitOf(id))!.arrivesAt);
+    await db.deleteFrom('worldCellOccupancies').where('buildingId', '=', host.hall).execute();
+    await db.deleteFrom('buildings').where('id', '=', host.hall).execute();
+    await db.deleteFrom('villages').where('id', '=', host.village).execute();
+    expect(await visitOf(id)).toMatchObject({ status: 'arrived', hostVillageId: null });
+    await reach(traveller, (await activityOf(id)).completesAt);
+    await expectHome(traveller, id);
+  });
+
+  it('catches up the whole trip after a long outage, in one pass or by bounded steps', async () => {
+    const late = 100 * HOUR,
+      once = await depart(traveller, { stopAtNeighbours: true, offering: gift }),
+      steps = await depart(other, { stopAtNeighbours: true, offering: gift });
+    const end = at((await activityOf(once)).completesAt, CAMP_MS);
+    await reach(traveller, at(end, late));
+    expect((await activityOf(once)).completedAt).toEqual(end);
+    expect(await stock(traveller)).toMatchObject(FULL);
+    const expected = at((await activityOf(steps)).completesAt, CAMP_MS);
+    let passes = 0;
+    for (let complete = false; !complete && passes < 10; passes++)
+      complete = await db.transaction().execute(async (tx) => {
+        await tx.selectFrom('villages').select('id').where('id', '=', other.village).forNoKeyUpdate().execute();
+        const economy = { worldId: world, villageId: other.village, through: at(end, late) };
+        return (await reconcileVillageEconomy(tx, economy, { maxTransitions: 1, maxWorkMs: 200 })).complete;
+      });
+    expect(passes).toBeGreaterThan(1);
+    expect((await activityOf(steps)).completedAt).toEqual(expected);
+    expect(await stock(other)).toMatchObject(FULL);
+  });
+
+  it('is recalled before the camp', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift }),
+      { startedAt } = await activityOf(id),
+      { arrivesAt } = (await visitOf(id))!,
+      walked = 10_000;
+    await recall(traveller, id, at(startedAt, walked));
+    expect(await visitOf(id)).toMatchObject({ status: 'recalled', leavesAt: null });
+    expect((await activityOf(id)).completesAt).toEqual(at(startedAt, 2 * walked));
+    expect((await wakes(id))[0]).toEqual(at(startedAt, 2 * walked));
+    // The arrival noted at the departure no longer means anything.
+    await reach(traveller, arrivesAt);
+    expect(await visitOf(id)).toMatchObject({ status: 'recalled' });
+    await expectHome(traveller, id);
+  });
+
+  it('is recalled during the camp: strikes it at once and walks back the way it came', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift }),
+      { startedAt } = await activityOf(id),
+      { arrivesAt } = (await visitOf(id))!,
+      walked = arrivesAt.getTime() - startedAt.getTime(),
+      recalledAt = at(arrivesAt, 20 * HOUR);
+    await reach(traveller, arrivesAt);
+    await recall(traveller, id, recalledAt);
+    expect(await visitOf(id)).toMatchObject({ status: 'arrived', leavesAt: recalledAt });
+    const back = await activityOf(id);
+    expect(back.completesAt).toEqual(at(recalledAt, walked));
+    expect(back.transportMs).toBe(walked);
+    const turn = back.pathCells[Math.floor(back.pathCells.length / 2)]!;
+    expect(turn.cellX).toBeCloseTo(32, 1);
+    // Tires again from the recall, not from the planned end of the camp.
+    expect((await cohortOf(traveller)).energyUpdatedAt).toEqual(recalledAt);
+    await recall(traveller, id, at(recalledAt, 1000));
+    expect((await activityOf(id)).completesAt).toEqual(back.completesAt);
+    await reach(traveller, back.completesAt);
+    await expectHome(traveller, id);
+  });
+
+  it('is recalled after the camp without counting it as a walk, then keeps its deadline once returning', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift }),
+      { startedAt } = await activityOf(id),
+      { arrivesAt } = (await visitOf(id))!,
+      walked = arrivesAt.getTime() - startedAt.getTime() + 5000;
+    await reach(traveller, arrivesAt);
+    const recalledAt = at(arrivesAt, CAMP_MS + 5000);
+    await recall(traveller, id, recalledAt);
+    expect(await visitOf(id)).toMatchObject({ leavesAt: at(arrivesAt, CAMP_MS) });
+    expect((await activityOf(id)).completesAt).toEqual(at(recalledAt, walked));
+    await reach(traveller, at(recalledAt, walked));
+    await expectHome(traveller, id);
+
+    const second = await depart(other, { stopAtNeighbours: true });
+    await reach(other, (await visitOf(second))!.arrivesAt);
+    const trip = await activityOf(second);
+    await recall(other, second, at(trip.completesAt, -1000));
+    expect(await activityOf(second)).toMatchObject({ completesAt: trip.completesAt, surveyCells: trip.surveyCells });
+  });
+
+  it('gives the last place to one of two travellers arriving together', async () => {
+    const first = await depart(traveller, { stopAtNeighbours: true }),
+      second = await depart(other, { stopAtNeighbours: true }),
+      arrival = new Date(
+        Math.max((await visitOf(first))!.arrivesAt.getTime(), (await visitOf(second))!.arrivesAt.getTime()),
+      );
+    for (let i = 0; i < 2; i++) await occupy(other, at(arrival, -30 * HOUR), at(arrival, 10 * HOUR));
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>((r) => (release = r)),
+      inside = new Promise<void>((r) => (entered = r));
+    const holder = db.transaction().execute(async (tx) => {
+      await economyAt(tx, traveller, arrival);
+      entered();
+      await gate;
+    });
+    let waiter: Promise<unknown> = Promise.resolve();
+    try {
+      await Promise.race([inside, holder]);
+      waiter = reach(other, arrival);
+      waiter.catch(() => {});
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        waiting = (
+          await sql<{ waiting: boolean }>`select exists(select 1 from pg_stat_activity
+            where datname=current_database() and wait_event_type='Lock' and wait_event='advisory') as waiting`.execute(
+            db,
+          )
+        ).rows[0]!.waiting;
+        if (!waiting) await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(waiting).toBe(true);
+    } finally {
+      release();
+      await Promise.allSettled([holder, waiter]);
+    }
+    await Promise.all([holder, waiter]);
+    expect(await visitOf(first)).toMatchObject({ status: 'arrived' });
+    expect(await visitOf(second)).toMatchObject({ status: 'passed' });
+  });
+
+  it('tells its player that it camps, neither where nor at whom', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true, offering: gift }),
+      { arrivesAt } = (await visitOf(id))!;
+    const read = (through: Date) =>
+      db.transaction().execute(async (tx) => scienceSnapshot(tx, await economyAt(tx, traveller, through)));
+    const before = (await read(at(arrivesAt, -1))).activities.find((a) => a.id === id)!;
+    expect(before.camp).toBeUndefined();
+    expect(before.offering).toHaveLength(2);
+    const state = await read(arrivesAt),
+      camping = state.activities.find((a) => a.id === id)!;
+    expect(camping.camp).toEqual({
+      arrivesAt: arrivesAt.toISOString(),
+      leavesAt: at(arrivesAt, CAMP_MS).toISOString(),
+    });
+    for (const secret of [host.village, host.account, host.hall]) expect(JSON.stringify(state)).not.toContain(secret);
+  });
+});
+
+describe.sequential('the order of an expedition with an offering', () => {
+  const order = (extra: Partial<ExpeditionIntent> = {}): ExpeditionIntent => ({
+    commandId: randomUUID(),
+    action: 'explore',
+    target: { cellX: 56, cellY: 8 },
+    budgetSeconds: 3600,
+    ...extra,
+  });
+  const send = (intent: ExpeditionIntent) => receiveExpedition(db, traveller.account, slug, traveller.village, intent);
+  async function admit(afterAdmission?: Parameters<typeof finaliseExpedition>[3]) {
+    const claim = (await acquireExpedition(db))!,
+      revision = await db.transaction().execute((tx) => navigationRevision(tx, world)),
+      query: RouteQuery = {
+        worldId: world,
+        contextId: `${world}:${revision}:fixture`,
+        policyVersion: ROUTE_POLICY_VERSION,
+        movementProfileId: 'pedestrian-v1',
+        traversalConstraintsId: 'none',
+        starts: [],
+        goals: [{ kind: 'point', cellX: 56, cellY: 8 }],
+        limits: { maxNodes: 262144, maxDurationMs: 5000 },
+      };
+    await finaliseExpedition(
+      db,
+      claim,
+      {
+        query,
+        revision,
+        result: {
+          kind: 'found',
+          path: way(traveller),
+          contextId: query.contextId,
+          policyVersion: ROUTE_POLICY_VERSION,
+          movementProfileId: 'pedestrian-v1',
+          traversalConstraintsId: 'none',
+        } as never,
+      },
+      afterAdmission,
+    );
+    return (
+      await db
+        .selectFrom('expeditionSubmissions')
+        .select('receipt')
+        .where('commandId', '=', claim.commandId)
+        .executeTakeFirstOrThrow()
+    ).receipt;
+  }
+
+  it('recognises a repeated order whatever the order of its resources, and debits once', async () => {
+    const intent = order({ stopAtNeighbours: true, offering: gift });
+    await send(intent);
+    await send({ ...intent, offering: [...gift].reverse() });
+    await expect(send({ ...intent, offering: [gift[0]!] })).rejects.toMatchObject({ code: 'COMMAND_ID_CONFLICT' });
+    expect(await stock(traveller)).toMatchObject(FULL);
+    expect(await admit()).toMatchObject({ status: 'admitted' });
+    expect(await stock(traveller)).toMatchObject(GIVEN);
+    expect(await send(intent)).toMatchObject({ status: 'admitted' });
+    expect(await stock(traveller)).toMatchObject(GIVEN);
+  });
+
+  it('stores the order of an older client exactly as before', async () => {
+    const intent = order();
+    await send({ ...intent, stopAtNeighbours: false, offering: [] });
+    const { request } = await db
+      .selectFrom('expeditionSubmissions')
+      .select('request')
+      .where('commandId', '=', intent.commandId)
+      .executeTakeFirstOrThrow();
+    expect(request).toEqual(intent);
+    expect(await send(intent)).toMatchObject({ status: 'pending' });
+  });
+
+  it('refuses more than one cartographer carries, a repeated resource, or an offering for nobody', async () => {
+    const refused = (extra: Partial<ExpeditionIntent>, code: string) =>
+      expect(send(order(extra))).rejects.toMatchObject({ statusCode: 400, code });
+    await refused(
+      { stopAtNeighbours: true, offering: [gift[0]!, { resourceCode: 'stone', amount: 101 }] },
+      'OFFERING_TOO_HEAVY',
+    );
+    await refused({ stopAtNeighbours: true, offering: [gift[0]!, gift[0]!] }, 'OFFERING_DUPLICATE');
+    await refused({ offering: gift }, 'OFFERING_WITHOUT_STOP');
+  });
+
+  it.each([
+    ['too little', { resourceCode: 'stone', amount: 100 }],
+    ['an unknown resource', { resourceCode: 'moon', amount: 1 }],
+  ])('refuses the departure with %s in stock and takes nothing', async (_, missing) => {
+    await db
+      .updateTable('villageResources')
+      .set({ amount: 99 })
+      .where('villageId', '=', traveller.village)
+      .where('resourceCode', '=', 'stone')
+      .execute();
+    await send(order({ stopAtNeighbours: true, offering: [gift[0]!, missing] }));
+    expect(await admit()).toMatchObject({ status: 'rejected', code: 'TRADE_STOCK' });
+    expect(await stock(traveller)).toMatchObject({ ...FULL, stone: 99 });
+    expect(await cohortOf(traveller)).toMatchObject({ activity: 'idle', scienceActivityId: null });
+    expect(
+      await db
+        .selectFrom('scienceActivities')
+        .select('id')
+        .where('worldId', '=', world)
+        .where('status', '=', 'in-progress')
+        .execute(),
+    ).toEqual([]);
+  });
+
+  it('gives the offering back when the admission fails after the debit', async () => {
+    await send(order({ stopAtNeighbours: true, offering: gift }));
+    await expect(
+      admit(async (tx, id) => {
+        const rows = await tx
+          .selectFrom('villageResources')
+          .select('amount')
+          .where('villageId', '=', traveller.village)
+          .where('resourceCode', '=', 'wood')
+          .execute();
+        expect(Number(rows[0]!.amount)).toBe(1850);
+        expect(
+          await tx.selectFrom('scienceVisits').select('status').where('activityId', '=', id).execute(),
+        ).toHaveLength(1);
+        throw Error('injected after the debit');
+      }),
+    ).rejects.toThrow('injected after the debit');
+    expect(await stock(traveller)).toMatchObject(FULL);
+    expect(await db.selectFrom('scienceVisits').select('id').where('worldId', '=', world).execute()).toEqual([]);
+  });
+});

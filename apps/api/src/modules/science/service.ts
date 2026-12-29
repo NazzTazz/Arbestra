@@ -3,7 +3,7 @@ import { readVillageExteriorBlocks } from '../worlds/building-exterior.js';
 import { segmentCost, spawnDelta, travelledCells } from '@arbestra/contracts';
 import { readRc1Ground } from '../worlds/rc1-ground.js';
 import { sql, type Transaction } from 'kysely';
-import type { ScienceCommand, ScienceState, TravelCell } from '@arbestra/contracts';
+import type { Offering, ScienceCommand, ScienceState, TravelCell } from '@arbestra/contracts';
 import { combinedPeriod, measureRegime, TAU } from '@arbestra/contracts/cosmology';
 import type { Database } from '../../database/schema.js';
 import { assertSpatialCoverage } from '../worlds/spatial-locks.js';
@@ -31,6 +31,17 @@ import {
   type Mastery,
   type ProgramDefinition,
 } from './programs.js';
+import {
+  arriveAt,
+  expeditionIds,
+  offeringOf,
+  planVisit,
+  readCamps,
+  recallVisit,
+  returnOffering,
+  takeOffering,
+  voyageView,
+} from './visits.js';
 import { sciencePath, type ScienceWorld } from './navigation.js';
 import { travelDuration } from '@arbestra/contracts';
 import { refineVillagePath } from '../villages/service.js';
@@ -384,6 +395,15 @@ export async function abandonScienceAt(
 }
 
 /** Called in chronological order with the village's other due transitions. */
+export async function arriveScienceVisitAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
+  // Science before the visits of the world, as everywhere.
+  await lockScience(tx, economy);
+  const camped = await arriveAt(tx, economy, id, at);
+  if (camped) await notify(tx, economy, camped.activityId, camped.completesAt);
+  return camped;
+}
+
+/** Called in chronological order with the village's other due transitions. */
 export async function completeScienceAt(tx: Transaction<Database>, economy: VillageEconomy, id: string, at: Date) {
   const { accountId, village } = await lockScience(tx, economy);
   const activity = await tx
@@ -419,6 +439,8 @@ export async function completeScienceAt(tx: Transaction<Database>, economy: Vill
       .where('accountId', '=', accountId)
       .where('code', '=', activity.programCode!)
       .execute();
+  // The village lock and the status above make this credit the only one.
+  if (activity.offering) await returnOffering(tx, economy, activity.offering, at);
   if (activity.kind === 'survey' || activity.kind === 'exploration') {
     const world = { id: economy.worldId, ...village };
     const visitedCells = travelledCells(activity.pathCells, village);
@@ -506,6 +528,7 @@ async function startActivity(
     surveys?: TravelCell[];
     /** One-way duration of a survey or exploration (083). */
     transportMs?: number;
+    offering?: Offering | null;
   },
 ) {
   const cohorts = await materializeCohorts(tx, economy.worldId, economy.villageId, economy.through);
@@ -536,6 +559,7 @@ async function startActivity(
       pathCells: sql`${JSON.stringify(input.path ?? [])}::jsonb`,
       surveyCells: sql`${JSON.stringify(input.surveys ?? [])}::jsonb`,
       transportMs: input.transportMs ?? null,
+      offering: input.offering ? JSON.stringify(input.offering) : null,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
@@ -825,6 +849,9 @@ export async function scienceCommand(
   } else if (command.action === 'survey' || command.action === 'explore') {
     if (levels.geography < (command.action === 'survey' ? 1 : 2))
       throw new HttpError(409, 'GEOGRAPHY_REQUIRED', 'Maîtrise géographique insuffisante.');
+    const offering = offeringOf(command.offering);
+    if (offering && !command.stopAtNeighbours)
+      throw new HttpError(400, 'OFFERING_WITHOUT_STOP', 'Une offrande suppose de s’arrêter chez les voisins.');
     if (command.target.cellX >= village.widthCells || command.target.cellY >= village.heightCells)
       throw new HttpError(400, 'INVALID_SURVEY_TARGET', 'Objectif hors des coordonnées canoniques.');
     const known =
@@ -894,6 +921,7 @@ export async function scienceCommand(
       path: [...outward, ...outward.slice(0, -1).reverse()],
       surveys: [target],
       transportMs,
+      offering,
     });
     if (!activityId)
       throw new HttpError(
@@ -901,6 +929,12 @@ export async function scienceCommand(
         'CARTOGRAPHERS_UNAVAILABLE',
         'Aucun cartographe disponible avec assez d’énergie pour revenir.',
       );
+    // Debited even when nobody lives on the way: the answer must not tell the player.
+    if (offering) await takeOffering(tx, economy, offering);
+    if (command.stopAtNeighbours) {
+      const arrivesAt = await planVisit(tx, economy, accountId, village, { activityId, outward, transportMs });
+      if (arrivesAt) await notify(tx, economy, activityId, arrivesAt);
+    }
     return activityId;
   } else if (command.action === 'recall') {
     const activity = await tx
@@ -919,7 +953,6 @@ export async function scienceCommand(
     if (!activity.surveyCells.length) return;
     const outwardCount = Math.floor((activity.pathCells.length + 1) / 2),
       outward = activity.pathCells.slice(0, outwardCount);
-    const elapsed = economy.through.getTime() - activity.startedAt.getTime();
     // The engaged one-way duration, never recomputed with today's roads or
     // rule (083); before 083, read from the dates of the full trip.
     const engaged =
@@ -928,8 +961,11 @@ export async function scienceCommand(
         0,
         Math.round((activity.completesAt.getTime() - activity.startedAt.getTime() - Number(activity.workMs)) / 2),
       );
+    // A camp is not walked: it neither lengthens the way back nor counts as the survey.
+    const returning = (travelledMs: number) => travelledMs >= engaged + SURVEY_MS;
+    const elapsed = await recallVisit(tx, economy, activity, (ms) => !returning(ms));
     // Already returning: retain the original deadline and report.
-    if (elapsed >= engaged + SURVEY_MS) return;
+    if (returning(elapsed)) return;
     // Walked so far, spread along the path by length; the way back takes as long.
     const walked = Math.min(Math.max(0, elapsed), engaged);
     let total = 0;
@@ -1022,6 +1058,7 @@ export async function scienceSnapshot(
       .where('status', '=', 'in-progress')
       .orderBy('startedAt')
       .execute();
+    const camps = await readCamps(tx, economy.worldId, expeditionIds(activities));
     const campuses = await tx
       .selectFrom('buildings')
       .innerJoin('villages', 'villages.id', 'buildings.villageId')
@@ -1109,6 +1146,7 @@ export async function scienceSnapshot(
         path: a.pathCells,
         target: a.surveyCells[0] ?? null,
         transportMs: a.transportMs,
+        ...voyageView(a, camps),
       })),
       cartographers: cohorts.reduce((n, c) => n + c.memberCount, 0),
       surveyedPlaces: facts.places,
