@@ -10,6 +10,11 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 
 **Déjà validé (28 décembre, [spec Université](SPEC-UNIVERSITE-SCIENCES-DECOUVERTE.md) §7)** : le village visité est prévenu du passage d'un inconnu, sans découvrir pour autant le village du visiteur. Le cartographe peut porter un message.
 
+**Décidé par Tristan le 29 décembre** :
+
+- le visiteur campe **48 heures** au plus ;
+- il peut **emmener des ressources en offrande**, dans la limite de ce que porte un cartographe : **250**.
+
 Le reste de cette page est **proposé**.
 
 ## 2. Ce qui existe aujourd'hui
@@ -23,7 +28,8 @@ Le reste de cette page est **proposé**.
 
 ### Le voyageur
 
-1. À l'envoi, une case cochée d'avance : **« S'arrêter chez les voisins »**. Elle annonce le retard possible, 12 heures au plus.
+1. À l'envoi, une case cochée d'avance : **« S'arrêter chez les voisins »**. Elle annonce le retard possible, 48 heures au plus.
+   Une **offrande** facultative : jusqu'à 250 unités en tout, prises dans son stock au départ. C'est la règle des convois, un habitant pour 250.
 2. Si le trajet aller passe à 16 cases ou moins d'un bâtiment d'un autre joueur, le cartographe y campe. Un seul arrêt par expédition, chez le premier village rencontré.
 3. Le joueur sait que son cartographe campe quelque part, sans savoir chez qui. Il peut le rappeler à tout moment.
 4. Au retour, le récit raconte l'accueil reçu, dans la voix de l'Oracle.
@@ -38,11 +44,12 @@ Le reste de cette page est **proposé**.
 |---|---|---|
 | **Offrir un repas** (10 carottes) | un récit qui contient **une vraie information** : la direction et la distance approximative d'un lieu vu en route | son cartographe revient l'énergie pleine |
 | **Comparer les cartes** | les cases vues en route par le voyageur, dans la limite du §4 | les cases connues de l'hôte à 48 cases autour du camp |
-| **Le laisser repartir** | rien | il reprend sa route aussitôt |
+| **Le laisser repartir** | rien, l'offrande repart avec lui | il reprend sa route aussitôt |
 
-4. Le visiteur repart dès la réponse. Sans réponse, il lève le camp après **12 heures**, sans reproche ni pénalité.
+4. Le visiteur repart dès la réponse. Sans réponse, il lève le camp après **48 heures**, sans reproche ni pénalité.
+5. **L'offrande** est visible sur sa fiche. L'hôte la reçoit avec son repas ou sa comparaison de cartes, sans avoir à choisir entre les deux.
 
-Douze heures, pour qu'un joueur qui travaille la journée trouve son visiteur le soir.
+Quarante-huit heures, pour qu'un joueur absent une journée entière trouve encore son visiteur.
 
 ## 4. Règles
 
@@ -51,6 +58,8 @@ Douze heures, pour qu'un joueur qui travaille la journée trouve son visiteur le
 - **Le voyageur apprend qui l'a reçu** : au retour, le village hôte figure dans ses rapports, daté.
 - **Camper ne fatigue pas** : l'énergie du cartographe ne bouge pas. Il reste indisponible pour son village.
 - **Un repas ne touche qu'un seul village** : les carottes viennent de l'hôte, rien n'est écrit chez le voyageur dans la même transaction.
+- **Une offrande n'est jamais perdue ni créée.** Elle quitte le stock au départ. Si personne ne la reçoit (aucun village croisé, refus, pas de réponse, rappel), le cartographe la rapporte. Rapporter ce qu'il porte n'est pas un remboursement.
+- **L'offrande est un cadeau** : aucun retour n'est promis, et l'hôte ne sait pas de qui elle vient.
 - **Trois visiteurs au plus** campent à la fois dans un village. Au-delà, le suivant passe sans s'arrêter.
 - **Pas d'aller-retour entre complices** : un même joueur ne s'arrête chez un même hôte qu'une fois par 24 heures.
 - **Pas de message libre dans cette tranche** : il demande une modération, déjà prévue avant la bêta publique.
@@ -80,6 +89,7 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 - **Une table de visites** (migration additive, prochain numéro libre) : monde, activité, village hôte, lieu du camp, arrivée, départ prévu, réponse et date. L'arrêt est choisi à l'admission de l'expédition, le trajet étant déjà connu.
 - **Échéance** : l'activité réserve dès le départ la durée maximale du camp.
 - **Deux villages, jamais dans la même transaction.** La réponse prend le village hôte, débite les carottes et enregistre le geste, puis réveille une tâche du village voyageur. Cette tâche prend son propre village et avance l'heure du retour.
+- **Offrande** : ressource et quantité sont inscrites sur l'activité, débitées avec le départ. L'hôte est crédité dans la transaction de sa réponse ; sinon, le voyageur l'est au retour. Un seul des deux crédits est possible, à prouver par test. Ces mouvements entreront dans le registre des ressources ([#18](https://github.com/NazzTazz/Arbestra/issues/18)) quand il existera.
 - **Relecture des conditions à l'arrivée** : si le village hôte a disparu, s'est éloigné ou est complet, le voyageur continue sans s'arrêter.
 - **Réponse et rappel en même temps** : le premier enregistré l'emporte, l'autre reçoit une explication claire. À tester avec un entrelacement forcé.
 - **Visibilité** : la visite est publiée dans le flux du village hôte, pas dans le trafic public. Aucun identifiant de compte ou de village d'origine ne part vers le client de l'hôte, y compris dans les identifiants techniques.
@@ -89,7 +99,7 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 ## 7. Tranches
 
 1. **Suivre la fumée** : sans elle, les rencontres seraient trop rares (§5).
-2. **Une rencontre complète** : camp, repère, fiche, repas, récit. Une dizaine de récits, relus par Tristan.
+2. **Une rencontre complète** : offrande, camp, repère, fiche, repas, récit. Une dizaine de récits, relus par Tristan.
 3. **Comparer les cartes.**
 
 Les tranches 1 et 2 sont livrées ensemble : suivre une fumée sans rencontre au bout serait une promesse vide.
@@ -100,19 +110,20 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 
 - *Pour l'hôte, après un repas* : « Il a mangé pour trois. Entre deux bouchées, il a parlé d'un gros rocher gris, à une centaine de cases au nord. Il avait l'air sérieux. Il avait surtout de la soupe dans la barbe. »
 - *Pour le voyageur, bien reçu* : « Votre cartographe est rentré. Un village inconnu lui a offert à dîner. Il demande pourquoi, ici, on ne fait jamais ça. »
-- *Pour le voyageur, sans réponse* : « Il a campé douze heures devant un village endormi. Il en a profité pour compter les étoiles. Il s'est trompé. »
+- *Pour le voyageur, sans réponse* : « Il a campé deux jours devant un village endormi. Il en a profité pour compter les étoiles. Il s'est trompé. »
+- *Pour l'hôte, avec une offrande* : « Il a posé un sac devant la porte, puis il a regardé ailleurs, très fort. Je crois que c'est pour vous. »
 
 ## 9. Fini quand
 
 - Sur le dev local, avec deux comptes, l'hôte trouve un visiteur après une absence, répond, et le voyageur lit la conséquence au retour.
-- Des tests prouvent que l'origine du voyageur ne sort jamais du serveur, qu'aucun cartographe ne reste bloqué et qu'aucune carotte n'est débitée deux fois.
+- Des tests prouvent que l'origine du voyageur ne sort jamais du serveur, qu'aucun cartographe ne reste bloqué et qu'aucune ressource, repas ou offrande, n'est débitée ou créditée deux fois.
 - Après deux semaines d'alpha, on sait combien de visites ont eu lieu et combien ont reçu une réponse. Trop peu de visites : revoir la fumée. Trop peu de réponses : revoir les gestes.
 
 ## 10. À trancher par Tristan
 
 | Question | Recommandation |
 |---|---|
-| Durée du camp sans réponse | 12 heures |
 | L'arrêt est-il au choix du voyageur ? | oui, coché d'avance |
 | L'hôte apprend-il d'où vient le visiteur ? | non, comme déjà validé |
+| Que devient une offrande que personne n'a reçue ? | le cartographe la rapporte |
 | Suivre la fumée | oui, et en premier : la mesure montre que les croisements sont rares |
