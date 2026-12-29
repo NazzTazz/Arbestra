@@ -56,7 +56,7 @@ En mode Population, trois groupes : **Disponibles**, **Actifs**, **Au repos**. O
 
 ## 5. Récolter et extraire
 
-Tout se passe en mode Exploitation, onglet **Exploiter** : choisissez Jardins, Bois brut ou Pierre brute : la caméra va à la cible la plus proche. Puis touchez une cible ou glissez sur plusieurs. Les ressources sont créditées au retour des habitants.
+Tout se passe en mode Exploitation, onglet **Exploiter** : choisissez Jardins, Bois brut ou Pierre brute, et la caméra va à la cible la plus proche. Touchez ensuite une cible ou glissez sur plusieurs. Les ressources sont créditées au retour des habitants.
 
 **Portée** : les arbres et la pierre s'exploitent jusqu'à 16 cases d'un bâtiment du village. Construire plus loin étend cette portée ; le niveau du bâtiment n'y change rien.
 
@@ -98,7 +98,7 @@ Touchez l'atelier, en Vue libre ou en Exploitation. L'onglet **Artisanat** d'Exp
 
 ## 7. Construire
 
-En mode Constructions, trois icônes à gauche ouvrent Bâtiments (la maison), Infrastructure (la route) et Outils (la pelle et le marteau). **Bâtiments** a quatre onglets : Habitat, Production, Savoir et Administration. Choisissez un modèle, puis une case.
+En mode Constructions, trois icônes à gauche ouvrent Bâtiments (la maison), Infrastructure (la route) et Outils (tout en bas). **Bâtiments** a quatre onglets : Habitat, Production, Savoir et Administration. Choisissez un modèle, puis une case.
 
 | Bâtiment | Taille | Niveau 1 | Niveau 2 | Niveau 3 |
 |---|---|---|---|---|
