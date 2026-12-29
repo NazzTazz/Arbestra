@@ -59,7 +59,17 @@ Douze heures, pour qu'un joueur qui travaille la journée trouve son visiteur le
 
 À huit villages dans un grand monde, un trajet passe rarement près de quelqu'un. Une mécanique que personne ne rencontre ne sert à rien.
 
-**À mesurer avant de coder**, en lecture seule sur une copie : combien d'expéditions passées sont allées à 16 cases ou moins d'un autre village.
+**Mesuré le 29 décembre sur l'alpha**, en lecture seule :
+
+- 24 expéditions en tout, la dernière le 11 novembre ; aucune depuis la version du 26 décembre, qui les facilite ;
+- 3 sont passées à 16 cases ou moins d'un bâtiment d'un autre joueur, aucune à 16 cases ou moins d'une mairie ;
+- les 21 autres sont restées à 38 cases ou plus de tout voisin : ce sont de courtes sorties ;
+- 2 de ces 3 passages sont de grands voyages, lancés le même jour par le même joueur ; chacun est passé près de trois villages ;
+- aucun joueur n'a encore de rapport sur un village voisin.
+
+L'échantillon est petit, mais il va dans le même sens : **les courtes sorties ne croisent personne, les grands voyages croisent du monde**. Laisser faire le hasard ne suffit pas.
+
+Limites : seuls les bâtiments encore debout sont comptés ; les villages ont des constructions jusqu'à une centaine de cases de leur mairie, donc un camp se place près du bâtiment croisé, pas près de la mairie.
 
 **Proposé pour provoquer la rencontre** : l'Oracle signale une fumée. « On voit de la fumée vers l'est. Quelqu'un fait cuire quelque chose, ou brûle sa maison. » Le joueur peut envoyer un cartographe **« Suivre la fumée »** : il va vers le voisin le plus proche qu'il n'a pas encore rencontré. Le joueur n'en connaît que la direction, jamais les coordonnées. Géographie 2 est nécessaire, comme pour toute reconnaissance aujourd'hui.
 
@@ -78,10 +88,11 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 
 ## 7. Tranches
 
-1. **Mesure** du §5 et accord de Tristan sur la suite.
+1. **Suivre la fumée** : sans elle, les rencontres seraient trop rares (§5).
 2. **Une rencontre complète** : camp, repère, fiche, repas, récit. Une dizaine de récits, relus par Tristan.
 3. **Comparer les cartes.**
-4. **Suivre la fumée** ; avant la tranche 2 si la mesure montre trop peu de croisements.
+
+Les tranches 1 et 2 sont livrées ensemble : suivre une fumée sans rencontre au bout serait une promesse vide.
 
 Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'hôte (déjà validés dans #94).
 
@@ -95,7 +106,7 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 
 - Sur le dev local, avec deux comptes, l'hôte trouve un visiteur après une absence, répond, et le voyageur lit la conséquence au retour.
 - Des tests prouvent que l'origine du voyageur ne sort jamais du serveur, qu'aucun cartographe ne reste bloqué et qu'aucune carotte n'est débitée deux fois.
-- Après deux semaines d'alpha, on sait combien de visites ont eu lieu et combien ont reçu une réponse. Trop peu de visites : ouvrir la fumée. Trop peu de réponses : revoir les gestes.
+- Après deux semaines d'alpha, on sait combien de visites ont eu lieu et combien ont reçu une réponse. Trop peu de visites : revoir la fumée. Trop peu de réponses : revoir les gestes.
 
 ## 10. À trancher par Tristan
 
@@ -104,4 +115,4 @@ Plus tard : messages, choix en route, cartographe perdu qui s'installe chez l'h�
 | Durée du camp sans réponse | 12 heures |
 | L'arrêt est-il au choix du voyageur ? | oui, coché d'avance |
 | L'hôte apprend-il d'où vient le visiteur ? | non, comme déjà validé |
-| Suivre la fumée | oui, et en premier si les croisements sont rares |
+| Suivre la fumée | oui, et en premier : la mesure montre que les croisements sont rares |
