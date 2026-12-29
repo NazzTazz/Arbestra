@@ -94,7 +94,9 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 ## 6. Technique, en bref
 
 - **Une table de visites** (migration additive, prochain numéro libre) : monde, activité, village hôte, lieu du camp, arrivée, départ prévu, réponse et date. L'arrêt est choisi à l'admission de l'expédition, le trajet étant déjà connu.
-- **Échéance** : l'activité réserve dès le départ la durée maximale du camp.
+- **Échéance** : l'heure du retour est repoussée de 48 heures à l'arrivée au camp, pas au départ. Annoncée dès le départ, elle dirait au joueur que quelqu'un habite sur sa route.
+- **Offrande sans voisin** : elle est débitée même si aucun village n'est sur le trajet, pour la même raison.
+- **Réveils** : une expédition peut avoir plusieurs échéances en attente (arrivée, retour, retour après le camp). La base n'en gardait qu'une par expédition ; la migration 091 l'autorise.
 - **Deux villages, jamais dans la même transaction.** La réponse prend le village hôte, débite les carottes et enregistre le geste, puis réveille une tâche du village voyageur. Cette tâche prend son propre village et avance l'heure du retour.
 - **Offrande** : ressource et quantité sont inscrites sur l'activité, débitées avec le départ. L'hôte est crédité dans la transaction de sa réponse ; sinon, le voyageur l'est au retour. Un seul des deux crédits est possible, à prouver par test. Ces mouvements entreront dans le registre des ressources ([#18](https://github.com/NazzTazz/Arbestra/issues/18)) quand il existera.
 - **Relecture des conditions à l'arrivée** : si le village hôte a disparu, s'est éloigné ou est complet, le voyageur continue sans s'arrêter.
@@ -102,6 +104,8 @@ Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village
 - **Visibilité** : la visite est publiée dans le flux du village hôte, pas dans le trafic public. Aucun identifiant de compte ou de village d'origine ne part vers le client de l'hôte, y compris dans les identifiants techniques.
 - **Découvertes** : celles de l'hôte sont acquises à sa réponse, celles du voyageur au retour. Le partage est borné et enregistré par lot.
 - **Hors connexion** : tout avance sans aucun des deux joueurs.
+
+**À régler avant la tranche 3 : le trajet protégé.** Aujourd'hui, on ne peut pas construire sur le trajet d'une expédition en cours. Avec un camp de 48 heures, un hôte serait gêné deux jours le long de cette ligne, sans savoir pourquoi, ce qui contredit « Personne ne peut nuire ». Proposition : une expédition qui s'arrête chez un voisin ne protège plus son trajet. Son heure de retour ne change pas ; au pire, on la verrait passer à travers un bâtiment neuf.
 
 ## 7. Découpage proposé
 

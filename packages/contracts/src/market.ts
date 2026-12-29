@@ -6,8 +6,10 @@ export const MARKET_MAX_AMOUNT = 1_000_000_000;
 export const MARKET_PRIORITY_MS = 600_000;
 export const MARKET_QUANTITIES = [50, 100, 250, 500, 1000, 2500, 5000, 10000] as const;
 export const MARKET_TRAVEL_SECONDS = [30, 60, 120, 300, 600, 1200, 1800, 3600] as const;
+/** What one inhabitant carries. */
+export const CARRIED_PER_WORKER = 250;
 export function marketWorkers(outbound: number, inbound: number): number {
-  return Math.ceil(Math.max(outbound, inbound) / 250);
+  return Math.ceil(Math.max(outbound, inbound) / CARRIED_PER_WORKER);
 }
 export function oracleCost(wanted: number, offeredValue: number, wantedValue: number): number {
   return Number(

@@ -829,6 +829,23 @@ export interface Database {
     surveyCells: ColumnType<TravelCell[], TravelCell[], TravelCell[]>;
     /** One-way duration of a survey or exploration, fixed at its admission (083); null before. */
     transportMs: ColumnType<number | null, number | null | undefined, number | null>;
+    /** Carried by the cartographer, debited at the departure (091). */
+    offering: JSONColumnType<import('@arbestra/contracts').Offering | null, string | null | undefined, never>;
+  };
+  /** The one stop of an expedition near another village (091). */
+  scienceVisits: {
+    id: Generated<string>;
+    worldId: string;
+    /** The traveller's village. */
+    villageId: string;
+    accountId: string;
+    activityId: string;
+    hostVillageId: string | null;
+    campCellX: number;
+    campCellY: number;
+    status: Generated<'planned' | 'arrived' | 'passed' | 'recalled'>;
+    arrivesAt: Timestamp;
+    leavesAt: Timestamp | null;
   };
   sciencePlaces: {
     worldId: string;

@@ -1,11 +1,28 @@
 import './formats.js';
 import { Type, type Static } from '@sinclair/typebox';
+import { CARRIED_PER_WORKER } from './market.js';
+/** One cartographer travels: the offering, all resources together, is what one inhabitant carries. */
+export const OFFERING_MAX_AMOUNT = CARRIED_PER_WORKER;
+export const OfferingSchema = Type.Array(
+  Type.Object({
+    resourceCode: Type.String({ minLength: 1, maxLength: 64 }),
+    amount: Type.Integer({ minimum: 1, maximum: OFFERING_MAX_AMOUNT }),
+  }),
+  { maxItems: 8 },
+);
+export type Offering = Static<typeof OfferingSchema>;
+/** Asked by the player at the departure; absent from older clients, whose expeditions never stop. */
+export const ExpeditionStopSchema = {
+  stopAtNeighbours: Type.Optional(Type.Boolean()),
+  offering: Type.Optional(OfferingSchema),
+};
 const point = Type.Object({ cellX: Type.Integer({ minimum: 0 }), cellY: Type.Integer({ minimum: 0 }) });
 export const ExpeditionIntentSchema = Type.Object({
   commandId: Type.String({ format: 'uuid' }),
   action: Type.Union([Type.Literal('survey'), Type.Literal('explore')]),
   target: point,
   budgetSeconds: Type.Integer({ minimum: 60, maximum: 86400 }),
+  ...ExpeditionStopSchema,
 });
 export type ExpeditionIntent = Static<typeof ExpeditionIntentSchema>;
 const base = {
