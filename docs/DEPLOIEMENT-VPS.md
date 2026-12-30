@@ -1,5 +1,9 @@
 # Déploiements natifs OVH : alpha et staging
 
+**30 décembre 2026 — visiteurs, fumée et croix de fermeture :** `staging-2026.12.30.3` (commit `c9040ed`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52787523415)), puis `alpha-2026.12.30.1` (commit `db3022b`, même contenu, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52793644471)). Sur l'alpha, migrations 088 à 095 : base copiée en 1,9 s, migrée en 1,3 s. Comptes, villages et bâtiments en même nombre avant et après ; trois services actifs ; aucune erreur dans le journal de l'API juste après la livraison ; [contrôles publics verts](https://github.com/NazzTazz/Arbestra/actions/runs/52794845119). Aucun parcours navigateur authentifié sur l'alpha.
+
+**29 décembre 2026 — correctif de fluidité :** `alpha-2026.12.29.1` (commit `1d522c6`, [nᵒ 159](https://github.com/NazzTazz/Arbestra/pull/159), [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52604135128)), pris sur la version en ligne. Sans migration.
+
 **27 décembre 2026 — chargement et barre :** `staging-2026.12.27.1` (commit `d31c5c3`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52037609321)), puis `alpha-2026.12.27.1` (commit `3c6a97f`, qui ajoute les textes de l'Oracle et le changelog, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52038500013)). Client seulement, sans migration. Premier essai de l'alpha arrêté avant le serveur par un test sensible au temps ([nᵒ 83](https://github.com/NazzTazz/Arbestra/pull/83)) ; vert à la relance. Version et trois services de l'alpha vérifiés sur le VPS, contrôles publics verts sur les deux. Aucun parcours navigateur authentifié.
 
 **26 décembre 2026 — première livraison par copie et inversion des bases :** commit `174827e`, tags `staging-2026.12.26.2` puis `alpha-2026.12.26.1`. Nouveau script installé sur le VPS, essai réel sur staging depuis une copie de l'alpha, puis alpha. Migrations 082 à 087.
