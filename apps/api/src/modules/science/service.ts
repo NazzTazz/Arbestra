@@ -37,6 +37,7 @@ import {
   expeditionIds,
   leaveAt,
   luggageOf,
+  packedCarrots,
   planVisit,
   readCamps,
   recallVisit,
@@ -974,6 +975,7 @@ export async function scienceCommand(
       target = outward.at(-1)!;
     const transportMs = travelDuration(outward, world, roads, trails),
       durationMs = transportMs * 2 + SURVEY_MS;
+    const provisions = await packedCarrots(tx, economy, command.provisions, offering);
     const activityId = await startActivity(tx, economy, accountId, {
       kind: command.action === 'survey' ? 'survey' : 'exploration',
       buildingId: null,
@@ -985,7 +987,7 @@ export async function scienceCommand(
       surveys: [target],
       transportMs,
       offering,
-      provisions: command.provisions,
+      provisions,
       rests: command.restOnTheWay,
       smokeVillageId,
     });
@@ -999,7 +1001,7 @@ export async function scienceCommand(
       );
     // Debited even when nobody lives on the way: the answer must not tell the player.
     if (offering) await takeOffering(tx, economy, offering);
-    if (command.provisions) await takeOffering(tx, economy, [{ resourceCode: 'carrot', amount: command.provisions }]);
+    if (provisions) await takeOffering(tx, economy, [{ resourceCode: 'carrot', amount: provisions }]);
     if (command.stopAtNeighbours)
       await planVisit(tx, economy, accountId, village, {
         activityId,

@@ -13,7 +13,7 @@ Donner une raison de revenir : **quelqu'un est chez toi, et il attend ta répons
 **Décidé par Tristan le 29 décembre** :
 
 - le visiteur campe **48 heures** au plus ;
-- il peut **emmener des ressources en offrande**, **200** unités au plus ; le reste de ce que porte un cartographe, 50, peut être **des carottes pour la route** ;
+- il peut **emmener une ressource en offrande**, **200** unités, et **20 carottes pour la route** (choix simplifié le 30 décembre, voir §3) ;
 - un cartographe fatigué **fait étape** : il pose sa tente, dort, et repart quand il a retrouvé son énergie ;
 - une expédition qui s'est arrêtée chez un voisin **ne bloque plus les constructions** sur son trajet ;
 - si l'hôte ne s'est pas connecté pendant le camp, **un message dans le Grimoire** : « Un visiteur s'est présenté dans votre village, mais vous n'étiez pas là. » Le jeu note la présence de l'hôte quand son écran a montré le visiteur ; une visite manquée reste connue sept jours ;
@@ -40,7 +40,7 @@ Le reste de cette page est **proposé**.
 ### Le voyageur
 
 1. À l'envoi, une case cochée d'avance : **« S'arrêter chez les voisins »**. Elle annonce le retard possible, 48 heures au plus.
-   Une **offrande** facultative : jusqu'à 200 unités en tout, et jusqu'à 50 carottes de route, prises dans son stock au départ. Un habitant porte 250, comme dans les convois.
+   Une **offrande** facultative : une seule ressource, choisie parmi les icônes du marché, toujours 200 unités ; sinon rien. Et **20 carottes de route**, embarquées d'office. Le tout est pris dans son stock au départ (décision de Tristan, 30 décembre ; avant, quantités libres jusqu'à 200 et 50). Une ressource dont le stock est insuffisant est grisée ; avec moins de 20 carottes, il part avec ce qu'il y a. Une offrande de carottes demande donc 220 carottes.
 2. Si le trajet aller passe à 16 cases ou moins d'un bâtiment d'un autre joueur, le cartographe y campe. Un seul arrêt par expédition, chez le premier village rencontré.
 3. Le joueur sait que son cartographe campe quelque part, sans savoir chez qui. Il peut le rappeler à tout moment.
 4. Au retour, le récit raconte l'accueil reçu, dans la voix de l'Oracle.
