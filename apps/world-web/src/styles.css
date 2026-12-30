@@ -3038,7 +3038,14 @@ button {
 }
 .world-context-menu .panel-close-row {
   order: -2;
+}
+/* Takes back the gap the row adds: a grid track cannot be negative, so the next sheet moves up. The
+   market is a flex column, whose first sheet is not the next element. */
+.world-context-menu:has(.player-market) .panel-close-row {
   margin-bottom: -0.55rem;
+}
+.world-context-menu:not(:has(.player-market)) > .panel-close-row + * {
+  margin-top: -0.55rem;
 }
 .world-context-menu .panel-close,
 .science-panel .panel-close {

@@ -198,8 +198,9 @@ const REFUSAL_SHOWN_MS = 10 * 60_000;
  * on their way are listed there as activities, and older answers have already been announced.
  */
 export function departureLines(departures: readonly Departure[], now: number): string[] {
-  // After a reload the receipts come in no order: the last answered is the last received. An order
-  // refused before any receipt is only known to this page, where the last sent is the last entry.
+  // After a reload the receipts come in no order: the last order is the last one received. An order
+  // refused before any receipt is only known to this page, where the last sent is the last entry; it
+  // has no time, and is told until the next departure.
   const received = (d: Departure) => Date.parse(d.receipt!.receivedAt),
     waiting = departures.filter(open),
     sent = departures.at(-1),
