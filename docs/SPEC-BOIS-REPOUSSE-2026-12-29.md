@@ -153,7 +153,7 @@ Elle retire le reste des troncs pourris, dès la mélasse, diminué de leurs lot
 - Un `clear` envoyé par un ancien client suit les nouvelles règles de droit.
 - **Arbre désigné un par un en `clear`** : son étape à la date du geste décide.
   - S'il portait du bois (bascule de la tranche A, ordres déjà en file), il est coupé puis sa souche est retirée ; s'il a pourri entre-temps, il est seulement retiré.
-  - **Proposé** (30 décembre, tranche A) : si le village n'a pas ou plus le droit de le retirer, l'ordre vaut une coupe. L'arbre coupé quitte la file quand il est de nouveau adulte, sans ligne au Grimoire ; sinon il serait recoupé tous les 28 jours, sans fin.
+  - **Validé par Tristan le 30 décembre** (tranche A) : si le village n'a pas ou plus le droit de le retirer, l'ordre vaut une coupe. L'arbre coupé quitte la file quand il est de nouveau adulte, sans ligne au Grimoire ; sinon il serait recoupé tous les 28 jours, sans fin.
   - S'il était mélasse, souche, plant ou arbuste et qu'il est devenu adulte, la demande tombe et l'arbre reste. Le Grimoire le dit au joueur, à partir de la table des demandes tombées : il ne garde aujourd'hui qu'un accomplissement par code.
 - **Ordre sur la case entière** : il coupe les arbres puis retire leurs souches.
 - **En tranche B**, le serveur refuse tout nouveau `clear` sur un adulte ou un tronc encore en bois à sa réception, et tout `clear` qui ne nomme pas ses arbres. Un arbuste devenu adulte pendant les 10 s n'est donc jamais coupé par « Détruire ».
