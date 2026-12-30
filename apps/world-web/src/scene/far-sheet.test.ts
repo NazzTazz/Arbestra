@@ -283,9 +283,14 @@ it('cuts the hole in the fragment shader, from a uniform bound at every draw', (
     const material = f.far()!.material as StandardMaterial,
       plugin = material.pluginManager!.getPlugin('FarHole')!;
     expect(plugin.getCustomCode('vertex')).toBeNull();
-    expect(plugin.getCustomCode('fragment')!.CUSTOM_FRAGMENT_MAIN_BEGIN).toContain(
-      'if (all(lessThan(abs(vPositionW.xz - farHole.xy), farHole.zw))) discard;',
-    );
+    const code = plugin.getCustomCode('fragment')!.CUSTOM_FRAGMENT_MAIN_BEGIN!;
+    expect(code).toContain('vec2 farInside = farHole.zw - abs(vPositionW.xz - farHole.xy);');
+    // Not flush with the regional sheet: a pixel that sheet covers in part would keep the sky in its
+    // other samples, a dotted line around it (seen in the region view). Two pixels inside, and behind.
+    expect(code).toContain('if (farDepth > 2.0 * fwidth(farDepth)) discard;');
+    expect(code).not.toContain('lessThan');
+    expect(material.zOffset).toBeGreaterThan(0);
+    expect(material.zOffsetUnits).toBeGreaterThan(0);
     expect(plugin.getUniforms().ubo).toEqual([{ name: 'farHole', size: 4, type: 'vec4' }]);
     expect(plugin.registerForExtraEvents).toBe(true);
     const bound: unknown[] = [];

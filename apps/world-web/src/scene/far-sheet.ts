@@ -15,9 +15,17 @@ import { CELL_UNITS, type WorldSpace } from './world-space';
 /**
  * `reach`: units of sheet on every side of the view, beyond anything the camera sees. `step`: cells
  * between two vertices, as the regional sheet. `nearEnough`: a regional sheet reaching this far needs
- * no far one. `lightMs`: the least time between two lightings.
+ * no far one. `lightMs`: the least time between two lightings. `seamPixels`: width on screen of the
+ * band where the far sheet runs under the edge of the regional one.
  */
-export const FAR_SHEET = { reach: 1280, step: 8, nearEnough: 800, maxVertices: 20_000, lightMs: 10_000 } as const;
+export const FAR_SHEET = {
+  reach: 1280,
+  step: 8,
+  nearEnough: 800,
+  maxVertices: 20_000,
+  lightMs: 10_000,
+  seamPixels: 2,
+} as const;
 /** The light lattice over the whole world, periodic both ways: one row of its points is read a call. */
 const LIGHT_COLUMNS = 32,
   LIGHT_ROWS = 16;
@@ -29,7 +37,8 @@ type Tile = { width: number; height: number; columns: number; rows: number; offs
 
 /**
  * Cuts the regional sheet's rectangle out of the far one. A discard, not a depth offset or a draw
- * order: the relief is ten units tall, a low view would see through either.
+ * order: the relief is ten units tall, a low view would see through either. The depth offset of the
+ * material only settles the thin band along the cut where both sheets are drawn.
  */
 class FarHole extends MaterialPluginBase {
   constructor(
@@ -47,8 +56,15 @@ class FarHole extends MaterialPluginBase {
     buffer.updateFloat4('farHole', this.cut.x, this.cut.y, this.cut.z, this.cut.w);
   }
   override getCustomCode(type: string) {
+    // A discard holds for the whole pixel, the edge of the regional sheet for some of its samples
+    // (antialiasing): cut flush, the other samples kept the sky, a dotted line around that sheet.
+    // The cut stays `seamPixels` inside the edge, whatever the distance: both sheets draw that band.
     return type === 'fragment'
-      ? { CUSTOM_FRAGMENT_MAIN_BEGIN: 'if (all(lessThan(abs(vPositionW.xz - farHole.xy), farHole.zw))) discard;' }
+      ? {
+          CUSTOM_FRAGMENT_MAIN_BEGIN: `vec2 farInside = farHole.zw - abs(vPositionW.xz - farHole.xy);
+float farDepth = min(farInside.x, farInside.y);
+if (farDepth > ${FAR_SHEET.seamPixels.toFixed(1)} * fwidth(farDepth)) discard;`,
+        }
       : null;
   }
 }
@@ -90,6 +106,9 @@ export class FarSheet {
     this.#material.backFaceCulling = false;
     this.#material.disableLighting = true;
     this.#material.emissiveColor = Color3.White();
+    // Behind the regional sheet where both are drawn, on the same triangles: that sheet shows there.
+    this.#material.zOffset = 1;
+    this.#material.zOffsetUnits = 2;
     new WeatherMaterial(this.#material, 'ground', weather, space);
     new FarHole(this.#material, this.cut);
   }
