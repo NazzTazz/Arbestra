@@ -92,7 +92,9 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
   // A rectangular rear wall and exactly two front piers support the standard roof.
   const courses = works ? 11 : 16,
     courseHeight = 0.14,
-    joint = 0.003;
+    joint = 0.003,
+    // Distant models close their joints: thinner than a pixel there, an open one draws a dashed line.
+    seam = kit.lod ? 0 : joint;
   for (let row = 0; row < courses; row++) {
     let start = -1.96;
     while (start < 1.96 - joint) {
@@ -102,8 +104,8 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
         (start + end) / 2,
         (row + 0.5) * courseHeight,
         1.85,
-        end - start - joint,
-        courseHeight - joint,
+        end - start - seam,
+        courseHeight - seam,
         0.28,
         0.94 + (row % 3) * 0.02,
       );
@@ -116,9 +118,9 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
         x,
         (row + 0.5) * courseHeight,
         -0.25,
-        0.14 - joint,
-        courseHeight - joint,
-        0.14 - joint,
+        0.14 - seam,
+        courseHeight - seam,
+        0.14 - seam,
         0.96,
       );
   }
@@ -150,8 +152,8 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
           if (cutLeft || cutRight) {
             const piece = BuildingGeometry.box('stonemason-arch-wall-cut', {
               width: 0.28,
-              height: courseHeight - joint,
-              depth: end - start - joint,
+              height: courseHeight - seam,
+              depth: end - start - seam,
             });
             const positions = piece.data.positions!,
               mid = (start + end) / 2;
@@ -160,7 +162,7 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
               const y = (row + 0.5) * courseHeight + positions[i + 1]!;
               const halfOpening =
                 y < spring ? outerRadius : Math.sqrt(Math.max(0, outerRadius ** 2 - (y - spring) ** 2));
-              positions[i + 2] = centre + (cutLeft ? -1 : 1) * (halfOpening + joint / 2) - mid;
+              positions[i + 2] = centre + (cutLeft ? -1 : 1) * (halfOpening + seam / 2) - mid;
             }
             const normals: number[] = [];
             VertexData.ComputeNormals(positions, piece.data.indices!, normals);
@@ -174,8 +176,8 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
               (row + 0.5) * courseHeight,
               (start + end) / 2,
               0.28,
-              courseHeight - joint,
-              end - start - joint,
+              courseHeight - seam,
+              end - start - seam,
               0.96,
             );
           start = end;
@@ -185,7 +187,7 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
     if (!works) {
       // A rectangular crown block and two trapezoids close the apex without pinched triangles.
       const bottom = crownRow * courseHeight,
-        top = (crownRow + 1) * courseHeight - joint / 2;
+        top = (crownRow + 1) * courseHeight - seam / 2;
       const extent = Math.sqrt(outerRadius ** 2 - (bottom - spring) ** 2);
       stone(
         'stonemason-arch-crown-rectangle',
@@ -193,8 +195,8 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
         (crownBottom + top) / 2,
         centre,
         0.28,
-        top - crownBottom - joint / 2,
-        crownHalf * 2 - joint,
+        top - crownBottom - seam / 2,
+        crownHalf * 2 - seam,
         0.96,
       );
       for (const side of [-1, 1]) {
@@ -203,13 +205,13 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
         const piece = BuildingGeometry.box('stonemason-arch-crown-trapezoid', {
           width: 0.28,
           height: 1,
-          depth: Math.abs(hi - lo) - joint,
+          depth: Math.abs(hi - lo) - seam,
         });
         const positions = piece.data.positions!,
           mid = (lo + hi) / 2;
         for (let i = 0; i < positions.length; i += 3) {
           const inner = positions[i + 2]! * side < 0;
-          positions[i + 1] = positions[i + 1]! > 0 ? top : (inner ? crownBottom : bottom) + joint / 2;
+          positions[i + 1] = positions[i + 1]! > 0 ? top : (inner ? crownBottom : bottom) + seam / 2;
         }
         const normals: number[] = [];
         VertexData.ComputeNormals(positions, piece.data.indices!, normals);
@@ -227,14 +229,14 @@ export function buildStonemason(root: Mesh, kit: TimberThatch, phase: 'finished'
           (row + 0.5) * courseHeight,
           centre + (sign * (innerRadius + outerRadius)) / 2,
           0.3,
-          courseHeight - joint,
-          outerRadius - innerRadius - joint,
+          courseHeight - seam,
+          outerRadius - innerRadius - seam,
           0.99,
         );
     if (visibleHeight >= spring + outerRadius)
       for (let segment = 0; segment < 11; segment++) {
-        const a = (segment * Math.PI) / 11 + 0.003,
-          b = ((segment + 1) * Math.PI) / 11 - 0.003;
+        const a = (segment * Math.PI) / 11 + seam,
+          b = ((segment + 1) * Math.PI) / 11 - seam;
         const piece = BuildingGeometry.box('stonemason-arch-voussoir', { width: 0.3, height: 1, depth: 1 });
         const positions = piece.data.positions!;
         for (let i = 0; i < positions.length; i += 3) {

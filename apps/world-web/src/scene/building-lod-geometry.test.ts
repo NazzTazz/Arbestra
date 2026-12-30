@@ -23,6 +23,67 @@ it('fills only mortar joints and preserves openings, shade and input stones', ()
   expect(simplifyMasonry([stone, { ...stone, y: 1.5 }], 0.003)[0]!.height).toBeCloseTo(1.997);
 });
 
+it('leaves no gap as thin as a mortar joint in a distant wall: courses touch, stones of a course too', () => {
+  for (const recipe of [HOUSE_RECIPE, HALL_RECIPE]) {
+    const cells =
+      recipe === HALL_RECIPE
+        ? [
+            { cellX: 0, cellY: 0 },
+            { cellX: 0, cellY: 1 },
+          ]
+        : [{ cellX: 0, cellY: 0 }];
+    const plan = buildingPlan({
+        id: 'test',
+        anchor: cells[0]!,
+        cells,
+        world: { widthCells: 32, heightCells: 32 },
+        recipe: { ...recipe, levels: recipe === HALL_RECIPE ? 1 : 2 },
+        phase: 'finished',
+      }),
+      joint = plan.recipe.module.joint,
+      merged = simplifyMasonry(plan.stones, joint);
+    expect(merged.length).toBeGreaterThan(20);
+    // The widest gap a sorted run of extents leaves that an opening does not explain.
+    const thinGap = (extents: [number, number][]) => {
+      let end = -Infinity,
+        widest = 0;
+      for (const [low, high] of extents.sort((a, b) => a[0] - b[0])) {
+        if (low - end > 1e-6 && low - end < joint * 2) widest = Math.max(widest, low - end);
+        end = Math.max(end, high);
+      }
+      return widest;
+    };
+    const walls = new Map<string, Stone[]>();
+    for (const stone of merged) {
+      const key = `${stone.axis}:${(stone.axis === 'x' ? stone.z : stone.x).toFixed(5)}`;
+      walls.set(key, [...(walls.get(key) ?? []), stone]);
+    }
+    expect(walls.size).toBeGreaterThanOrEqual(4);
+    for (const stones of walls.values()) {
+      // Between courses: the wall is one unbroken height.
+      expect(thinGap(stones.map((s) => [s.y - s.height / 2, s.y + s.height / 2]))).toBe(0);
+      // Along a course: neighbours touch, or an opening parts them.
+      const courses = new Map<string, Stone[]>();
+      for (const stone of stones) courses.set(stone.y.toFixed(5), [...(courses.get(stone.y.toFixed(5)) ?? []), stone]);
+      for (const course of courses.values())
+        expect(
+          thinGap(course.map((s) => [s[s.axis] - s.length / 2, s[s.axis] + s.length / 2] as [number, number])),
+        ).toBe(0);
+    }
+    // At a corner: the wall that stops meets the face of the one that runs through.
+    const faces = merged.map((s) => (s.axis === 'x' ? s.z : s.x)),
+      outer = Math.max(...faces.map(Math.abs));
+    for (const stone of merged) {
+      const reach = Math.max(
+        Math.abs(stone[stone.axis] - stone.length / 2),
+        Math.abs(stone[stone.axis] + stone.length / 2),
+      );
+      const inner = outer - stone.thickness / 2;
+      if (reach < inner + joint * 2 && reach > inner - joint * 2) expect(Math.abs(reach - inner)).toBeLessThan(1e-6);
+    }
+  }
+});
+
 it('reduces all house materials at both levels without changing openings, glass or the useful envelope', () => {
   vi.stubGlobal(
     'OffscreenCanvas',
