@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { HORIZON_HAZE, displayedColor, hazeRange } from './horizon-haze';
+import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
+import { FAR_SHEET } from './far-sheet';
+import { HORIZON_HAZE, displayedColor, flattenHorizon, hazeRange } from './horizon-haze';
 import { skyLight } from './sky-light';
 
 /** Share of the fog colour at a distance, as the linear fog of the scene mixes it. */
@@ -23,6 +25,65 @@ it('keeps the village clear, veils the far villages and closes before the far sh
     expect(start).toBeGreaterThan(radius);
     expect(end - start).toBeGreaterThanOrEqual(HORIZON_HAZE.minimumDepth);
   }
+});
+
+it('measures the haze ahead of the camera: the horizon is a straight line, not the limb of a planet', () => {
+  const radial = 'float fogDistance=length(vFogDistance);';
+  // Babylon's own include, as imported: the line this replaces is there (an upgrade would show here).
+  expect(ShaderStore.IncludesShadersStore.fogFragmentDeclaration).toContain(radial);
+  expect(flattenHorizon()).toBe(true);
+  const source = ShaderStore.IncludesShadersStore.fogFragmentDeclaration!;
+  expect(source).not.toContain(radial);
+  // View space: z runs along the camera's axis. Equal over a line of ground across the screen.
+  expect(source).toContain('float fogDistance=abs(vFogDistance.z);');
+  // The linear fog of the scene still reads it.
+  expect(source).toContain('fogCoeff=(fogEnd-fogDistance)/(fogEnd-fogStart);');
+  // A second scene on the page: nothing left to replace, still flat.
+  expect(flattenHorizon()).toBe(true);
+  expect(ShaderStore.IncludesShadersStore.fogFragmentDeclaration).toBe(source);
+  // An include without that line is left alone, and said so.
+  ShaderStore.IncludesShadersStore.fogFragmentDeclaration = 'float fogDistance=0.;';
+  try {
+    expect(flattenHorizon()).toBe(false);
+    expect(ShaderStore.IncludesShadersStore.fogFragmentDeclaration).toBe('float fogDistance=0.;');
+  } finally {
+    ShaderStore.IncludesShadersStore.fogFragmentDeclaration = source;
+  }
+});
+
+it('fades the ground a screen can show before the far sheet ends, whatever the tilt', () => {
+  // The scene's lens (#updateCameraProfile): wider and steeper as the view rises; the region view
+  // ends at 85 % of the largest radius, and only the lowest views may look at the horizon itself.
+  const lens = (radius: number) => {
+    const ratio = (radius - 8) / (680 - 8);
+    return 0.5 + 0.4 * ratio * ratio * (3 - 2 * ratio);
+  };
+  const steepest = (radius: number) => (radius <= 12 ? 1.5 : 0.95 + 0.4 * Math.max(0, Math.min(1, (42 - radius) / 34)));
+  /** How far from the view a screen of this shape shows ground hazed by less than `share`. */
+  const farthest = (aspect: number, share: number) => {
+    let widest = 0;
+    for (let radius = 8; radius <= 680 * 0.85; radius += 2)
+      for (let beta = 0.05; beta <= steepest(radius) + 1e-9; beta += 0.05) {
+        const { start, end } = hazeRange(radius),
+          depth = start + share * (end - start),
+          half = Math.tan(lens(radius) / 2),
+          // A ground point `ahead` of the target lies radius + ahead·sin β ahead of the camera, and
+          // leaves the top of the screen past radius·half / (cos β − sin β·half).
+          top = Math.cos(beta) - Math.sin(beta) * half,
+          ahead = Math.min((depth - radius) / Math.sin(beta), top > 0 ? (radius * half) / top : Infinity),
+          aside = (radius + ahead * Math.sin(beta)) * half * aspect;
+        widest = Math.max(widest, Math.hypot(ahead, aside));
+      }
+    return widest;
+  };
+  // The sheet covers at least `reach` on both axes around the view, whatever way the camera faces.
+  // Up to 2.25 wide for 1 high, all of its edge is in full haze; the bound is a tight one.
+  expect(farthest(16 / 9, 1)).toBeLessThan(FAR_SHEET.reach);
+  expect(farthest(2.25, 1)).toBeLessThan(FAR_SHEET.reach);
+  expect(farthest(2.25, 1)).toBeGreaterThan(FAR_SHEET.reach * 0.9);
+  // On 21:9, from the highest region view, a corner of the screen may reach it under nine tenths of haze.
+  expect(farthest(21 / 9, 1)).toBeGreaterThan(FAR_SHEET.reach);
+  expect(farthest(21 / 9, 0.9)).toBeLessThan(FAR_SHEET.reach);
 });
 
 it('clears the sky with the colour a fully fogged pixel ends at (ticket 161)', () => {

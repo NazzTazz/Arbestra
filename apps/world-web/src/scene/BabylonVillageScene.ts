@@ -154,7 +154,7 @@ import { siteSignature } from './site-signature';
 import { VillageCellIndex } from './village-cell-index';
 import { buildingUnderRay } from './building-pointer';
 import { easeIncidence, skyLight } from './sky-light';
-import { displayedColor, hazeRange } from './horizon-haze';
+import { displayedColor, flattenHorizon, hazeRange } from './horizon-haze';
 import { fetchGardenKit, gardenHarvestState, GardenKitRenderer, type GardenPlotView } from './garden-kit';
 import { freezeStaticHierarchy, refreshStaticHierarchy } from './static-transforms';
 import { RenderDiagnostics } from '../dev/render-diagnostics';
@@ -1483,6 +1483,7 @@ export class BabylonVillageScene {
       : null;
     this.#scene.skipPointerMovePicking = true;
     this.#scene.clearColor = Color4.FromHexString('#8ea0a0ff');
+    flattenHorizon();
     this.#scene.fogMode = Scene.FOGMODE_LINEAR;
     this.#scene.fogColor = Color3.FromHexString('#8ea0a0');
     this.#scene.fogStart = 280;
