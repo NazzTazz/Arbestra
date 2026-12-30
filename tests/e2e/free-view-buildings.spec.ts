@@ -273,7 +273,8 @@ test('fouille le coffre et ouvre le marché, les ateliers et les connaissances d
       const panel = page.getByRole('region', { name: 'Fabrication de matières' });
       await expect(panel).toContainText(new RegExp(output, 'i'));
       await expect(panel.getByRole('button', { name: 'Produire', exact: true })).toBeEnabled();
-      await page.keyboard.press('Escape');
+      await touch(page.getByTestId('world-context-menu').getByRole('button', { name: 'Fermer', exact: true }));
+      await expect(panel).not.toBeVisible();
     }
     await clickBuilding('university');
     const science = page.getByRole('dialog', { name: 'Arbre des connaissances' });

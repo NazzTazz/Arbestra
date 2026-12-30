@@ -2,14 +2,20 @@
 
 Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de la plus récente à la plus ancienne. Chaque version couvre les commits depuis le tag alpha précédent ; la première (alpha-2026.10.16.1) regroupe l'historique antérieur, soit le socle de l'alpha.
 
-Mis à jour le 29 décembre 2026.
+Mis à jour le 30 décembre 2026.
 
-## alpha-2026.12.29.1 — 29 décembre 2026
+## alpha-2026.12.30.1 — 30 décembre 2026
 
-- **Suivre la fumée** : une fumée à l'horizon montre la direction du voisin le plus proche jamais rencontré. Avec Géographie 2, un cartographe peut la suivre ; le voisin est connu à son retour.
+- **Suivre la fumée** : une fumée à l'horizon montre la direction du voisin le plus proche jamais rencontré. Avec Géographie 2, un cartographe peut la suivre ; le voisin est connu à son retour. La fumée se dissipe quand la vue s'éloigne du village.
 - **Visiteurs** : un cartographe qui passe près d'un village y campe, 48 heures au plus. L'hôte peut l'héberger, lui offrir un repas (2 carottes) ou le laisser repartir ; un repas donne un récit et une direction à regarder. L'hôte absent trouve un mot dans le Grimoire.
 - **Sac du cartographe** : une offrande (200 unités au plus) et des carottes de route (50 au plus). Fatigué, il dort en chemin. Une offrande que personne ne reçoit revient avec lui.
 - **Destination sur la carte** : on touche un lieu pour y envoyer un cartographe ; toucher un bâtiment choisit la case libre la plus proche.
+- **Expéditions et travaux** : le trajet d'une expédition ne bloque plus aucun travail ; les convois gardent leur passage.
+- **Université** : une seule ligne pour les départs en préparation, le dernier refus seulement, et la mission qui suit la fumée est nommée.
+- **Croix de fermeture** en haut à droite des fiches de bâtiments, de ressources, du Grimoire et des autres panneaux ouverts sur la carte. Échap ferme aussi la fiche de la fumée.
+- **Vue vers l'horizon** : le sol est dessiné jusqu'au bout, avec une brume légère, et les villages voisins sont posés dessus ; la caméra des vues basses suit le relief.
+- **Fluidité** : beaucoup moins d'à-coups quand on avance. Il en reste sur une machine modeste.
+- **Corrigé** : pointillés clairs entre les cases d'herbe, murs de pierre qui scintillaient de loin.
 - **Boussole** de la vue régions, fondée sur les deux équateurs du monde.
 - **Pendant une amélioration**, un bâtiment garde sa portée et ses alentours visibles ; la fiche d'un gisement se remplit au retour du cartographe ; la terre des jardins a la même couleur de près et de loin.
 - *Technique :* lectures du village, trajets et tâches de fond plus légers pour le serveur ; migrations 088 à 095. Ne pas revenir en arrière après la première visite : défaire 091 et 092 perdrait les offrandes et les carottes en route.

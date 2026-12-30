@@ -1,11 +1,13 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DepositDetails, ExpeditionReceipt, ScienceState, VillageState } from '@arbestra/contracts';
 import {
   cartographerOffer,
   countdown,
+  departureLines,
   departureNews,
+  followsSmoke,
   missionBudgetSeconds,
   returnNews,
   smokeOffer,
@@ -15,6 +17,7 @@ import {
 } from './cartographer';
 import { DepositPanel } from './PlayerPanels';
 import { SciencePanel } from './SciencePanel';
+import { WorldContextMenu } from './WorldContextMenu';
 import { loneResource } from './use-harvest-tool';
 
 const NOW = Date.parse('2026-12-26T12:00:00.000Z'),
@@ -308,14 +311,14 @@ it('opens the sheet from a gesture only when it touched one resource, known or n
 });
 
 describe('the University', () => {
-  const panel = (level: 1 | 2) =>
+  const panel = (level: 1 | 2, activities: Activity[] = [], expeditions: Departure[] = []) =>
     renderToStaticMarkup(
       createElement(SciencePanel, {
-        science: view(level).science!,
-        villageId: 'v1',
+        science: view(level, [], activities).science!,
+        village: view(level).village,
         buildingId: null,
         pending: false,
-        expeditions: [],
+        expeditions,
         serverNow: NOW,
         error: null,
         onSend: () => {},
@@ -326,11 +329,67 @@ describe('the University', () => {
   it('never asks for coordinates: the place is chosen on the map', () => {
     expect(panel(2)).toContain('Vous choisissez l’endroit sur la carte.');
     expect(panel(2)).not.toContain('type="number"');
-    expect(panel(1)).toContain('touche-la en Exploitation');
+    expect(panel(1)).toContain('touchez-la en Exploitation');
+  });
+  it('has its cross', () => {
+    expect(panel(1)).toContain('aria-label="Fermer les connaissances"');
+  });
+  it('lists the missions under way once, and names the one that follows the smoke', () => {
+    const smoke = admitted();
+    const html = panel(2, [activity()], [{ receipt: { ...smoke, requestedTarget: { cellX: 10, cellY: 10 } } }]);
+    expect(html).toContain('Vers la fumée');
+    expect(html).not.toContain('Cartographe parti');
+    expect(panel(2, [activity()], [{ receipt: smoke }])).toContain('Expédition');
   });
   it('tells how far the chosen place is', () => {
     expect(wayText(view(2), { cellX: 40, cellY: 10 })).toBe('À 30 cases du village · au moins 2 min aller-retour.');
     expect(wayText(view(2), { cellX: 10, cellY: 10 })).toBe('C’est le village.');
+  });
+});
+
+describe('departureLines', () => {
+  const refused = (seconds: number, message: string, id = 'e1') => ({
+    receipt: receipt({ status: 'failed', code: 'X', message, commandId: id, receivedAt: at(seconds) }),
+  });
+  it('says one line for the departures in preparation, and nothing of those already gone', () => {
+    expect(departureLines([{ receipt: admitted() }, { receipt: admitted() }], NOW)).toEqual([]);
+    expect(departureLines([{ receipt: receipt() }], NOW)).toEqual(['Le cartographe prépare son départ…']);
+    expect(departureLines([{ receipt: receipt() }, { intent: { commandId: 'e2', target } }], NOW)).toEqual([
+      '2 cartographes préparent leur départ…',
+    ]);
+  });
+  it('keeps only the last refusal, for ten minutes, until another departure succeeds', () => {
+    // The receipts of a reloaded page come in the order of their ids.
+    expect(departureLines([refused(-10, 'Le dernier.'), refused(-90, 'Un ancien.', 'e2')], NOW)).toEqual([
+      'Le dernier.',
+    ]);
+    expect(departureLines([refused(-601, 'Trop ancien.')], NOW)).toEqual([]);
+    expect(departureLines([refused(-10, 'Oublié.'), { receipt: admitted() }], NOW)).toEqual([]);
+    expect(departureLines([{ intent: { commandId: 'e1', target }, message: 'Refus immédiat.' }], NOW)).toEqual([
+      'Refus immédiat.',
+    ]);
+  });
+  it('recognises the smoke by its order, which names the village itself', () => {
+    const { village } = view(2),
+      ordered = (cellX: number) => [{ receipt: { ...admitted(), requestedTarget: { cellX, cellY: 10 } } }];
+    expect(followsSmoke(activity(), village, ordered(10))).toBe(true);
+    expect(followsSmoke(activity(), village, ordered(11))).toBe(false);
+    expect(followsSmoke(activity({ villageId: 'v2' }), village, ordered(10))).toBe(false);
+    expect(followsSmoke(activity(), village, [])).toBe(false);
+  });
+});
+
+describe('the sheets opened on the map', () => {
+  it('all have their cross, whatever they show', () => {
+    vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720 });
+    try {
+      const html = renderToStaticMarkup(
+        createElement(WorldContextMenu, { anchor: { x: 10, y: 10 }, onClose: () => {}, children: 'Fiche' }),
+      );
+      expect(html).toMatch(/aria-label="Fermer".*Fiche/s);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

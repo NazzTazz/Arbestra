@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { PanelClose } from './PanelClose';
 
 export interface ScreenAnchor {
   x: number;
@@ -7,6 +8,8 @@ export interface ScreenAnchor {
 
 interface WorldContextMenuProps {
   anchor: ScreenAnchor;
+  /** Required: no panel without its cross. */
+  onClose: () => void;
   children: ReactNode;
 }
 
@@ -18,7 +21,7 @@ export function clampMenuAnchor(anchor: ScreenAnchor): ScreenAnchor {
   };
 }
 
-export function WorldContextMenu({ anchor, children }: WorldContextMenuProps) {
+export function WorldContextMenu({ anchor, onClose, children }: WorldContextMenuProps) {
   const menuRef = useRef<HTMLElement>(null);
   const [position, setPosition] = useState(() => clampMenuAnchor(anchor));
 
@@ -65,6 +68,7 @@ export function WorldContextMenu({ anchor, children }: WorldContextMenuProps) {
       style={{ left: position.x, top: position.y }}
       aria-live="polite"
     >
+      <PanelClose onClose={onClose} />
       {children}
     </aside>
   );

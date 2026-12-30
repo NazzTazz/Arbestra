@@ -1275,6 +1275,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           selectedFeatureId ||
           selectedVisitorId ||
           showJournal ||
+          showSmoke ||
           showScience ||
           showWorksites ||
           showGardens
@@ -2376,7 +2377,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               key={selectedBuilding?.type === 'university' ? selectedBuilding.id : 'knowledge'}
               expeditions={expeditions.entries}
               science={state.science}
-              villageId={state.village.id}
+              village={state.village}
               buildingId={selectedBuilding?.type === 'university' ? selectedBuilding.id : null}
               pending={pendingAction}
               serverNow={serverNow}
@@ -2462,7 +2463,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             </details>
           )}
         {menuAnchor && showGardens && worldMode === 'exploitation' ? (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <div>
               <strong>Choisir un Jardin</strong>
               {gardenSites.map((site, index) => (
@@ -2483,17 +2484,17 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         {representative && menuAnchor && worldMode === 'population' && (
           <WorldContextMenu
             anchor={representativeView === 'village' ? menuAnchor : { x: window.innerWidth - 330, y: 110 }}
+            onClose={closePanels}
           >
             <RepresentativePanel
               person={representative}
               view={representativeView}
               onView={(mode) => terrainRef.current?.representativeCamera(mode)}
-              onClose={closePanels}
             />
           </WorldContextMenu>
         )}
         {menuAnchor && showJournal ? (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <OracleJournal
               onLook={terrainView === 'village' ? lookTowards : undefined}
               onSmoke={smoke && terrainView === 'village' ? openSmoke : undefined}
@@ -2526,7 +2527,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           </div>
         )}
         {menuAnchor && destination && (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <div className="building-details">
               <strong>Destination</strong>
               <CartographerLine
@@ -2547,7 +2548,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           </WorldContextMenu>
         )}
         {menuAnchor && showSmoke && smoke && (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <SmokePanel
               offer={smokeOffer(state, expeditions.entries, serverNow)}
               options={travelOptions}
@@ -2561,12 +2562,11 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                 closePanels();
                 setShowScience(true);
               }}
-              onClose={closePanels}
             />
           </WorldContextMenu>
         )}
         {menuAnchor && selectedVisitor && (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <VisitorPanel
               visitor={selectedVisitor}
               resources={state.village.resources}
@@ -2574,7 +2574,6 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               pending={pendingAction}
               error={error}
               onLook={lookTowards}
-              onClose={closePanels}
               onCommand={(action) =>
                 void runAction(async () => {
                   await villageV2.visitor({ visitId: selectedVisitor.id, action });
@@ -2589,7 +2588,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           state.buildingTypes
             .find((d) => d.code === selectedBuilding.type)
             ?.levels.find((l) => l.level === selectedBuilding.level)?.processing && (
-            <WorldContextMenu anchor={menuAnchor}>
+            <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
               <ProcessingPanel
                 key={selectedBuilding.id}
                 slug={worldSlug}
@@ -2621,7 +2620,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         !state.buildingTypes
           .find((d) => d.code === selectedBuilding.type)
           ?.levels.find((l) => l.level === selectedBuilding.level)?.processing ? (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <BuildingPanel
               mode="exploitation"
               building={selectedBuilding}
@@ -2685,7 +2684,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           </WorldContextMenu>
         ) : null}
         {menuAnchor && selectedBuilding && worldMode === 'construction' ? (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <BuildingPanel
               mode="population"
               building={selectedBuilding}
@@ -2701,7 +2700,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           </WorldContextMenu>
         ) : null}
         {menuAnchor && selectedFeatureId && worldMode === 'exploitation' ? (
-          <WorldContextMenu anchor={menuAnchor}>
+          <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <DepositPanel
               trees={terrainRef.current?.groveTrees(selectedFeatureId) ?? null}
               details={depositDetails}
