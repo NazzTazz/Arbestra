@@ -1,6 +1,6 @@
 # Bois : repousse sur place et fin de la bascule de défrichage
 
-29 décembre 2026. Ticket [#119](https://github.com/NazzTazz/Arbestra/issues/119). Statut : **validé par Tristan le 29 décembre, rien n'est codé**.
+29 décembre 2026. Ticket [#119](https://github.com/NazzTazz/Arbestra/issues/119). Statut : **validé par Tristan le 29 décembre, rien n'est codé**. Livraison décidée le 30 décembre : la tranche A part dans une alpha à elle, juste après celle des visiteurs et de la fumée ([#94](https://github.com/NazzTazz/Arbestra/issues/94)).
 
 Le joueur qui revient voit que la forêt a bougé sans lui. Il n'a plus qu'un geste pour couper, un seul outil pour enlever, et ne rencontre plus de souche éternelle.
 
@@ -259,3 +259,4 @@ Vérification navigateur du parcours et mesures avant/après selon [AGENTS.md](.
 | Enlever les souches | Outil « Détruire », avec un cercle de 0,7 case ; pas de pinceau « Défricher » |
 | Arbres adultes et troncs en bois | Épargnés par « Détruire » |
 | Livraison | Deux tranches, la repousse d'abord |
+| Moment de la livraison (décidé le 30 décembre) | Tranche A dans une alpha à elle, juste après celle des visiteurs et de la fumée ; la place de la tranche B n'a pas été rediscutée |
