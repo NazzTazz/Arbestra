@@ -1,4 +1,12 @@
-import type { HarvestIntent, HarvestReceipt } from '@arbestra/contracts';
+import {
+  caseWood,
+  designatedTrees,
+  type HarvestIntent,
+  type HarvestReceipt,
+  type StoneDeposit,
+  type TreeRefusal,
+  type TreeState,
+} from '@arbestra/contracts';
 
 /**
  * Immediate feedback of a harvest gesture (Tristan, 2 November): the « +500 »
@@ -35,8 +43,19 @@ export const reasons: Record<string, string> = {
   'tree-not-found': 'Arbre introuvable',
   cancelled: 'Annulé',
   'building-incomplete': 'En construction',
+  'tree-growing': 'L’arbre pousse encore',
+  'tree-rotten': 'Le tronc a pourri',
+  'beyond-build-reach': 'Trop loin pour défricher',
 };
-export const refusalText = (reason: string) => reasons[reason] ?? reason;
+const DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
+/** « 3 janvier »: the stages of a tree are told by the day, never by the hour. */
+export const dayText = (at: string | number) => DAY.format(new Date(at)).replace(/^1 /, '1er ');
+/** `adultAt`: when a growing tree bears wood again, if known. The forecast and
+ * the receipt both speak through here: same reason, same text. */
+export function refusalText(reason: string, adultAt?: string | number | null): string {
+  const text = reasons[reason] ?? reason;
+  return reason === 'tree-growing' && adultAt != null ? `${text} : adulte le ${dayText(adultAt)}` : text;
+}
 const NOT_TAKEN = 'Non pris en compte';
 
 /**
@@ -98,12 +117,58 @@ export class PlannedTargets {
 /** What the client knows of the world, read once for a gesture. `null`: unknown, left to the server. */
 export interface ForecastLookup {
   garden(cell: { cellX: number; cellY: number }): { completed: boolean; stored: number; harvesting: boolean } | null;
-  feature(id: string): { cellX: number; cellY: number; remaining: number } | null;
-  tree(featureId: string, treeIndex: number): { remaining: number; queued: WoodMode | null } | null;
-  /** The whole case is in the village's wood queue, for this mode. */
+  /** `refused`: in a wood case without wood, why it is not cut whole. */
+  feature(id: string): { cellX: number; cellY: number; remaining: number; refused?: CaseRefusal | null } | null;
+  tree(
+    featureId: string,
+    treeIndex: number,
+  ): { state: TreeState; remaining: number; adultAt: number | null; queued: WoodMode | null } | null;
+  /** The village may remove the trees of this case (measured from its cell, as the server does). */
+  inBuildReach(cell: { cellX: number; cellY: number }): boolean;
+  /** A gesture on the whole case adds nothing to the village's wood queue, in this mode. */
   caseQueued(featureId: string, mode: WoodMode): boolean;
   stoneQueued(id: string): boolean;
   planned: PlannedTargets;
+}
+
+export type CaseRefusal = { reason: TreeRefusal; adultAt?: string };
+/** What a deposit holds at `at`; for a wood case without wood, the one answer the
+ * server gives for all its trees: growing (with the first date known), else rotten. */
+export function depositStock(
+  deposit: Pick<StoneDeposit, 'resourceCode' | 'initialAmount' | 'remainingAmount' | 'cleared' | 'trees'>,
+  at: number,
+): { remaining: number; refused: CaseRefusal | null } {
+  if (deposit.resourceCode !== 'wood') return { remaining: deposit.remainingAmount, refused: null };
+  const { remaining } = caseWood(deposit, at);
+  if (remaining > 0) return { remaining, refused: null };
+  const records = new Map((deposit.cleared ? [] : (deposit.trees ?? [])).map((tree) => [tree.treeIndex, tree])),
+    trees = [...records.keys()],
+    { refused } = designatedTrees(trees, trees, records, 'cut', at),
+    has = (reason: TreeRefusal) => refused.some((tree) => tree.reason === reason),
+    [adultAt] = refused.flatMap((tree) => tree.adultAt ?? []).sort();
+  return {
+    remaining,
+    refused: has('tree-growing')
+      ? { reason: 'tree-growing', ...(adultAt ? { adultAt } : {}) }
+      : { reason: has('tree-rotten') ? 'tree-rotten' : 'depleted' },
+  };
+}
+
+/** Whether the queue already holds every tree that a gesture on the whole case
+ * would take: a tree without wood is not cut, a removed one is not cleared. */
+export function wholeCaseQueued(
+  trees: ReadonlyArray<{ state: TreeState; remaining: number; queued: WoodMode | null }>,
+  mode: WoodMode,
+): boolean {
+  const taken = trees.filter((tree) => (mode === 'cut' ? tree.remaining > 0 : tree.state !== 'removed'));
+  return taken.length > 0 && taken.every((tree) => (mode === 'cut' ? tree.queued !== null : tree.queued === 'clear'));
+}
+
+/** Why a tree has nothing to give in this mode, as the server's `designatedTrees`. */
+function treeRefusal(tree: { state: TreeState; remaining: number }, mode: WoodMode): TreeRefusal | null {
+  if (tree.state === 'removed') return 'depleted';
+  if (mode === 'clear' || tree.remaining > 0) return null;
+  return tree.state === 'rotten' ? 'tree-rotten' : 'tree-growing';
 }
 
 export interface Forecast {
@@ -116,11 +181,12 @@ const refusal = (
   cell: { cellX: number; cellY: number },
   reason: string,
   tree?: FeedbackSpec['tree'],
+  adultAt?: string | number | null,
 ): FeedbackSpec => ({
   key,
   cellX: cell.cellX,
   cellY: cell.cellY,
-  text: refusalText(reason),
+  text: refusalText(reason, adultAt),
   resource: 'error',
   ...(tree ? { tree } : {}),
 });
@@ -154,11 +220,15 @@ export function forecastGesture(
     const feature = lookup.feature(id);
     if (!feature) continue;
     const cell = item.trees?.find((t) => t.featureId === id) ?? feature,
-      designated = intent.woodTrees?.find((entry) => entry.featureId === id)?.treeIndices;
+      designated = intent.woodTrees?.find((entry) => entry.featureId === id)?.treeIndices,
+      beyond = mode === 'clear' && !lookup.inBuildReach(feature);
+    // The reasons in the server's order: what the trees are, the reach, then the queue.
     if (!designated) {
-      if (lookup.caseQueued(id, mode) || lookup.planned.wood(id, null, mode))
+      if (feature.remaining <= 0 && mode === 'cut')
+        labels.push(refusal(id, feature, feature.refused?.reason ?? 'depleted', undefined, feature.refused?.adultAt));
+      else if (beyond) labels.push(refusal(id, feature, 'beyond-build-reach'));
+      else if (lookup.caseQueued(id, mode) || lookup.planned.wood(id, null, mode))
         labels.push(refusal(id, feature, 'already-assigned'));
-      else if (feature.remaining <= 0 && mode === 'cut') labels.push(refusal(id, feature, 'depleted'));
       else
         labels.push({
           key: id,
@@ -170,13 +240,24 @@ export function forecastGesture(
         });
       continue;
     }
-    for (const treeIndex of designated) {
-      const tree = lookup.tree(id, treeIndex),
-        at = { featureId: id, treeIndex };
-      if (!tree) continue;
-      if (tree.queued === 'clear' || (mode === 'cut' && tree.queued) || lookup.planned.wood(id, treeIndex, mode))
+    const trees = designated.flatMap((treeIndex) => {
+      const tree = lookup.tree(id, treeIndex);
+      return tree ? [{ ...tree, at: { featureId: id, treeIndex }, refused: treeRefusal(tree, mode) }] : [];
+    });
+    // Beside trees to take, those with nothing to give are left out in silence;
+    // alone, each one says why.
+    if (trees.every((tree) => tree.refused)) {
+      for (const tree of trees) labels.push(refusal(id, cell, tree.refused!, tree.at, tree.adultAt));
+      continue;
+    }
+    if (beyond) {
+      labels.push(refusal(id, cell, 'beyond-build-reach'));
+      continue;
+    }
+    for (const { at, refused, ...tree } of trees) {
+      if (refused) continue;
+      if (tree.queued === 'clear' || (mode === 'cut' && tree.queued) || lookup.planned.wood(id, at.treeIndex, mode))
         labels.push(refusal(id, cell, 'already-assigned', at));
-      else if (tree.remaining <= 0 && mode === 'cut') labels.push(refusal(id, cell, 'depleted', at));
       else
         labels.push({
           key: id,
@@ -230,7 +311,11 @@ export function receiptLabels(receipt: HarvestReceipt, ctx: ReceiptContext): Fee
   });
   for (const rejection of receipt.refused) {
     const cell = ctx.cellOfRefusal(rejection.key);
-    if (cell) entries.push(refusal(rejection.key, cell, rejection.reason));
+    if (!cell) continue;
+    // A refused tree says it at its own foot, like in the forecast.
+    const tree =
+      rejection.treeIndex === undefined ? undefined : { featureId: rejection.key, treeIndex: rejection.treeIndex };
+    entries.push(refusal(rejection.key, cell, rejection.reason, tree, rejection.adultAt));
   }
   return entries;
 }

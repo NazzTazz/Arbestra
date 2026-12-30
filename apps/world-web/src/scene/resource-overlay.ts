@@ -25,8 +25,8 @@ export interface ResourceOverlayInput {
   world: { widthCells: number; heightCells: number; chunkSize: number };
   cellCap?: number;
   treeCap?: number;
-  /** The wood tool's mode and queue: which trees are offered (tree-halos.ts). */
-  wood?: WoodOffer;
+  /** The wood tool's mode, queue and instant: which trees are offered (tree-halos.ts). */
+  wood: WoodOffer;
 }
 
 /**

@@ -1,4 +1,5 @@
-import type { VillageAccomplishment } from '@arbestra/contracts';
+import type { VillageAccomplishment, WoodDroppedRequest } from '@arbestra/contracts';
+import { droppedRequestPages } from './dropped-requests';
 import type { GrimoirePage, Lookout } from './visitors';
 
 const entries: Record<string, { title: string; description: string }> = {
@@ -21,21 +22,28 @@ const entries: Record<string, { title: string; description: string }> = {
 };
 
 const NO_PAGES: readonly GrimoirePage[] = [];
-/** Accomplishments and recent visits, the latest first. */
+const NO_REQUESTS: readonly WoodDroppedRequest[] = [];
+/** Accomplishments, recent visits and dropped wood orders, the latest first. */
 export function OracleJournal({
   accomplishments,
   visits = NO_PAGES,
+  dropped = NO_REQUESTS,
   onLook,
+  onPlace,
   onSmoke,
 }: {
   accomplishments: VillageAccomplishment[];
   visits?: readonly GrimoirePage[];
+  dropped?: readonly WoodDroppedRequest[];
   onLook?: ((lookout: Lookout) => void) | undefined;
+  /** Shows the place a page speaks of. */
+  onPlace?: ((place: NonNullable<GrimoirePage['place']>) => void) | undefined;
   /** Opens the sheet of the smoke seen from the village, while there is one. */
   onSmoke?: (() => void) | undefined;
 }) {
   const pages: GrimoirePage[] = [
     ...visits,
+    ...droppedRequestPages(dropped),
     ...accomplishments.map((accomplishment) => ({
       id: accomplishment.code,
       ...(entries[accomplishment.code] ?? {
@@ -65,6 +73,11 @@ export function OracleJournal({
               {page.lookout && onLook && (
                 <button type="button" onClick={() => onLook(page.lookout!)}>
                   Regarder par là
+                </button>
+              )}
+              {page.place && onPlace && (
+                <button type="button" onClick={() => onPlace(page.place!)}>
+                  Voir l’endroit
                 </button>
               )}
               <time dateTime={page.at}>

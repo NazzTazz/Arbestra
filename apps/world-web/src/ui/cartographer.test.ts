@@ -270,6 +270,7 @@ describe('the sheet', () => {
         details,
         unmapped: !details,
         cartographer,
+        serverNow: 0,
         loading: false,
         pending: false,
         onPrepare: () => {},

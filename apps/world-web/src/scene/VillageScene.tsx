@@ -80,6 +80,8 @@ interface VillageSceneProps {
   smokeDirection?: number | null;
   /** Once per smoke: the view walked towards it and lost it. */
   onSmokeLost?: () => void;
+  /** Trees of this grove changed stage with time alone, no new data received: `groveTrees` already gives them. */
+  onWoodStage?: ((featureId: string) => void) | undefined;
   onCameraMoved: () => void;
   onArrivalActive?: (active: boolean) => void;
   onEyesFound?: () => void;
@@ -208,13 +210,28 @@ export function VillageScene({
   calledVisitorId = null,
   smokeDirection = null,
   onSmokeLost,
+  onWoodStage,
   onViewChanged,
   onArrivalActive,
   onEyesFound,
 }: VillageSceneProps) {
   const [arrival, setArrival] = useState<VillageArrival | null>(null);
-  const callbacks = useRef({ onArrivalActive, onEyesFound, onWorldGestureCancelled, onInitialLoad, onSmokeLost });
-  callbacks.current = { onArrivalActive, onEyesFound, onWorldGestureCancelled, onInitialLoad, onSmokeLost };
+  const callbacks = useRef({
+    onArrivalActive,
+    onEyesFound,
+    onWorldGestureCancelled,
+    onInitialLoad,
+    onSmokeLost,
+    onWoodStage,
+  });
+  callbacks.current = {
+    onArrivalActive,
+    onEyesFound,
+    onWorldGestureCancelled,
+    onInitialLoad,
+    onSmokeLost,
+    onWoodStage,
+  };
   const [devTarget, setDevTarget] = useState<HTMLElement | null>(null);
   useEffect(() => {
     setDevTarget(devOpen ? document.getElementById('dev-cosmology-slot') : null);
@@ -276,6 +293,7 @@ export function VillageScene({
     sceneRef.current = scene;
     scene.setVisitorHandler((id, anchor) => visitorHandlerRef.current?.(id, anchor));
     scene.setSmokeLostHandler(() => callbacks.current.onSmokeLost?.());
+    scene.onWoodStage = (featureId) => callbacks.current.onWoodStage?.(featureId);
     const stopObservation = transport?.readOnly ? () => {} : observationCameraReader(() => scene.observationPose());
     return () => {
       stopObservation();

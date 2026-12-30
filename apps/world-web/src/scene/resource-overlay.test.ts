@@ -8,6 +8,9 @@ import '@babylonjs/core/Meshes/thinInstanceMesh';
 import type { NaturalFeature } from '@arbestra/contracts';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 
+const WORKED = '2026-10-29T10:00:00.000Z',
+  NOW = Date.parse(WORKED) + 3_600_000;
+const wood = { mode: 'cut', at: NOW } as const;
 const world = { widthCells: 512, heightCells: 256, chunkSize: 32 };
 let seq = 0;
 function feature(
@@ -33,6 +36,7 @@ function feature(
               elevation: 1,
               size: 1,
               crown: 1,
+              index: i,
             })),
             rocks: [],
           },
@@ -55,57 +59,61 @@ function feature(
   };
 }
 
+const stump = (treeIndex: number, stumpRemoved = false) => ({
+  treeIndex,
+  remainingAmount: 0,
+  reservedAmount: 0,
+  felledAt: WORKED,
+  stumpRemoved,
+  workedAt: WORKED,
+  generation: 0,
+});
+
 it('gives wood a halo per tree, one entry each, and the other resources a halo per cell', () => {
-  const wood = feature('wood', 100, 100, 5),
+  const grove = feature('wood', 100, 100, 5),
     stone = feature('stone', 101, 100);
   const { cells, groves } = resourceOverlay({
     gardens: ['90:90'],
     features: [
-      wood,
+      grove,
       stone,
       feature('wood', 102, 100, 4, { cleared: true }),
-      feature('wood', 103, 100, 4, { availableAmount: 0 }),
+      feature('wood', 103, 100, 4, { trees: [0, 1, 2, 3].map((treeIndex) => stump(treeIndex)) }),
     ],
     shown: () => true,
     target: { cellX: 100, cellY: 100 },
     world,
+    wood,
   });
   expect(cells).toEqual([
     { ...stone, resource: 'stone' },
     { cellX: 90, cellY: 90, garden: true, resource: 'carrot' },
   ]);
   expect(groves).toHaveLength(5);
-  expect(groves[0]).toMatchObject({ featureId: wood.id, cellX: 100, cellY: 100, anchor: { cellX: 96, cellY: 96 } });
-  expect(groves.map((g) => g.key)).toEqual([0, 1, 2, 3, 4].map((slot) => `${wood.id}:${slot}`));
-  expect(groves.flatMap((g) => g.trees.map((t) => [t.x, t.y]))).toEqual(wood.rc1!.trees.map((t) => [t.x, t.y]));
+  expect(groves[0]).toMatchObject({ featureId: grove.id, cellX: 100, cellY: 100, anchor: { cellX: 96, cellY: 96 } });
+  expect(groves.map((g) => g.key)).toEqual([0, 1, 2, 3, 4].map((slot) => `${grove.id}:${slot}`));
+  expect(groves.flatMap((g) => g.trees.map((t) => [t.x, t.y]))).toEqual(grove.rc1!.trees.map((t) => [t.x, t.y]));
 });
 
 it('offers stumps to clear, and leaves out the trees the queue already holds for that mode', () => {
-  const wood = feature('wood', 100, 100, 3, {
+  const grove = feature('wood', 100, 100, 3, {
     availableAmount: 0,
-    trees: [0, 1, 2].map((treeIndex) => ({
-      treeIndex,
-      remainingAmount: 0,
-      reservedAmount: 0,
-      felledAt: '2026-10-29T10:00:00.000Z',
-      stumpRemoved: treeIndex === 2,
-    })),
+    trees: [0, 1, 2].map((treeIndex) => stump(treeIndex, treeIndex === 2)),
   });
-  wood.rc1 = { ...wood.rc1!, trees: wood.rc1!.trees.map((t, index) => ({ ...t, index })) };
   const offer = (mode: 'cut' | 'clear', queued: Record<number, 'cut' | 'clear'> = {}) =>
     resourceOverlay({
       gardens: [],
-      features: [wood],
+      features: [grove],
       shown: () => true,
       target: { cellX: 100, cellY: 100 },
       world,
-      wood: { mode, queued: (_id, treeIndex) => (treeIndex === null ? null : (queued[treeIndex] ?? null)) },
+      wood: { mode, at: NOW, queued: (_id, treeIndex) => (treeIndex === null ? null : (queued[treeIndex] ?? null)) },
     }).groves.map((g) => g.key);
   // Stumps only: nothing to cut; both stumps still there to clear, not the removed one.
   expect(offer('cut')).toEqual([]);
-  expect(offer('clear')).toEqual([`${wood.id}:0`, `${wood.id}:1`]);
+  expect(offer('clear')).toEqual([`${grove.id}:0`, `${grove.id}:1`]);
   // A stump queued for clearing is not offered again; one queued for its wood may be taken further.
-  expect(offer('clear', { 0: 'clear', 1: 'cut' })).toEqual([`${wood.id}:1`]);
+  expect(offer('clear', { 0: 'clear', 1: 'cut' })).toEqual([`${grove.id}:1`]);
 });
 
 it('keeps groves whole, nearest the camera target first, until the tree budget is spent', () => {
@@ -119,6 +127,7 @@ it('keeps groves whole, nearest the camera target first, until the tree budget i
     shown: () => true,
     target: { cellX: 0, cellY: 100 }, // 510 is two cells away across the toric seam; 100 is a hundred away.
     world,
+    wood,
     treeCap: 25,
   });
   expect([...new Set(groves.map((g) => g.featureId))]).toEqual([farAcrossTheSeam.id, near.id]);
@@ -131,6 +140,7 @@ it('keeps groves whole, nearest the camera target first, until the tree budget i
       shown: () => true,
       target: { cellX: 100, cellY: 100 },
       world,
+      wood,
       treeCap: 3,
     }).groves,
   ).toHaveLength(10);
@@ -144,6 +154,7 @@ it('leaves out cells whose terrain is not on screen, and caps the cell halos', (
     shown: (c) => c.cellX < 106 && c.cellY === 100,
     target: { cellX: 100, cellY: 100 },
     world,
+    wood,
     cellCap: 4,
   });
   expect(cells.map((c) => c.cellX)).toEqual([100, 101, 102, 103]);

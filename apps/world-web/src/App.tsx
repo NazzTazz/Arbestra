@@ -27,7 +27,17 @@ import { DemolitionTool } from './ui/DemolitionTool';
 import type { RepresentativeInfo } from './scene/village-workers';
 import type { InhabitantCameraMode } from './scene/inhabitant-camera';
 import { constructionContext, upgradePreview, sameUpgradeQuote, type UpgradePreview } from './ui/construction-intent';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { BuildingType, DepositDetails, Garden, VillageState } from '@arbestra/contracts';
 import type { TerrainHandle } from './scene/VillageScene';
 import type { TerrainViewMode } from './scene/BabylonVillageScene';
@@ -213,6 +223,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const [depositDetails, setDepositDetails] = useState<DepositDetails | null>(null);
   const terrainRef = useRef<TerrainHandle>(null);
   const [depositLoading, setDepositLoading] = useState(false);
+  /** A tree of the open sheet changed stage: nothing else renders it again. */
+  const [, redrawSheet] = useReducer((stages: number) => stages + 1, 0);
   const [showWorksites, setShowWorksites] = useState(false);
   const depositRequest = useRef(0);
   /** The request the open sheet last sent: another number means its reading is still to be asked for. */
@@ -390,6 +402,10 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const lookTowards = ({ camp, towards }: Lookout) => {
     closePanels();
     terrainRef.current?.focusCell(camp, towards);
+  };
+  const lookAt = (place: Cell) => {
+    closePanels();
+    terrainRef.current?.focusCell(place);
   };
   const smoke = state?.science?.smoke;
   const [showSmoke, setShowSmoke] = useState(false);
@@ -625,6 +641,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     slug: worldSlug,
     woodMode: exploitationSettings.woodMode,
     receipts: villageV2.harvestReceipts,
+    serverNow: () => Date.now() + offsetRef.current,
     enabled:
       worldMode === 'exploitation' &&
       exploitationCategory === 'exploit' &&
@@ -683,6 +700,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       choice,
       terrainRef.current?.viewCenter() ?? { cellX: current.village.anchorCellX, cellY: current.village.anchorCellY },
       terrainRef.current?.naturalFeatures() ?? current.region.features,
+      Date.now() + offsetRef.current,
     );
     if (target) terrainRef.current?.focusCell(target);
     else
@@ -2198,6 +2216,9 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             onFeatureSelected={(id, anchor) => {
               if (modeRef.current === 'exploitation') inspectFeature(id, anchor);
             }}
+            onWoodStage={(featureId) => {
+              if (featureId === selectedFeatureId) redrawSheet();
+            }}
             onVisitorSelected={openVisitor}
             calledVisitorId={selectedVisitorId}
             smokeDirection={smoke?.direction ?? null}
@@ -2497,6 +2518,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <OracleJournal
               onLook={terrainView === 'village' ? lookTowards : undefined}
+              onPlace={terrainView === 'village' ? lookAt : undefined}
               onSmoke={smoke && terrainView === 'village' ? openSmoke : undefined}
               accomplishments={state.village.accomplishments}
               visits={visitPages(
@@ -2505,6 +2527,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                 state.village.id,
                 serverNow,
               )}
+              dropped={state.village.woodDroppedRequests ?? []}
             />
           </WorldContextMenu>
         ) : null}
@@ -2707,6 +2730,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               unmapped={depositUnmapped}
               cartographer={depositCartographer}
               travelOptions={travelOptions}
+              serverNow={serverNow}
               onSend={sendCartographer}
               onUniversity={() => {
                 chooseMode('exploration');

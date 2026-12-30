@@ -7,7 +7,7 @@ import '@babylonjs/core/Meshes/thinInstanceMesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import type { NaturalFeature, WoodlandTree } from '@arbestra/contracts';
-import { groveSlots, type GroveSlot } from './grove-trees';
+import { groveSlots, nextStageAt, type GroveSlot } from './grove-trees';
 import type { Cell } from './construction-selection';
 import { HALO_MARKER, haloHalfSize, HaloMarkerPlugin, type HarvestMode } from './halo-marker';
 import { RESOURCE_HALO_COLOURS } from './resource-halos';
@@ -33,21 +33,39 @@ export type GroveFeature = Pick<NaturalFeature, 'id' | 'cellX' | 'cellY' | 'vari
 /** What the wood tool offers (docs/SPEC-GRAMMAIRE-GESTUELLE.md §1): the mode, and what the queue already holds. */
 export interface WoodOffer {
   mode: HarvestMode;
+  /** Instant the trees are read at (epoch ms, server clock): a stage changes without new data. */
+  at: number;
   /** What the village's queue already does with a tree (wood-queue.ts). */
   queued?: (featureId: string, treeIndex: number | null) => 'cut' | 'clear' | null;
 }
-const CUT: WoodOffer = { mode: 'cut' };
+/**
+ * Groves without any wood, from when until when: an exhausted forest is offered
+ * again every 700 ms, for weeks. Two numbers per deposit read, gone with it.
+ */
+const bare = new WeakMap<NonNullable<GroveFeature['deposit']>, { from: number; until: number }>();
 
 /**
  * The trees of a grove offered to the wood tool. Cutting: a standing or felled
- * tree with wood free, not queued yet. Clearing: any tree or stump still there,
- * not queued for clearing yet (clearing takes a tree queued for its wood further).
+ * tree with wood free, not queued yet. Clearing: whatever is still there, puddle
+ * and young trees included, not queued for clearing yet (clearing takes a tree
+ * queued for its wood further). The trees decide, never the case's stock as last
+ * received: a tree regrown since has wood the server has not written.
+ *
+ * Known limit: a tree cut by an order still queued stays listed there once
+ * regrown, until the server next reads that order; a stopped worksite is not
+ * read, so this tree gets no halo meanwhile.
  */
-export function groveHaloSlots(feature: GroveFeature, offer: WoodOffer = CUT): GroveSlot[] {
+export function groveHaloSlots(feature: GroveFeature, offer: WoodOffer): GroveSlot[] {
   const deposit = feature.deposit;
   if (!deposit || deposit.resourceCode !== 'wood' || deposit.cleared) return [];
-  if (offer.mode === 'cut' && deposit.availableAmount <= 0) return [];
-  return groveSlots(feature).filter((slot) => {
+  if (offer.mode === 'cut') {
+    const known = bare.get(deposit);
+    if (known && offer.at >= known.from && offer.at < known.until) return [];
+  }
+  const slots = groveSlots(feature, offer.at);
+  if (!slots.some((slot) => slot.available > 0))
+    bare.set(deposit, { from: offer.at, until: nextStageAt(slots) ?? Infinity });
+  return slots.filter((slot) => {
     const queued = offer.queued?.(feature.id, slot.treeIndex) ?? null;
     return offer.mode === 'cut'
       ? (slot.state === 'standing' || slot.state === 'felled') && slot.available > 0 && queued === null
@@ -55,8 +73,8 @@ export function groveHaloSlots(feature: GroveFeature, offer: WoodOffer = CUT): G
   });
 }
 
-/** The trees of a grove that deserve a halo: the ones offered, none once cleared or without available stock. */
-export function groveHaloTrees(feature: GroveFeature, offer: WoodOffer = CUT): WoodlandTree[] {
+/** The trees of a grove that deserve a halo: the ones offered, none once cleared. */
+export function groveHaloTrees(feature: GroveFeature, offer: WoodOffer): WoodlandTree[] {
   return groveHaloSlots(feature, offer).map((slot) => slot.tree);
 }
 
@@ -65,7 +83,7 @@ const anchorOf = (feature: Cell, chunkSize: number): Cell => ({
   cellY: Math.floor(feature.cellY / chunkSize) * chunkSize,
 });
 
-export function groveHalo(feature: GroveFeature, chunkSize: number, offer: WoodOffer = CUT): TreeHaloGrove | null {
+export function groveHalo(feature: GroveFeature, chunkSize: number, offer: WoodOffer): TreeHaloGrove | null {
   const trees = groveHaloTrees(feature, offer);
   if (!trees.length) return null;
   return {
@@ -103,7 +121,7 @@ export function treeHalos(
 }
 
 /** The trees of a grove offered to the wood tool, one halo each. */
-export function groveHalos(feature: GroveFeature, chunkSize: number, offer: WoodOffer = CUT): TreeHaloGrove[] {
+export function groveHalos(feature: GroveFeature, chunkSize: number, offer: WoodOffer): TreeHaloGrove[] {
   return treeHalos(feature, groveHaloSlots(feature, offer), chunkSize);
 }
 

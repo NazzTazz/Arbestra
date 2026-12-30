@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { HarvestIntent, HarvestReceipt } from '@arbestra/contracts';
+import {
+  ADULT_AGE_MS,
+  TRUNK_GONE_MS,
+  designatedTrees,
+  treeWood,
+  type HarvestIntent,
+  type HarvestReceipt,
+  type TreeRecord,
+} from '@arbestra/contracts';
 import {
   GestureForecasts,
   PlannedTargets,
+  dayText,
+  depositStock,
   forecastGesture,
   reconcileReceipt,
+  refusalText,
+  wholeCaseQueued,
   type ForecastLookup,
   type ReceiptContext,
 } from './harvest-forecast';
@@ -18,10 +30,19 @@ const intent = (over: Partial<HarvestIntent> = {}): HarvestIntent => ({
   stone: [],
   ...over,
 });
+type Tree = NonNullable<ReturnType<ForecastLookup['tree']>>;
+const tree = (over: Partial<Tree> = {}): Tree => ({
+  state: 'standing',
+  remaining: 500,
+  adultAt: null,
+  queued: null,
+  ...over,
+});
 const lookup = (over: Partial<ForecastLookup> = {}): ForecastLookup => ({
   garden: () => null,
   feature: (id) => ({ cellX: id === WOOD ? 3 : 8, cellY: 4, remaining: id === WOOD ? 1500 : 2000 }),
-  tree: () => ({ remaining: 500, queued: null }),
+  tree: () => tree(),
+  inBuildReach: () => true,
   caseQueued: () => false,
   stoneQueued: () => false,
   planned: new PlannedTargets(),
@@ -53,7 +74,7 @@ describe('forecastGesture', () => {
       },
       lookup({
         garden: () => ({ completed: true, stored: 12.7, harvesting: false }),
-        tree: (_id, index) => ({ remaining: index === 4 ? 500 : 300, queued: null }),
+        tree: (_id, index) => tree(index === 4 ? {} : { state: 'felled', remaining: 300 }),
       }),
     );
     expect(forecast.labels.map((l) => [l.key, l.text, l.tree?.treeIndex])).toEqual([
@@ -81,7 +102,7 @@ describe('forecastGesture', () => {
       },
       lookup({
         garden: (cell) => ({ completed: true, stored: 9, harvesting: cell.cellX === 1 }),
-        tree: (_id, index) => ({ remaining: 500, queued: index === 4 ? 'cut' : null }),
+        tree: (_id, index) => tree({ queued: index === 4 ? 'cut' : null }),
         stoneQueued: () => true,
         planned,
       }),
@@ -91,11 +112,11 @@ describe('forecastGesture', () => {
 
   it('lets a queued cut be upgraded to a clearing, but not the reverse', () => {
     const designation = { wood: [WOOD], woodTrees: [{ featureId: WOOD, treeIndices: [4] }] };
-    const queuedCut = lookup({ tree: () => ({ remaining: 500, queued: 'cut' }) });
+    const queuedCut = lookup({ tree: () => tree({ queued: 'cut' }) });
     expect(texts(forecastGesture({ intent: intent({ ...designation, woodMode: 'clear' }) }, queuedCut).labels)).toEqual(
       ['+500'],
     );
-    const queuedClear = lookup({ tree: () => ({ remaining: 0, queued: 'clear' }) });
+    const queuedClear = lookup({ tree: () => tree({ state: 'felled', remaining: 300, queued: 'clear' }) });
     expect(texts(forecastGesture({ intent: intent(designation) }, queuedClear).labels)).toEqual(['Déjà prévu']);
     const planned = new PlannedTargets();
     planned.addIntent(intent({ ...designation, woodMode: 'clear' }));
@@ -125,6 +146,165 @@ describe('forecastGesture', () => {
       }),
     );
     expect(texts(forecast.labels)).toEqual(['Vide', 'En construction', 'Épuisé']);
+  });
+});
+
+const now = Date.parse('2026-12-30T12:00:00.000Z'),
+  HOUR = 3_600_000;
+const record = (treeIndex: number, over: Partial<TreeRecord> & { hoursAgo?: number } = {}): TreeRecord => {
+  const { hoursAgo = 0, ...rest } = over;
+  return {
+    treeIndex,
+    remainingAmount: 0,
+    reservedAmount: 0,
+    stumpRemoved: false,
+    workedAt: new Date(now - hoursAgo * HOUR).toISOString(),
+    generation: 0,
+    ...rest,
+  };
+};
+
+/** A case whose trees were all touched; the stored amount is out of date on purpose. */
+const grove = (trees: TreeRecord[]) => ({
+  resourceCode: 'wood' as const,
+  initialAmount: 500 * trees.length,
+  remainingAmount: 1,
+  trees: trees.map((r) => ({ ...r, felledAt: r.workedAt })),
+});
+
+describe('wood that grows back', () => {
+  /** Trees 1 to 5 and what the server answers of them, from the same records. */
+  const records = new Map(
+    [
+      record(1, { hoursAgo: 24 }),
+      record(2, { hoursAgo: 72 }),
+      record(3, { hoursAgo: 700, hold: 'removal' }),
+      record(4, { hoursAgo: 80, remainingAmount: 200 }),
+      record(5, { stumpRemoved: true }),
+    ].map((r) => [r.treeIndex, r]),
+  );
+  const grown = lookup({
+    tree: (_id, index) => {
+      const { state, remaining, adultAt } = treeWood(records.get(index), now);
+      return tree({ state, remaining, adultAt });
+    },
+  });
+  const all = [0, 1, 2, 3, 4, 5];
+  const cut = (treeIndices: number[], woodMode?: 'clear') => ({
+    intent: intent({
+      wood: [WOOD],
+      woodTrees: [{ featureId: WOOD, treeIndices }],
+      ...(woodMode ? { woodMode } : {}),
+    }),
+  });
+
+  it('tells each refused tree why, in the very words of the receipt', () => {
+    const designated = [1, 2, 3, 4, 5],
+      forecast = forecastGesture(cut(designated), grown),
+      { refused } = designatedTrees(designated, all, records, 'cut', now),
+      answer = receipt({ refused: refused.map((r) => ({ key: WOOD, ...r })) });
+    const day = (hoursAgo: number) => dayText(now + ADULT_AGE_MS - hoursAgo * HOUR);
+    expect(texts(forecast.labels)).toEqual([
+      `L’arbre pousse encore : adulte le ${day(24)}`,
+      `L’arbre pousse encore : adulte le ${day(72)}`,
+      // Being removed: nobody knows when it would be adult.
+      'L’arbre pousse encore',
+      'Le tronc a pourri',
+      'Épuisé',
+    ]);
+    expect(forecast.labels.map((l) => l.tree?.treeIndex)).toEqual(designated);
+    // The same labels without a forecast (a page reloaded), and nothing more with it.
+    expect(reconcileReceipt(undefined, answer, ctx)).toEqual(forecast.labels);
+    expect(reconcileReceipt(forecast, answer, ctx)).toEqual([]);
+  });
+
+  it('corrects a tree that stopped being wood between the gesture and its receipt', () => {
+    const late = forecastGesture(cut([4]), lookup({ tree: () => tree({ state: 'felled', remaining: 200 }) })),
+      answer = receipt({ refused: [{ key: WOOD, reason: 'tree-rotten', treeIndex: 4 }] });
+    expect(texts(late.labels)).toEqual(['+200']);
+    expect(texts(reconcileReceipt(late, answer, ctx))).toEqual(['Le tronc a pourri\n+0']);
+  });
+
+  it('leaves out in silence the trees without wood swept beside others, as the server does', () => {
+    const forecast = forecastGesture(cut([1, 0, 4]), grown);
+    expect(forecast.labels.map((l) => [l.text, l.tree?.treeIndex])).toEqual([['+500', 0]]);
+    const answer = receipt({
+      accepted: [{ key: WOOD, cellX: 3, cellY: 4, resource: 'wood', amount: 500, treeIndices: [0] }],
+    });
+    expect(reconcileReceipt(forecast, answer, ctx)).toEqual([]);
+  });
+
+  it('clears young trees and rotten trunks, but never beyond the building reach', () => {
+    expect(texts(forecastGesture(cut([1, 4], 'clear'), grown).labels)).toEqual(['+0', '+0']);
+    const measured: unknown[] = [];
+    const far = {
+      ...grown,
+      inBuildReach: (cell: { cellX: number; cellY: number }) => {
+        measured.push([cell.cellX, cell.cellY]);
+        return false;
+      },
+    };
+    const forecast = forecastGesture(cut([0, 1], 'clear'), far);
+    expect(texts(forecast.labels)).toEqual(['Trop loin pour défricher']);
+    // From the cell of the case, once for all its trees.
+    expect(measured).toEqual([[3, 4]]);
+    const answer = receipt({ refused: [{ key: WOOD, reason: 'beyond-build-reach' }] });
+    expect(reconcileReceipt(forecast, answer, ctx)).toEqual([]);
+    // Cutting keeps its own range.
+    expect(texts(forecastGesture(cut([0]), far).labels)).toEqual(['+500']);
+  });
+
+  it('answers a whole case without wood once, as the server does for all its trees', () => {
+    const answer = (trees: TreeRecord[]) => {
+      const stock = depositStock(grove(trees), now),
+        forecast = forecastGesture(
+          { intent: intent({ wood: [WOOD] }) },
+          lookup({ feature: () => ({ cellX: 3, cellY: 4, ...stock }) }),
+        );
+      expect(stock.remaining).toBe(0);
+      expect(reconcileReceipt(forecast, receipt({ refused: [{ key: WOOD, ...stock.refused! }] }), ctx)).toEqual([]);
+      return texts(forecast.labels);
+    };
+    const [growing, older, held, rotten, removed] = [1, 2, 3, 4, 5].map((index) => records.get(index)!);
+    // The first tree to be adult gives the date; one being removed has none.
+    expect(answer([growing!, older!, held!, rotten!, removed!])).toEqual([
+      refusalText('tree-growing', now + ADULT_AGE_MS - 72 * HOUR),
+    ]);
+    expect(answer([held!, removed!])).toEqual(['L’arbre pousse encore']);
+    expect(answer([rotten!, removed!])).toEqual(['Le tronc a pourri']);
+    expect(answer([removed!])).toEqual(['Épuisé']);
+  });
+
+  it('counts the wood of a case from its trees and the hour, without a word from the server', () => {
+    const deposit = grove([record(0), record(1, { remainingAmount: 200 })]);
+    expect(depositStock(deposit, now)).toEqual({ remaining: 200, refused: null });
+    // The trunk rots, the stump is adult, then so is the second tree.
+    expect(depositStock(deposit, now + 72 * HOUR)).toEqual({
+      remaining: 0,
+      refused: { reason: 'tree-growing', adultAt: new Date(now + ADULT_AGE_MS).toISOString() },
+    });
+    expect(depositStock(deposit, now + ADULT_AGE_MS)).toEqual({ remaining: 500, refused: null });
+    expect(depositStock(deposit, now + TRUNK_GONE_MS + ADULT_AGE_MS).remaining).toBe(1000);
+    expect(depositStock({ ...deposit, cleared: true }, now)).toEqual({
+      remaining: 0,
+      refused: { reason: 'depleted' },
+    });
+    expect(depositStock({ resourceCode: 'stone', initialAmount: 900, remainingAmount: 70 }, now).remaining).toBe(70);
+  });
+
+  it('knows a whole case is queued once the queue holds all it would take', () => {
+    const stump = tree({ state: 'stump', remaining: 0 }),
+      gone = tree({ state: 'removed', remaining: 0 });
+    expect(wholeCaseQueued([tree({ queued: 'cut' }), stump, gone], 'cut')).toBe(true);
+    expect(wholeCaseQueued([tree({ queued: 'cut' }), tree()], 'cut')).toBe(false);
+    expect(wholeCaseQueued([tree({ queued: 'clear' }), stump, gone], 'clear')).toBe(false);
+    expect(wholeCaseQueued([tree({ queued: 'clear' }), { ...stump, queued: 'clear' }, gone], 'clear')).toBe(true);
+    expect(wholeCaseQueued([stump], 'cut')).toBe(false);
+  });
+
+  it('tells a day without its hour, the first as it is said', () => {
+    expect(dayText('2027-01-27T12:00:00.000Z')).toBe('27 janvier');
+    expect(dayText('2027-02-01T12:00:00.000Z')).toBe('1er février');
   });
 });
 

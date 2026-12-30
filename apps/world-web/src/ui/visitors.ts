@@ -81,6 +81,8 @@ export interface GrimoirePage {
   description: string;
   at: string;
   lookout?: Lookout | undefined;
+  /** Where it happened, when the page alone would not tell. */
+  place?: { cellX: number; cellY: number };
 }
 /** Visits received or missed and stops come home, as pages of the Grimoire. */
 export function visitPages(

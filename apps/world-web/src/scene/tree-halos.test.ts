@@ -1,12 +1,15 @@
-import { expect, it } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { expect, it, vi } from 'vitest';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { vertexSurface, woodlandTrees } from '@arbestra/contracts';
+import { ADULT_AGE_MS, SAPLING_AGE_MS, TRUNK_ROT_MS, vertexSurface, woodlandTrees } from '@arbestra/contracts';
 import { groveSlots } from './grove-trees';
-import type { NaturalFeature, VillageState } from '@arbestra/contracts';
+import type { NaturalFeature, VillageState, WoodlandTreeState } from '@arbestra/contracts';
 import {
   groveHalo,
+  groveHaloSlots,
   groveHaloTrees,
   TreeHalos,
   TREE_HALO_LIFT,
@@ -20,6 +23,9 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { TerrainStore } from './terrain-store';
 import { CELL_UNITS, WorldSpace } from './world-space';
 
+const WORKED = '2026-10-27T00:00:00.000Z',
+  NOW = Date.parse(WORKED) + 3_600_000;
+const CUT = { mode: 'cut', at: NOW } as const;
 const deposit = (over: Partial<NonNullable<NaturalFeature['deposit']>> = {}): NaturalFeature['deposit'] => ({
   featureId: 'grove',
   resourceCode: 'wood',
@@ -56,29 +62,110 @@ const WOOD = Color3.FromHexString(RESOURCE_HALO_COLOURS.wood),
 const rgb = (c: Color3) => [c.r, c.g, c.b].map((v) => Math.round(v * 255));
 const tintOf = (colour: number[]) => colour.slice(0, 3).map((v) => Math.round(v * 255));
 
-it('offers a halo per drawn tree, none for a cleared grove, an empty stock or another resource', () => {
+it('offers a halo per drawn tree, none for a cleared grove or another resource', () => {
   const feature = grove();
   // Full-grown trees: the stock removes trees, it no longer shrinks them.
-  expect(groveHaloTrees(feature).map((t) => [t.x, t.y, t.scale])).toEqual(
-    groveSlots(feature).map((s) => [s.tree.x, s.tree.y, s.tree.scale]),
+  expect(groveHaloTrees(feature, CUT).map((t) => [t.x, t.y, t.scale])).toEqual(
+    groveSlots(feature, NOW).map((s) => [s.tree.x, s.tree.y, s.tree.scale]),
   );
-  expect(groveHaloTrees(feature)).toHaveLength(3);
-  expect(groveHaloTrees(grove({ deposit: deposit({ cleared: true }) }))).toEqual([]);
-  expect(groveHaloTrees(grove({ deposit: deposit({ availableAmount: 0 }) }))).toEqual([]);
-  expect(groveHaloTrees(grove({ deposit: deposit({ resourceCode: 'stone' }) }))).toEqual([]);
-  expect(groveHaloTrees(grove({ deposit: null }))).toEqual([]);
+  expect(groveHaloTrees(feature, CUT)).toHaveLength(3);
+  expect(groveHaloTrees(grove({ deposit: deposit({ cleared: true }) }), CUT)).toEqual([]);
+  expect(groveHaloTrees(grove({ deposit: deposit({ resourceCode: 'stone' }) }), CUT)).toEqual([]);
+  expect(groveHaloTrees(grove({ deposit: null }), CUT)).toEqual([]);
   // A grove without RC1 geometry still draws its historical layout: halos follow it.
   const legacy = grove();
   delete legacy.rc1;
-  expect(groveHaloTrees(legacy).map((t) => [t.x, t.y])).toEqual(woodlandTrees(legacy).map((t) => [t.x, t.y]));
-  expect(groveHalo(feature, 32)).toMatchObject({
+  expect(groveHaloTrees(legacy, CUT).map((t) => [t.x, t.y])).toEqual(woodlandTrees(legacy).map((t) => [t.x, t.y]));
+  expect(groveHalo(feature, 32, CUT)).toMatchObject({
     featureId: 'grove',
     cellX: 31,
     cellY: 31,
     anchor: { cellX: 0, cellY: 0 },
     revision: 3,
   });
-  expect(groveHalo(grove({ deposit: deposit({ cleared: true }) }), 32)).toBeNull();
+  expect(groveHalo(grove({ deposit: deposit({ cleared: true }) }), 32, CUT)).toBeNull();
+});
+
+/** Three trees numbered 0 to 2, those given touched, as last received: no wood left in the case. */
+const touched = (...trees: Array<Partial<WoodlandTreeState> & { treeIndex: number }>): NaturalFeature => {
+  const feature = grove({
+    deposit: deposit({
+      initialAmount: 1500,
+      remainingAmount: 0,
+      reservedAmount: 0,
+      availableAmount: 0,
+      trees: trees.map((tree) => ({
+        remainingAmount: 0,
+        reservedAmount: 0,
+        felledAt: WORKED,
+        stumpRemoved: false,
+        workedAt: WORKED,
+        generation: 0,
+        ...tree,
+      })),
+    }),
+  });
+  feature.rc1 = { ...feature.rc1!, trees: feature.rc1!.trees.map((t, index) => ({ ...t, index })) };
+  return feature;
+};
+
+it('offers a regrown tree, and no longer a rotten trunk, without any new data', () => {
+  const feature = touched(
+      { treeIndex: 0 },
+      { treeIndex: 1, remainingAmount: 300 },
+      { treeIndex: 2, stumpRemoved: true },
+    ),
+    offered = (mode: 'cut' | 'clear', ms: number) =>
+      groveHaloSlots(feature, { mode, at: Date.parse(WORKED) + ms }).map((slot) => slot.treeIndex);
+  expect(offered('cut', 0)).toEqual([1]);
+  expect(offered('cut', TRUNK_ROT_MS)).toEqual([]);
+  expect(offered('cut', ADULT_AGE_MS - 1)).toEqual([]);
+  expect(offered('cut', ADULT_AGE_MS)).toEqual([0]);
+  // Read again at an earlier instant: what is known of the later one does not apply.
+  expect(offered('cut', 0)).toEqual([1]);
+  // Clearing takes puddles, stumps and young trees; never a removed one.
+  for (const ms of [0, TRUNK_ROT_MS, SAPLING_AGE_MS, ADULT_AGE_MS - 1]) expect(offered('clear', ms)).toEqual([0, 1]);
+});
+
+it('reads an exhausted forest once until its next stage, not at every offer', () => {
+  const groves = Array.from({ length: 50 }, () => touched({ treeIndex: 0 }, { treeIndex: 1 }, { treeIndex: 2 })),
+    parse = vi.spyOn(Date, 'parse'),
+    offer = (at: number) => {
+      parse.mockClear();
+      const trees = groves.reduce((n, feature) => n + groveHaloSlots({ ...feature }, { mode: 'cut', at }).length, 0);
+      return [trees, parse.mock.calls.length];
+    };
+  try {
+    const start = NOW;
+    expect(offer(start)).toEqual([0, 150]);
+    // The overlay asks every 700 ms: an hour of it.
+    for (let i = 1; i < 5000; i++) expect(offer(start + i * 700)[1]).toBe(0);
+    expect(offer(start - 3_600_000 + SAPLING_AGE_MS)).toEqual([0, 150]);
+    expect(offer(start - 3_600_000 + SAPLING_AGE_MS + 700)).toEqual([0, 0]);
+    expect(offer(start - 3_600_000 + ADULT_AGE_MS)[0]).toBe(150);
+  } finally {
+    parse.mockRestore();
+  }
+});
+
+it('lets go of a deposit once a newer one replaced it', async () => {
+  const seen: WeakRef<object>[] = [];
+  let current: NaturalFeature | null = null;
+  // Forty successive states of an exhausted grove, each offered.
+  const replace = () => {
+    current = touched({ treeIndex: 0 }, { treeIndex: 1 }, { treeIndex: 2 });
+    expect(groveHaloSlots(current, CUT)).toEqual([]);
+    seen.push(new WeakRef(current.deposit!));
+  };
+  for (let i = 0; i < 40; i++) replace();
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+  expect(seen.filter((ref) => ref.deref()).length).toBe(1);
+  expect(seen.at(-1)!.deref()).toBe(current!.deposit);
 });
 
 function fixture() {
@@ -149,10 +236,10 @@ it('places one resting « Onde » marker at the foot of every tree, sized to fit
   const f = fixture();
   try {
     const feature = grove();
-    f.halos.setAvailable([groveHalo(feature, 32)!]);
+    f.halos.setAvailable([groveHalo(feature, 32, CUT)!]);
     f.tick();
     f.settle();
-    const trees = groveSlots(feature).map((s) => s.tree);
+    const trees = groveSlots(feature, NOW).map((s) => s.tree);
     expect(f.halos.instanceCount).toBe(trees.length);
     expect(f.halos.mesh.isEnabled()).toBe(true);
     expect(f.halos.mesh.isPickable).toBe(false);
@@ -183,7 +270,7 @@ it('places one resting « Onde » marker at the foot of every tree, sized to fit
 it('validates a grove once, lets the shader play the waves, ends with no halo and frees its instances', () => {
   const f = fixture();
   try {
-    const halo = groveHalo(grove(), 32)!;
+    const halo = groveHalo(grove(), 32, CUT)!;
     f.halos.setAvailable([halo]);
     f.at(0);
     f.at(300);
@@ -314,7 +401,7 @@ it('rebuilds on a toric rebase, a terrain revision or a new stock, and hides out
   const f = fixture();
   try {
     const feature = grove();
-    f.halos.setAvailable([groveHalo(feature, 32)!]);
+    f.halos.setAvailable([groveHalo(feature, 32, CUT)!]);
     f.tick();
     f.settle();
     const rebuilds = f.halos.rebuilds;
@@ -338,7 +425,7 @@ it('rebuilds on a toric rebase, a terrain revision or a new stock, and hides out
       rc1: { trees: feature.rc1!.trees.slice(1), rocks: [] },
       deposit: deposit({ revision: 4, remainingAmount: 150, availableAmount: 150 }),
     });
-    f.halos.setAvailable([groveHalo(cut, 32)!]);
+    f.halos.setAvailable([groveHalo(cut, 32, CUT)!]);
     f.tick();
     expect(f.halos.rebuilds).toBe(rebuilds + 3);
     expect(f.halos.instanceCount).toBe(2);
@@ -356,7 +443,7 @@ it('rebuilds on a toric rebase, a terrain revision or a new stock, and hides out
 it('waits for the deposit cell terrain instead of placing rings at an invented height', () => {
   const f = fixture();
   try {
-    const halo = groveHalo(grove(), 32)!;
+    const halo = groveHalo(grove(), 32, CUT)!;
     f.halos.setAvailable([halo]);
     f.halos.update(0, f.space, { ground: () => null, groundRevisionAt: () => 0 }, true, 1);
     expect(f.halos.instanceCount).toBe(0);
@@ -377,7 +464,7 @@ it('waits for the deposit cell terrain instead of placing rings at an invented h
 it('carries the zoom fade as a uniform and frees its material', () => {
   const f = fixture();
   try {
-    f.halos.setAvailable([groveHalo(grove(), 32)!]);
+    f.halos.setAvailable([groveHalo(grove(), 32, CUT)!]);
     f.settle();
     const writes: number[] = [];
     for (const [i, zoom] of [1, 0.8, 0.5, 0.2].entries()) {
@@ -401,13 +488,16 @@ it('validates one tree on its own, and keeps a resting frame O(1) however many t
   try {
     // 400 trees offered, one entry each (treeHalos), in a hundred groves.
     const slots = (id: string, x: number) =>
-      groveSlots({
-        ...grove({ id, cellX: x, cellY: 31 }),
-        rc1: {
-          trees: syntheticGrove(id, x, 4).trees.map((t) => ({ x: t.x, y: t.y, elevation: 5, size: 1, crown: 1 })),
-          rocks: [],
+      groveSlots(
+        {
+          ...grove({ id, cellX: x, cellY: 31 }),
+          rc1: {
+            trees: syntheticGrove(id, x, 4).trees.map((t) => ({ x: t.x, y: t.y, elevation: 5, size: 1, crown: 1 })),
+            rocks: [],
+          },
         },
-      });
+        NOW,
+      );
     const groves = Array.from({ length: 100 }, (_, i) => ({
       id: `g${i}`,
       x: 2 + (i % 60),
