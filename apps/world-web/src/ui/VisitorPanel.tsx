@@ -24,7 +24,6 @@ export function VisitorPanel({
   error,
   onCommand,
   onLook,
-  onClose,
 }: {
   visitor: Visitor;
   resources: VillageState['village']['resources'];
@@ -33,7 +32,6 @@ export function VisitorPanel({
   error: string | null;
   onCommand: (action: Exclude<VisitorCommand['action'], 'seen'>) => void;
   onLook: (lookout: Lookout) => void;
-  onClose: () => void;
 }) {
   const lookout = lookoutOf(visitor);
   const here = waits(visitor, serverNow),
@@ -84,9 +82,6 @@ export function VisitorPanel({
         </button>
       )}
       {error && <p className="error">{error}</p>}
-      <button type="button" className="visitor-close" aria-label="Fermer" onClick={onClose}>
-        ×
-      </button>
     </div>
   );
 }

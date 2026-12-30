@@ -11,7 +11,6 @@ export function SmokePanel({
   onSend,
   onLook,
   onUniversity,
-  onClose,
 }: {
   offer: CartographerOffer;
   options: ReactNode;
@@ -19,7 +18,6 @@ export function SmokePanel({
   onSend: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
   onLook: () => void;
   onUniversity: () => void;
-  onClose: () => void;
 }) {
   return (
     <div className="building-details visitor-sheet">
@@ -38,9 +36,6 @@ export function SmokePanel({
         onSend={onSend}
         onUniversity={onUniversity}
       />
-      <button type="button" className="visitor-close" aria-label="Fermer" onClick={onClose}>
-        ×
-      </button>
     </div>
   );
 }

@@ -953,6 +953,9 @@ button {
   border-radius: 5px;
   cursor: pointer;
 }
+.science-panel button small {
+  display: block;
+}
 .science-panel button:disabled {
   opacity: 0.45;
   cursor: default;
@@ -1987,10 +1990,6 @@ button {
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-.representative-panel header button {
-  min-height: 28px;
-  padding: 0 0.5rem;
 }
 .representative-panel small {
   color: #c0d4ed;
@@ -3027,6 +3026,42 @@ button {
   width: 100%;
 }
 
+/* The cross of a panel (ui/PanelClose.tsx): in the corner, over the end of the title line. */
+.world-context-menu .panel-close-row,
+.science-panel .panel-close-row {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+}
+.world-context-menu .panel-close-row {
+  order: -2;
+  margin-bottom: -0.55rem;
+}
+.world-context-menu .panel-close,
+.science-panel .panel-close {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  min-height: 0;
+  margin: -0.55rem -0.55rem 0 0;
+  padding: 0;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.world-context-menu .building-details > span:first-child,
+.world-context-menu .building-details > strong,
+.world-context-menu .oracle-journal > span,
+.world-context-menu .oracle-journal > strong,
+.world-context-menu .representative-panel > header,
+.world-context-menu .market-panel > header,
+.world-context-menu .production-heading,
+.science-panel > header {
+  padding-right: 2.6rem;
+}
+
 /* Visitors (ui/VisitorPanel.tsx) and the bag of a departing cartographer (ui/TravelOptions.tsx). */
 .visitor-badges {
   position: absolute;
@@ -3049,17 +3084,6 @@ button {
 }
 .visitor-badges span {
   margin-right: 0.4rem;
-}
-.visitor-sheet {
-  position: relative;
-}
-.visitor-sheet .visitor-close {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 2.2rem;
-  margin: 0;
-  padding: 0.2rem;
 }
 .visitor-sheet button small {
   display: block;

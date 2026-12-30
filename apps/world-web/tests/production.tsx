@@ -49,7 +49,7 @@ function Fixture() {
           ))}
         </select>
       </label>
-      <WorldContextMenu anchor={{ x: 8, y: 64 }}>
+      <WorldContextMenu anchor={{ x: 8, y: 64 }} onClose={() => {}}>
         <ProcessingPanel
           key={choice}
           slug="production-fixture"

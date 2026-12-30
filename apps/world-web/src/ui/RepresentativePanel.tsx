@@ -5,20 +5,15 @@ export function RepresentativePanel({
   person,
   view,
   onView,
-  onClose,
 }: {
   person: RepresentativeInfo;
   view: InhabitantCameraMode;
   onView: (mode: 'pov' | 'follow' | 'village') => void;
-  onClose: () => void;
 }) {
   return (
     <section className="representative-panel" aria-label="Habitant sélectionné">
       <header>
         <strong>{person.name}</strong>
-        <button type="button" onClick={onClose} aria-label="Fermer la fiche de l’habitant">
-          ×
-        </button>
       </header>
       <small>{person.cohortSize !== null ? `${person.cohortSize} habitants` : 'Habitant'}</small>
       <dl>

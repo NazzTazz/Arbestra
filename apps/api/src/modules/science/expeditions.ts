@@ -448,7 +448,7 @@ export async function finaliseExpedition(
           prepared.result.kind === 'unreachable'
             ? prepared.result.reason === 'no-path'
               ? 'Aucun chemin praticable ne mène à ce lieu.'
-              : 'Aucun accès praticable à ces extrémités.'
+              : 'Aucun chemin ne mène là-bas. Choisissez un autre endroit.'
             : 'La recherche n’a pas pu établir de trajet dans son budget.',
         ),
       );

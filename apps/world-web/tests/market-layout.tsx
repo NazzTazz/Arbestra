@@ -57,7 +57,7 @@ function Fixture() {
       <button style={{ position: 'fixed', top: 8, right: 8, zIndex: 1000 }} onClick={() => setRevision((n) => n + 1)}>
         Simuler une révision
       </button>
-      <WorldContextMenu anchor={{ x: 8, y: window.innerHeight - 80 }}>
+      <WorldContextMenu anchor={{ x: 8, y: window.innerHeight - 80 }} onClose={() => {}}>
         <MarketPanel
           slug="layout-fixture"
           villageId="layout-village"

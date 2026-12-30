@@ -181,6 +181,61 @@ function open(d: Departure): boolean {
 
 export type ExpeditionNews = { message: string; tone: 'default' | 'warning' };
 
+/** Why a departure did not happen; null for one that did, or that waits for its answer. */
+function refusal(d: Departure): string | null {
+  if (open(d) || d.receipt?.status === 'admitted') return null;
+  const refused = d.receipt && 'code' in d.receipt ? d.receipt : null;
+  return refused && NO_WAY.includes(refused.code)
+    ? 'Aucun chemin ne mène jusque-là : le cartographe reste au village.'
+    : (refused?.message ?? d.message ?? 'Départ impossible.');
+}
+
+/** How long the University still tells why the last departure failed. */
+const REFUSAL_SHOWN_MS = 10 * 60_000;
+
+/**
+ * What the University says of the departures: those in preparation, and why the last one failed. Those
+ * on their way are listed there as activities, and older answers have already been announced.
+ */
+export function departureLines(departures: readonly Departure[], now: number): string[] {
+  // After a reload the receipts come in no order: the last answered is the last received. An order
+  // refused before any receipt is only known to this page, where the last sent is the last entry.
+  const received = (d: Departure) => Date.parse(d.receipt!.receivedAt),
+    waiting = departures.filter(open),
+    sent = departures.at(-1),
+    last =
+      sent && !sent.receipt
+        ? sent
+        : departures
+            .filter((d) => d.receipt)
+            .reduce<Departure | undefined>((a, b) => (a && received(a) > received(b) ? a : b), undefined),
+    refused = last && refusal(last),
+    lines: string[] = [];
+  if (waiting.length)
+    lines.push(
+      waiting.find((d) => d.message)?.message ??
+        (waiting.length > 1
+          ? `${waiting.length} cartographes préparent leur départ…`
+          : 'Le cartographe prépare son départ…'),
+    );
+  if (refused && (!last.receipt || now - Date.parse(last.receipt.receivedAt) < REFUSAL_SHOWN_MS)) lines.push(refused);
+  return lines;
+}
+
+/** The mission left to follow the smoke: its order named the village itself, see `smokeOffer`. */
+export function followsSmoke(
+  activity: { id: string; villageId: string },
+  village: Pick<VillageState['village'], 'id' | 'anchorCellX' | 'anchorCellY'>,
+  departures: readonly Departure[],
+): boolean {
+  const asked = admission(activity.id, departures)?.requestedTarget;
+  return (
+    activity.villageId === village.id &&
+    asked !== undefined &&
+    same(asked, { cellX: village.anchorCellX, cellY: village.anchorCellY })
+  );
+}
+
 /**
  * Departures answered since the last call, to announce wherever the player is. `waiting` holds the ids
  * seen unanswered: a receipt already settled when the page loads is old news and is not announced.
@@ -196,16 +251,8 @@ export function departureNews(waiting: Set<string>, departures: readonly Departu
     }
     if (!waiting.delete(id)) continue;
     const receipt = d.receipt;
-    if (receipt?.status !== 'admitted') {
-      const refused = receipt && 'code' in receipt ? receipt : null;
-      news.push({
-        message:
-          refused && NO_WAY.includes(refused.code)
-            ? 'Aucun chemin ne mène jusque-là : le cartographe reste au village.'
-            : (refused?.message ?? d.message ?? 'Départ impossible.'),
-        tone: 'warning',
-      });
-    } else if (goesAllTheWay(receipt))
+    if (receipt?.status !== 'admitted') news.push({ message: refusal(d)!, tone: 'warning' });
+    else if (goesAllTheWay(receipt))
       news.push({
         message: `Cartographe parti · retour dans ${countdown(Date.parse(receipt.completesAt) - now)}`,
         tone: 'default',

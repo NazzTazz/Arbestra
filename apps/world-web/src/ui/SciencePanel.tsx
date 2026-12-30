@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { ScienceCommand, ScienceState, ExpeditionReceipt } from '@arbestra/contracts';
-import { countdown } from './cartographer';
+import type { ScienceCommand, ScienceState, VillageState } from '@arbestra/contracts';
+import { countdown, departureLines, followsSmoke, type Departure } from './cartographer';
+import { PanelClose } from './PanelClose';
 import { travelPause } from './visitors';
 
 const names = { mathematics: 'Mathématiques', geography: 'Géographie', astronomy: 'Astronomie' };
@@ -22,7 +23,7 @@ const dependencies: Record<string, string[]> = {
 
 export function SciencePanel({
   science,
-  villageId,
+  village,
   buildingId,
   pending,
   expeditions,
@@ -33,10 +34,10 @@ export function SciencePanel({
   onClose,
 }: {
   science: ScienceState;
-  villageId: string;
+  village: Pick<VillageState['village'], 'id' | 'anchorCellX' | 'anchorCellY'>;
   buildingId: string | null;
   pending: boolean;
-  expeditions: ReadonlyArray<{ receipt?: ExpeditionReceipt; message?: string; intent?: { commandId: string } }>;
+  expeditions: readonly Departure[];
   serverNow: number;
   error: string | null;
   /** Chooses on the map where a cartographer goes. */
@@ -44,20 +45,18 @@ export function SciencePanel({
   onCommand: (command: ScienceCommand) => void;
   onClose: () => void;
 }) {
-  const campuses = science.universities.filter((u) => u.villageId === villageId);
+  const campuses = science.universities.filter((u) => u.villageId === village.id);
   const [chosen, setChosen] = useState(buildingId ?? campuses[0]?.buildingId ?? '');
   const [workers, setWorkers] = useState(1);
   const campus = campuses.find((u) => u.buildingId === chosen) ?? campuses[0];
   return (
     <section className="science-panel" role="dialog" aria-label="Arbre des connaissances">
+      <PanelClose label="Fermer les connaissances" onClose={onClose} />
       <header>
         <div>
           <small>Université · savoir partagé dans ce monde</small>
           <h2>Arbre des connaissances</h2>
         </div>
-        <button type="button" onClick={onClose} aria-label="Fermer les connaissances">
-          ×
-        </button>
       </header>
       {error && <p className="error">{error}</p>}
       {!campus ? (
@@ -196,27 +195,25 @@ export function SciencePanel({
             </button>
           ) : (
             <p>
-              Pour faire relever une ressource trop lointaine, touche-la en Exploitation. Géographie 2 permet d’explorer
-              n’importe où.
+              Pour faire relever une ressource trop lointaine, touchez-la en Exploitation. Géographie 2 permet
+              d’explorer n’importe où.
             </p>
           )}
-          {expeditions.map((item, i) => (
-            <p key={item.receipt?.commandId ?? item.intent?.commandId ?? i}>
-              {item.receipt?.status === 'admitted'
-                ? 'Cartographe parti.'
-                : item.receipt?.status === 'failed' || item.receipt?.status === 'rejected'
-                  ? item.receipt.message
-                  : (item.message ?? 'Préparation de l’expédition…')}
-            </p>
+          {departureLines(expeditions, serverNow).map((line) => (
+            <p key={line}>{line}</p>
           ))}
           <p>Une minute sur place, une seconde par case de trajet. Les nouvelles arrivent avec le cartographe.</p>
           {science.activities
             .filter((a) => ['survey', 'exploration', 'training'].includes(a.kind))
             .map((a) => (
               <p key={a.id}>
-                {a.kind === 'training' ? 'Formation' : 'Expédition'} ·{' '}
-                {countdown(Date.parse(a.completesAt) - serverNow)} restantes. {travelPause(a, serverNow)}{' '}
-                {a.kind !== 'training' && a.villageId === villageId && (
+                {a.kind === 'training'
+                  ? 'Formation'
+                  : followsSmoke(a, village, expeditions)
+                    ? 'Vers la fumée'
+                    : 'Expédition'}{' '}
+                · {countdown(Date.parse(a.completesAt) - serverNow)} restantes. {travelPause(a, serverNow)}{' '}
+                {a.kind !== 'training' && a.villageId === village.id && (
                   <button
                     disabled={pending}
                     type="button"
