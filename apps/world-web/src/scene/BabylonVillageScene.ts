@@ -134,7 +134,7 @@ import {
   RegionalOverview,
   TorusOverview,
 } from './terrain-overview-view';
-import { RENDER_UNIT_CELLS } from './terrain-unit';
+import { groundAtlas, RENDER_UNIT_CELLS } from './terrain-unit';
 import { admissionBudget, TERRAIN_STREAMING } from './terrain-settings';
 import { bakeScenery, cloneWoodland, type SceneryPart } from './scenery-batch';
 import { groveHasStumps, groveSlots, isStumpPiece, treePieceData, type GroveSlot, type TreePiece } from './grove-trees';
@@ -2367,13 +2367,7 @@ export class BabylonVillageScene {
         );
         material.specularColor.set(0, 0, 0);
         material.backFaceCulling = state.world.generationVersion !== 3;
-        material.diffuseTexture = new Texture(
-          '/tiles/atlas.png',
-          this.#scene,
-          false,
-          false,
-          Texture.BILINEAR_SAMPLINGMODE,
-        );
+        material.diffuseTexture = groundAtlas(this.#scene);
         material.freeze();
         this.#renderer = new TerrainRenderer(
           this.#scene,

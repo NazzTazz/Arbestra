@@ -6,7 +6,8 @@ import { Scene } from '@babylonjs/core/scene';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { describe, expect, it } from 'vitest';
 import type { TerrainChunk } from '@arbestra/contracts';
-import { buildTerrainUnit } from './terrain-unit';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import { buildTerrainUnit, groundAtlas } from './terrain-unit';
 import { WorldSpace } from './world-space';
 
 describe('bounded terrain geometry', () => {
@@ -170,6 +171,19 @@ it('continuous RC1 heights and picking agree with rendered slope and terrace tri
       expect(hit?.hit).toBe(true);
       expect(hit!.pickedPoint!.y).toBeCloseTo(rc1Height(chunk, x!, y!)!, 5);
     }
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('never reads the ground atlas across its edges, where the grass row met the white one', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine);
+  try {
+    const atlas = groundAtlas(scene);
+    expect(atlas.wrapU).toBe(Texture.CLAMP_ADDRESSMODE);
+    expect(atlas.wrapV).toBe(Texture.CLAMP_ADDRESSMODE);
   } finally {
     scene.dispose();
     engine.dispose();
