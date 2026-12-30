@@ -15,6 +15,7 @@ import {
   type VillageState,
 } from '@arbestra/contracts';
 import { TerrainRenderer } from './terrain-renderer';
+import { rc1VertexUnitSignature } from './rc1-terrain';
 import { pavedProfiles } from './road-profile';
 import { TerrainStore } from './terrain-store';
 import { WorldSpace, type ChunkDemand } from './world-space';
@@ -1525,6 +1526,298 @@ it('lets go of the meshes of evicted chunks once they are disposed', async () =>
     await collectGarbage();
     const kept = [...built].filter(([, held]) => held.some((ref) => ref.deref())).map(([key]) => key);
     expect(kept.sort()).toEqual([...renderer.residents.keys()].sort());
+  } finally {
+    close();
+  }
+});
+
+/** A renderer over one chunk of 32 cells (64 blocks), in view whole, its focus in the block 16:8. */
+function arrivingChunk(
+  read: () => TerrainChunk,
+  now: () => number,
+  decor: (chunk: TerrainChunk, x: number, y: number) => void = () => {},
+) {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    material = new StandardMaterial('shared', scene);
+  const demand: ChunkDemand[] = [{ key: '0:0', chunkX: 0, chunkY: 0, visible: true, distance: 0 }];
+  const store = {
+    world: { widthCells: 512, heightCells: 256, chunkSize: 32 },
+    changed: new Set<string>(),
+    groundEdits: new Map<string, Set<number>>(),
+    demand,
+    chunk: read,
+    key: (x: number, y: number) => `${Math.floor(x / 32)}:${Math.floor(y / 32)}`,
+  };
+  const renderer = new TerrainRenderer(
+    scene,
+    store as unknown as TerrainStore,
+    new WorldSpace(512, 256, { cellX: 0, cellY: 0 }),
+    material,
+    material,
+    () => [],
+    (chunk, x, y) => {
+      decor(chunk, x, y);
+      return [];
+    },
+    () => [],
+    () => ({ cellX: 17, cellY: 9 }),
+    now,
+  );
+  /** Ground units in the order they are published, by their lowest cell. */
+  const published: string[] = [];
+  renderer.onGround = (x, y, drawn) => drawn && published.push(`${x}:${y}`);
+  const drain = () => {
+    for (let frame = 0; renderer.queued && frame < 2000; frame++) renderer.tick();
+    expect(renderer.queued).toBe(0);
+  };
+  const close = () => {
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  };
+  return { renderer, store, demand, published, drain, close };
+}
+
+/** Groves, rocks, a site over two cells and occupied cells, spread over a chunk of 32 cells. */
+function busyChunk(): TerrainChunk {
+  const at = (i: number) => ({ cellX: (i * 7) % 32, cellY: (i * 13 + Math.floor(i / 32)) % 32 });
+  const feature = (id: string, type: string, cell: { cellX: number; cellY: number }) =>
+    ({ id, type, ...cell, variantSeed: 1, deposit: null }) as NaturalFeature;
+  return {
+    chunkX: 0,
+    chunkY: 0,
+    originCellX: 0,
+    originCellY: 0,
+    terrainCodes: Array(34 ** 2).fill(1),
+    elevations: Array(34 ** 2).fill(0),
+    features: [
+      ...Array.from({ length: 40 }, (_, i) => feature(`grove-${i}`, 'woodland', at(i))),
+      ...Array.from({ length: 5 }, (_, i) => feature(`rock-${i}`, 'rock', at(i + 50))),
+      feature('site', 'leveling-site', { cellX: 3, cellY: 3 }),
+      feature('site', 'leveling-site', { cellX: 4, cellY: 3 }),
+    ],
+    occupiedCells: Array.from({ length: 40 }, (_, i) => at(i + 70)),
+    rc1: {
+      model: 'vertices',
+      stride: 33,
+      heights: Array.from({ length: 33 ** 2 }, (_, i) => 1 + (i % 7) * 0.05),
+      water: Array(33 ** 2).fill(0),
+      terraces: [{ cellX: 9, cellY: 9, height: 1.25 }],
+    },
+  };
+}
+
+it('walks each list of an arriving chunk a few times, not once per block', () => {
+  // Hot path (AGENTS.md): chunks arrive while the view travels; 64 filters of both lists each cost a frame.
+  const visits = { features: 0, occupiedCells: 0 };
+  const chunk = busyChunk();
+  for (const name of ['features', 'occupiedCells'] as const)
+    Object.assign(chunk, {
+      [name]: new Proxy(chunk[name] as object[], {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && /^\d+$/.test(key)) visits[name]++;
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      }),
+    });
+  const { renderer, demand, close } = arrivingChunk(
+    () => chunk,
+    () => 0,
+  );
+  try {
+    renderer.demand(demand);
+    // Every block signed: ground and decor, and each of the 47 features.
+    expect(renderer.queued).toBe(64 * 2 + 47);
+    expect(visits.features).toBeLessThanOrEqual(3 * 47);
+    expect(visits.occupiedCells).toBeLessThanOrEqual(2 * 40);
+  } finally {
+    close();
+  }
+});
+
+it('signs a chunk block by block as a read of the whole chunk did, and nothing again at the next read', () => {
+  const chunk = busyChunk();
+  const { renderer, store, demand, drain, close } = arrivingChunk(
+    () => chunk,
+    () => 0,
+  );
+  try {
+    renderer.demand(demand);
+    drain();
+    const units = renderer.residents.get('0:0')!.units;
+    for (let y = 0; y < 32; y += 4)
+      for (let x = 0; x < 32; x += 4) {
+        const inside = (c: { cellX: number; cellY: number }) =>
+          c.cellX >= x && c.cellX < x + 4 && c.cellY >= y && c.cellY < y + 4;
+        expect(units.get(`ground:${x}:${y}`)!.signature).toBe(
+          JSON.stringify(['vertices', chunk.rc1!.terraces, rc1VertexUnitSignature(chunk.rc1!, x, y, 4)]),
+        );
+        expect(units.get(`decor:${x}:${y}`)!.signature).toBe(
+          JSON.stringify([
+            chunk.occupiedCells.filter(inside),
+            chunk.features.filter(inside).map((f) => [f.id, f.deposit?.state]),
+          ]),
+        );
+      }
+    expect(units.size).toBe(64 * 2 + 47);
+    store.changed.add('0:0');
+    renderer.demand(demand);
+    expect(renderer.queued).toBe(0);
+  } finally {
+    close();
+  }
+});
+
+it('signs an arriving chunk over several calls, the ground under the view at once, built in the same order', () => {
+  // Hot path: a clock that moves 0.6 ms a reading lets a call sign its share and no more.
+  const run = (step: number) => {
+    let clock = 0;
+    return arrivingChunk(
+      () => busyChunk(),
+      () => (clock += step),
+    );
+  };
+  const whole = run(0),
+    spread = run(0.6);
+  try {
+    whole.renderer.demand(whole.demand);
+    whole.drain();
+    const signed = () => spread.renderer.residents.get('0:0')!.blocks;
+    spread.renderer.demand(spread.demand);
+    expect(signed().size).toBeLessThanOrEqual(8);
+    expect(signed().has('16:8')).toBe(true);
+    let calls = 1;
+    for (; signed().size < 64 && calls < 100; calls++) {
+      const before = signed().size;
+      spread.renderer.tick();
+      expect(signed().size - before).toBeLessThanOrEqual(8);
+    }
+    expect(signed().size).toBe(64);
+    expect(calls).toBeLessThanOrEqual(20);
+    spread.drain();
+    expect(spread.published).toHaveLength(64);
+    expect(spread.published).toEqual(whole.published);
+  } finally {
+    whole.close();
+    spread.close();
+  }
+});
+
+it('puts the blocks signed between two demands in their place without sorting the queue again', () => {
+  let clock = 0;
+  const { renderer, demand, close } = arrivingChunk(
+    () => busyChunk(),
+    () => (clock += 0.6),
+  );
+  try {
+    renderer.demand(demand);
+    renderer.tick();
+    const signed = renderer.residents.get('0:0')!.blocks,
+      before = signed.size;
+    const sort = vi.spyOn(Array.prototype, 'sort');
+    for (let frame = 0; frame < 5; frame++) renderer.tick();
+    const sorted = sort.mock.contexts.map((list) => (list as unknown[]).length).filter((length) => length > 8);
+    sort.mockRestore();
+    expect(signed.size).toBeGreaterThan(before);
+    expect(sorted).toEqual([]);
+  } finally {
+    close();
+  }
+});
+
+it('builds a terraformed block that was still waiting before any other, from the edited ground', () => {
+  let chunk = busyChunk(),
+    clock = 0,
+    step = 0.6;
+  const index = 30 * 33 + 30,
+    decorFrom: number[] = [];
+  const { renderer, store, demand, published, drain, close } = arrivingChunk(
+    () => chunk,
+    () => (clock += step),
+    (read, x, y) => x === 28 && y === 28 && decorFrom.push(read.rc1!.heights[index]!),
+  );
+  try {
+    renderer.demand(demand);
+    expect(renderer.residents.get('0:0')!.blocks.has('28:28')).toBe(false);
+    const heights = [...chunk.rc1!.heights];
+    heights[index] = 3;
+    chunk = { ...chunk, rc1: { ...chunk.rc1!, heights } };
+    store.groundEdits.set('0:0', new Set([index]));
+    renderer.queueGroundEdits();
+    // Everything still waiting is signed before anything is built: the edit keeps its turn.
+    step = 0;
+    renderer.demand(demand);
+    renderer.tick();
+    drain();
+    expect(published[0]).toBe('28:28');
+    expect(published.filter((unit) => unit === '28:28')).toHaveLength(1);
+    expect(decorFrom).toEqual([3]);
+    const ground = renderer.residents.get('0:0')!.units.get('ground:28:28')!.meshes[0]!;
+    expect(Math.max(...ground.getVerticesData('position')!.filter((_, i) => i % 3 === 1))).toBeCloseTo(7.5);
+  } finally {
+    close();
+  }
+});
+
+it('lets go of the copy of a chunk whose blocks wait: replaced, signed, out of view or evicted', async () => {
+  const copies: WeakRef<TerrainChunk>[] = [];
+  let edits = 0,
+    clock = 0;
+  const { renderer, store, demand, drain, close } = arrivingChunk(
+    () => {
+      const copy = { ...busyChunk(), occupiedCells: [{ cellX: edits % 32, cellY: 1 }] };
+      copies.push(new WeakRef(copy));
+      return copy;
+    },
+    () => (clock += 0.6),
+  );
+  const alive = () => copies.filter((copy) => copy.deref()).length;
+  const edit = () => {
+    edits++;
+    store.changed.add('0:0');
+    renderer.demand(demand);
+    // The order of the queue is renewed: nothing of the copy before stays in it.
+    renderer.tick();
+    expect(renderer.residents.get('0:0')!.blocks.size).toBeLessThan(64);
+  };
+  try {
+    // Forty edits while blocks still wait, the view leaving now and then: one copy at most, the last.
+    for (let i = 0; i < 40; i++) {
+      if (i % 4 === 3) renderer.demand([{ ...demand[0]!, visible: false }]);
+      edit();
+    }
+    expect(copies.length).toBeGreaterThanOrEqual(40);
+    await collectGarbage();
+    expect(alive()).toBe(1);
+    drain();
+    await collectGarbage();
+    expect(alive()).toBe(0);
+    for (const leave of [
+      () => renderer.demand([{ ...demand[0]!, visible: false }]),
+      // Sixteen chunks without data push it out.
+      () => {
+        store.chunk = () => undefined as unknown as TerrainChunk;
+        renderer.demand(
+          Array.from({ length: 16 }, (_, i) => ({
+            key: `${i + 1}:0`,
+            chunkX: i + 1,
+            chunkY: 0,
+            visible: true,
+            distance: i,
+          })),
+        );
+      },
+    ]) {
+      renderer.dispose();
+      clock = 0;
+      edit();
+      leave();
+      renderer.tick();
+      await collectGarbage();
+      expect(renderer.queued).toBe(0);
+      expect(alive()).toBe(0);
+    }
   } finally {
     close();
   }
