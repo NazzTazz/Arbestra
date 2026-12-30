@@ -32,6 +32,8 @@ interface Resident {
   paved: boolean;
   /** The origin moved while it was hidden: its meshes are placed again when it shows (#show). */
   moved: boolean;
+  /** Whether onGround was told its ground units are drawn: false while hidden. */
+  drawn: boolean;
 }
 interface Job {
   chunkKey: string;
@@ -127,6 +129,12 @@ export class TerrainRenderer {
    * changed (docs/SPEC-BOIS-ARBRE-UNITE.md Â§2), the unit is not rebuilt.
    */
   onWoodlandUnchanged: ((feature: NaturalFeature) => void) | null = null;
+  /**
+   * A ground unit starts or stops being drawn (published, its chunk hidden,
+   * shown or evicted), by its lowest cell. The regional sheet sinks under the
+   * ground on screen, not under data still waiting for its meshes.
+   */
+  onGround: ((cellX: number, cellY: number, drawn: boolean) => void) | null = null;
   constructor(
     private readonly scene: Scene,
     private readonly store: TerrainStore,
@@ -185,6 +193,23 @@ export class TerrainRenderer {
   #show(resident: Resident, shown: boolean): void {
     resident.root.setEnabled(shown);
     if (shown) this.#place(resident);
+    this.#setDrawn(resident, shown);
+  }
+  /** Tells onGround of every ground unit of a chunk, only when it changes. */
+  #setDrawn(resident: Resident, drawn: boolean): void {
+    if (resident.drawn === drawn) return;
+    resident.drawn = drawn;
+    for (const key of resident.units.keys()) if (key.startsWith('ground:')) this.#tellGround(resident, key, drawn);
+  }
+  #tellGround(resident: Resident, key: string, drawn: boolean): void {
+    if (!this.onGround) return;
+    const [, x, y] = key.split(':'),
+      { widthCells: w, heightCells: h } = this.store.world;
+    this.onGround(
+      normalize(resident.chunk.originCellX + Number(x), w),
+      normalize(resident.chunk.originCellY + Number(y), h),
+      drawn,
+    );
   }
   #place(resident: Resident): void {
     if (!resident.moved) return;
@@ -197,6 +222,7 @@ export class TerrainRenderer {
     // Gone for every reader and no longer drawn now; destroyed by #destroyRetired.
     this.residents.delete(key);
     r.root.setEnabled(false);
+    this.#setDrawn(r, false);
     const nodes: TransformNode[] = [r.root];
     for (const u of r.units.values()) for (const m of u.meshes) nodes.push(m);
     this.#retired.push(nodes);
@@ -358,6 +384,7 @@ export class TerrainRenderer {
         blocks: new Set(),
         paved: false,
         moved: false,
+        drawn: this.#shown,
       };
       this.residents.set(chunkKey, resident);
     }
@@ -627,6 +654,7 @@ export class TerrainRenderer {
         resident.groundStamp = ++this.#groundStamps;
         this.version++;
         this.groundVersion++;
+        if (resident.drawn) this.#tellGround(resident, job.key, true);
       }
     }
     // Outside the admission budget: eviction never delays the ground coming in.

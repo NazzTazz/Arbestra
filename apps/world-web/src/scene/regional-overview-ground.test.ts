@@ -9,7 +9,7 @@ import {
   REGIONAL_WATER_HEIGHT,
   RegionalOverview,
 } from './terrain-overview-view';
-import { delta, WorldSpace } from './world-space';
+import { delta, normalize, WorldSpace } from './world-space';
 
 /** A flat world whose regional means stand at elevation 20 (0.22 units). */
 function fixture(center = 512, size = 1024, { height = size, centerY = 512 } = {}) {
@@ -41,9 +41,21 @@ const land = (height: number) => ({ code: 1, height });
 const streamed = (x: number, y: number) =>
   x >= 480 && x <= 544 && y >= 480 && y <= 544 ? land(Math.hypot(x - 512, y - 512) < 12 ? 0 : 0.6) : null;
 
-it('sinks the regional sheet under the detailed ground wherever it is streamed, and only there', () => {
+/** The renderer draws (or drops) the 4 × 4 ground units of a square of cells: here, around the streamed one. */
+function draw(
+  overview: RegionalOverview,
+  area: { left?: number; top?: number; span?: number; width?: number; height?: number; drawn?: boolean } = {},
+) {
+  const { left = 472, top = 472, span = 80, width = 1024, drawn = true } = area,
+    height = area.height ?? width;
+  for (let y = top; y < top + span; y += 4)
+    for (let x = left; x < left + span; x += 4) overview.groundUnit(normalize(x, width), normalize(y, height), drawn);
+}
+
+it('sinks the regional sheet under the detailed ground wherever it is drawn, and only there', () => {
   const f = fixture();
   try {
+    draw(f.overview);
     const before = f.heights();
     expect(Math.max(...before.map((v) => v.y))).toBeCloseTo(20 * 0.025 - 0.28);
     f.overview.fitGround(streamed, 1, 0);
@@ -87,6 +99,7 @@ it('refits only when the ground changes, at most once per interval, and probes u
 it('sinks the sheet under a river bed too, so the real bed shows through the water', () => {
   const f = fixture();
   try {
+    draw(f.overview);
     // Streamed water, its RC1 bed deep below the regional water height.
     f.overview.fitGround(
       (x, y) => (x >= 480 && x <= 544 && y >= 480 && y <= 544 ? { code: 2, height: -6 } : null),
@@ -104,6 +117,8 @@ it('rereads only the blocks of the chunks a stroke changed, with the same sheet 
   const f = fixture(),
     full = fixture();
   try {
+    draw(f.overview);
+    draw(full.overview);
     // Detailed ground around the village, one revision per 32-cell chunk.
     const heights = new Map<string, number>();
     const revisions = new Map<string, number>();
@@ -142,6 +157,7 @@ const revisionAt = (x: number, y: number) =>
 it('recolours the sheet in place when the vegetation comes back, without rereading the ground (§7.14)', () => {
   const f = fixture();
   try {
+    draw(f.overview);
     f.overview.fitGround(streamed, 1, 0, revisionAt);
     const mesh = f.overview.mesh!,
       colours = Array.from(mesh.getVerticesData('color')!),
@@ -172,6 +188,8 @@ it.each([1024, 512])(
     const f = fixture(512, size),
       fresh = fixture(560, size);
     try {
+      draw(f.overview, { width: size });
+      draw(fresh.overview, { width: size });
       f.overview.fitGround(streamed, 1, 0, revisionAt);
       const mesh = f.overview.mesh!,
         first = f.overview.groundSamples;
@@ -196,6 +214,8 @@ it('spreads a whole refit over frames within its sample budget, and costs O(1) o
   const f = fixture(),
     full = fixture();
   try {
+    draw(f.overview);
+    draw(full.overview);
     full.overview.fitGround(streamed, 1, 0, revisionAt);
     const total = full.overview.groundSamples,
       budget = 2000;
@@ -245,6 +265,8 @@ it.each([
     };
     const chunk = (x: number, y: number) => Math.floor(x / 32) * 100 + Math.floor(y / 32);
     try {
+      for (const { overview } of [f, fresh])
+        draw(overview, { left: to.cellX - 40, top: to.cellY - 40, width: 512, height: 256 });
       f.overview.fitGround(ground, 1, 0, chunk);
       const first = f.overview.groundSamples;
       f.overview.update(f.space, to);
@@ -264,6 +286,211 @@ it.each([
     }
   },
 );
+
+it('keeps its base heights over ground the store holds and the renderer does not draw yet', () => {
+  const f = fixture();
+  try {
+    const before = f.heights();
+    f.overview.fitGround(streamed, 1, 0, revisionAt);
+    // The data is read ahead, but nothing is published: no trench.
+    expect(f.overview.groundSamples).toBeGreaterThan(0);
+    expect(f.heights()).toEqual(before);
+  } finally {
+    f.dispose();
+  }
+});
+
+/** Index of the sheet vertex at a canonical cell, around the 1024-cell fixture's centre (81 × 81, every 8 cells). */
+const vertexAt = (cellX: number, cellY: number) => ((cellY - 192) / 8) * 81 + (cellX - 192) / 8;
+/** The vertices of the 8-cell block whose lowest cell is given. */
+const blockAt = (x: number, y: number) => [
+  vertexAt(x, y),
+  vertexAt(x + 8, y),
+  vertexAt(x, y + 8),
+  vertexAt(x + 8, y + 8),
+];
+/** Sheet vertices whose height differs. */
+const moved = (before: { y: number }[], after: { y: number }[]) =>
+  after.flatMap((v, i) => (v.y === before[i]!.y ? [] : [i]));
+
+/** Records each ground sample read, and each upload of the sheet's positions. */
+function counted(f: ReturnType<typeof fixture>, ground: (x: number, y: number) => ReturnType<typeof streamed>) {
+  const count = { reads: 0, lookups: 0, uploads: 0 };
+  const mesh = f.overview.mesh!,
+    send = mesh.updateVerticesData.bind(mesh);
+  mesh.updateVerticesData = (kind, data, ...rest) => {
+    if (kind === 'position') count.uploads++;
+    return send(kind, data, ...rest);
+  };
+  return { count, ground: (x: number, y: number) => (count.reads++, ground(x, y)) };
+}
+
+it('sinks the block of a published unit in the same call, reading at most that block', () => {
+  const f = fixture(),
+    { count, ground } = counted(f, streamed);
+  let version = 0;
+  const revisions = (x: number, y: number) => (revisionAt(x, y) < 0 ? -1 : version * 10_000 + revisionAt(x, y));
+  try {
+    // One block a frame: only the centre is read so far.
+    f.overview.fitGround(ground, 1, 0, revisions, 1);
+    const before = f.heights();
+    count.reads = count.uploads = 0;
+    // A block of the hollow, not read yet: read by the publication.
+    f.overview.groundUnit(516, 516, true);
+    expect(count.reads).toBeGreaterThan(0);
+    expect(count.reads).toBeLessThanOrEqual(86);
+    expect(count.uploads).toBe(0);
+    f.overview.flush();
+    f.overview.flush();
+    expect(count.uploads).toBe(1);
+    const after = f.heights();
+    expect(moved(before, after)).toEqual(blockAt(512, 512));
+    for (const v of blockAt(512, 512)) expect(after[v]!.y).toBeLessThanOrEqual(0 - REGIONAL_GROUND_MARGIN + 1e-6);
+    // Read and unchanged: another unit of the block costs no sample.
+    count.reads = 0;
+    f.overview.groundUnit(512, 512, true);
+    expect(count.reads).toBe(0);
+    // Changed since it was read (a new chunk revision): read again, once.
+    version = 1;
+    f.overview.groundUnit(516, 512, true);
+    f.overview.groundUnit(512, 516, true);
+    expect(count.reads).toBeGreaterThan(0);
+    expect(count.reads).toBeLessThanOrEqual(86);
+  } finally {
+    f.dispose();
+  }
+});
+
+it('never stands above ground published just after a refit', () => {
+  const f = fixture();
+  let arrived = false,
+    dug = false;
+  // The data arrives after the refit, then a stroke digs it: both within the refit's one-second throttle.
+  const ground = (x: number, y: number) =>
+    !arrived ? null : dug && x >= 512 && x < 516 && y >= 512 && y < 516 ? land(-1) : streamed(x, y);
+  const revisions = (x: number, y: number) =>
+    !arrived || revisionAt(x, y) < 0 ? -1 : (dug ? 20_000 : 10_000) + revisionAt(x, y);
+  const published: [number, number][] = [];
+  const check = () => {
+    const p = f.overview.mesh!.getVerticesData('position')!;
+    for (const [x, y] of published)
+      if (x % 8 === 0 && y % 8 === 0)
+        expect(p[vertexAt(x, y) * 3 + 1]!).toBeLessThanOrEqual(ground(x, y)!.height - REGIONAL_GROUND_MARGIN + 1e-6);
+  };
+  const publish = (x: number, y: number) => {
+    published.push([x, y]);
+    f.overview.groundUnit(x, y, true);
+    check();
+  };
+  try {
+    f.overview.fitGround(ground, 1, 0, revisions);
+    arrived = true;
+    f.overview.fitGround(ground, 2, 10, revisions);
+    expect(f.overview.groundSamples).toBe(0); // throttled: the refit saw no data
+    // In the hollow the unfitted sheet (0.22) stands above the ground (0).
+    expect(f.heights()[vertexAt(512, 512)]!.y).toBeGreaterThan(0);
+    for (let y = 480; y < 544; y += 4) for (let x = 480; x < 544; x += 4) publish(x, y);
+    dug = true;
+    f.overview.fitGround(ground, 3, 20, revisions);
+    expect(f.overview.groundSamples).toBe(0);
+    publish(512, 512);
+  } finally {
+    f.dispose();
+  }
+});
+
+it('returns to its base heights once a block has no drawn unit left', () => {
+  const f = fixture(),
+    { count, ground } = counted(f, streamed);
+  try {
+    const base = f.heights();
+    f.overview.fitGround(ground, 1, 0, revisionAt);
+    f.overview.groundUnit(512, 512, true);
+    f.overview.groundUnit(516, 516, true);
+    const sunk = f.heights();
+    expect(moved(base, sunk)).toEqual(blockAt(512, 512));
+    // Told twice, counted once.
+    f.overview.groundUnit(512, 512, true);
+    f.overview.groundUnit(512, 512, false);
+    f.overview.groundUnit(512, 512, false);
+    expect(f.heights()).toEqual(sunk);
+    f.overview.groundUnit(516, 516, false);
+    expect(f.heights()).toEqual(base);
+    // The whole terrain hidden, then shown: back to base, then fitted again without a sample.
+    draw(f.overview);
+    const fitted = f.heights();
+    count.reads = 0;
+    draw(f.overview, { drawn: false });
+    expect(f.heights()).toEqual(base);
+    draw(f.overview);
+    expect(f.heights()).toEqual(fitted);
+    expect(count.reads).toBe(0);
+  } finally {
+    f.dispose();
+  }
+});
+
+it('fits ground drawn before it had a sheet, and reads at once a block entering under drawn ground', () => {
+  const f = fixture(),
+    late = fixture();
+  try {
+    // The terrain is often drawn before the regional data arrives.
+    late.overview.clear();
+    draw(late.overview);
+    late.overview.set(late.data);
+    late.overview.update(late.space, { cellX: 512, cellY: 512 });
+    late.overview.fitGround(streamed, 1, 0, revisionAt);
+    draw(f.overview);
+    f.overview.fitGround(streamed, 1, 0, revisionAt);
+    expect(late.heights()).toEqual(f.heights());
+    expect(Math.min(...f.heights().map((v) => v.y))).toBeLessThan(0);
+    // A unit just beyond the sheet (192..832), which a 48-cell step brings in.
+    const hill = (x: number, y: number) => (x >= 832 && x <= 848 && y >= 512 && y <= 520 ? land(-1) : streamed(x, y));
+    f.overview.fitGround(hill, 2, 2000, (x, y) => (x >= 832 ? 1 : revisionAt(x, y)));
+    f.overview.groundUnit(840, 512, true);
+    f.overview.update(f.space, { cellX: 560, cellY: 512 });
+    // Read before the next fitGround. The sheet moved 48 cells: cell 840 sits where 792 was.
+    expect(f.heights()[vertexAt(840 - 48, 512)]!.y).toBeCloseTo(-1 - REGIONAL_GROUND_MARGIN, 5);
+  } finally {
+    f.dispose();
+    late.dispose();
+  }
+});
+
+it('costs one block per published unit: 64 in a row never reread or resend the sheet', () => {
+  const f = fixture(),
+    { count, ground } = counted(f, streamed);
+  let version = 0;
+  const revisions = (x: number, y: number) => (
+    count.lookups++, revisionAt(x, y) < 0 ? -1 : version * 10_000 + revisionAt(x, y)
+  );
+  /** A 32-cell chunk: 64 units in 16 blocks. */
+  const chunk = (drawn: boolean) => draw(f.overview, { left: 480, top: 480, span: 32, drawn });
+  try {
+    f.overview.fitGround(ground, 1, 0, revisions);
+    const whole = count.reads,
+      base = f.heights();
+    count.reads = count.lookups = count.uploads = 0;
+    chunk(true);
+    expect(count.reads).toBe(0);
+    expect(count.lookups).toBeLessThanOrEqual(64 * 4);
+    expect(count.uploads).toBe(0);
+    f.overview.flush();
+    expect(count.uploads).toBe(1);
+    expect(moved(base, f.heights()).length).toBeLessThanOrEqual(5 * 5);
+    // Worst case, every block of the chunk changed since it was read: once each.
+    chunk(false);
+    version = 1;
+    count.lookups = 0;
+    chunk(true);
+    expect(count.reads).toBeGreaterThan(0);
+    expect(count.reads).toBeLessThanOrEqual(16 * 86);
+    expect(count.reads).toBeLessThan(whole / 4);
+    expect(count.lookups).toBeLessThanOrEqual(64 * 4 + 16 * 4);
+  } finally {
+    f.dispose();
+  }
+});
 
 /** Mean of R + G + B over the vertex colours. */
 const brightness = (colors: ArrayLike<number>) => {

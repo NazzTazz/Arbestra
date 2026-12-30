@@ -1042,6 +1042,91 @@ it('versions the published ground chunk by chunk, never reusing a number', () =>
   }
 });
 
+it('tells which ground units are drawn: published, hidden, shown again and evicted', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    material = new StandardMaterial('shared', scene);
+  const chunk: TerrainChunk = {
+    chunkX: 1,
+    chunkY: 0,
+    originCellX: 8,
+    originCellY: 0,
+    terrainCodes: Array(100).fill(1),
+    elevations: Array(100).fill(0),
+    features: [],
+    occupiedCells: [],
+  };
+  const store = {
+    world: { widthCells: 512, heightCells: 512, chunkSize: 8 },
+    changed: new Set<string>(),
+    demand: [] as ChunkDemand[],
+    chunk: (key: string) => (key === '1:0' ? chunk : undefined),
+    key: (x: number, y: number) => `${Math.floor(x / 8)}:${Math.floor(y / 8)}`,
+  };
+  const renderer = new TerrainRenderer(
+    scene,
+    store as unknown as TerrainStore,
+    new WorldSpace(512, 512, { cellX: 0, cellY: 0 }),
+    material,
+    material,
+    () => [],
+    () => [],
+    () => [],
+    undefined,
+    () => 0,
+  );
+  const told: [number, number, boolean][] = [];
+  renderer.onGround = (x, y, drawn) => told.push([x, y, drawn]);
+  const take = () => told.splice(0).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const all = (drawn: boolean) => [
+    [8, 0, drawn],
+    [12, 0, drawn],
+    [8, 4, drawn],
+    [12, 4, drawn],
+  ];
+  const look = (visible: boolean, others = 0) => {
+    store.demand = [
+      { key: '1:0', chunkX: 1, chunkY: 0, visible, distance: 0 },
+      // Chunks without data, which only push the others out.
+      ...Array.from({ length: others }, (_, i) => ({
+        key: `${i + 2}:0`,
+        chunkX: i + 2,
+        chunkY: 0,
+        visible: true,
+        distance: i + 1,
+      })),
+    ];
+    renderer.demand(store.demand);
+  };
+  try {
+    look(true);
+    expect(take()).toEqual([]); // Queued: the data is there, nothing is drawn.
+    renderer.tick();
+    expect(take()).toEqual(all(true));
+    renderer.setVisible(false);
+    expect(take()).toEqual(all(false));
+    renderer.setVisible(true);
+    expect(take()).toEqual(all(true));
+    // Outside the camera's demand the chunk is hidden, though its ground is kept.
+    look(false);
+    expect(take()).toEqual(all(false));
+    look(false);
+    expect(take()).toEqual([]);
+    look(true);
+    expect(take()).toEqual(all(true));
+    store.demand = store.demand.slice(1);
+    look(false, 16);
+    expect(renderer.residents.has('1:0')).toBe(false);
+    expect(take()).toEqual(all(false));
+    renderer.dispose();
+    expect(take()).toEqual([]);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
 /** A woodland chunk of 32 cells and a mask of its northern blocks, by number. */
 const northern =
   (...blocks: number[]) =>

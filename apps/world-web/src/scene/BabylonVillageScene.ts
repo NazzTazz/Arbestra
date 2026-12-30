@@ -1886,6 +1886,8 @@ export class BabylonVillageScene {
                 REGIONAL_GROUND_SAMPLE_BUDGET,
               );
           }
+          // Ground published this frame, fitted or not: one upload.
+          this.#regionalOverview.flush();
           frame?.mark('overviewGround');
         }
         if (!this.#initialLoad.ready) {
@@ -2363,6 +2365,7 @@ export class BabylonVillageScene {
           () => this.#space!.inverse(this.#camera.target.x, this.#camera.target.z),
         );
         this.#renderer.onWoodlandUnchanged = (feature) => this.#updateGroveTrees(feature);
+        this.#renderer.onGround = (x, y, drawn) => this.#regionalOverview.groundUnit(x, y, drawn);
       }
       const revision = state.science?.geographyRevision ?? 0;
       if (this.#geographyRevision && revision !== this.#geographyRevision) {
