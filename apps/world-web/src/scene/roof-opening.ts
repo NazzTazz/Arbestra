@@ -4,7 +4,10 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 /** What lies under `x * a + y * b + z * c <= d`, in the frame of the mesh. */
 export type HalfSpace = readonly [a: number, b: number, c: number, d: number];
 
-/** Removes from a mesh all that lies within every half-space: a clean opening, cut through its triangles. */
+/**
+ * Removes from a mesh all that lies within every half-space: a clean opening, cut through its triangles.
+ * The list of its pieces, kept for the construction compiler, loses those that are gone.
+ */
 export function cutOpening(mesh: Mesh, opening: readonly HalfSpace[]): void {
   const data = VertexData.ExtractFromMesh(mesh, true, true),
     layers = (['positions', 'normals', 'uvs', 'colors'] as const).flatMap((kind) => {
@@ -24,7 +27,7 @@ export function cutOpening(mesh: Mesh, opening: readonly HalfSpace[]): void {
       const key = vertex.map((value) => Math.round(value * 1e5)).join(),
         known = seen.get(key);
       if (known !== undefined) return known;
-      const index = seen.size;
+      const index = out[0]!.length / 3;
       seen.set(key, index);
       let at = 0;
       layers.forEach(({ size }, layer) => {
@@ -53,8 +56,24 @@ export function cutOpening(mesh: Mesh, opening: readonly HalfSpace[]): void {
     });
     return { inside, outside };
   };
-  const source = data.indices!;
+  const source = data.indices!,
+    recorded = mesh.metadata?.buildingPieces as Array<{ name: string; count: number }> | undefined,
+    pieces: Array<{ name: string; count: number }> = [];
+  // The triangles of a merged mesh come piece by piece, like its vertices.
+  let piece = -1,
+    end = 0,
+    start = 0;
+  const close = () => {
+    const count = out[0]!.length / 3 - start;
+    if (piece >= 0 && count) pieces.push({ name: recorded![piece]!.name, count });
+    start += count;
+    seen.clear();
+  };
   for (let i = 0; i < source.length; i += 3) {
+    while (recorded && source[i]! >= end) {
+      close();
+      end += recorded[++piece]!.count;
+    }
     const triangle = [read(source[i]!), read(source[i + 1]!), read(source[i + 2]!)],
       kept: Vertex[][] = [];
     let rest: Vertex[] = triangle;
@@ -67,6 +86,10 @@ export function cutOpening(mesh: Mesh, opening: readonly HalfSpace[]): void {
     // Untouched triangles stay whole.
     if (rest.length < 3) emit(triangle);
     else kept.forEach(emit);
+  }
+  if (recorded) {
+    close();
+    mesh.metadata = { ...mesh.metadata, buildingPieces: pieces };
   }
   const cut = new VertexData();
   layers.forEach(({ kind }, layer) => (cut[kind] = out[layer]!));

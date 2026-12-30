@@ -1,8 +1,7 @@
 /**
- * Offline construction compiler, the town hall: the order in which the market of
- * level 2 replaces the hall. The hall stays in use, so its walls are never taken
- * down: they are opened and dressed again in place, under a scaffold that leaves
- * the way to the door free. Never imported by the player application.
+ * Offline construction compiler, the town hall: the order in which the common house of
+ * level 2 grows out of level 1. The hall stays in use: its walls keep their place, and its
+ * scaffold leaves the way to the door free. Never imported by the player application.
  * docs/SPEC-CHANTIERS-ANIMES-2026-12-23.md §10.
  */
 import { Gesture, NEVER, type Rect } from './construction-format';
@@ -23,61 +22,59 @@ import {
   type Height,
   type Pair,
   type Piece,
+  type Point,
+  type Roof,
 } from './construction-plan';
 
-/** Along x, where the two builders meet at each end: near the axis of the upper room, clear of the old ridge. */
-const MIDDLE = 0.32;
-/** Half the length of the hall, along z. */
-const END = 2.24;
+/** Along x, where the two builders meet at each end: one takes the front, the other the back. */
+const MIDDLE = 0;
 /** Neighbours' walls start at 1.66 on the long sides, 2.91 at the ends. */
 const APRON: Rect = { x0: -1.66, x1: 1.66, z0: -2.92, z1: 2.92 };
 const RING = { x: 1.403, z: 2.675 };
 /** The scaffold's outer posts. */
 const POSTS = { x: 1.643, z: 2.893, size: 0.034 };
-/** The lane of one builder: the face of the wall at `wall`, the walking line `out` of it. */
-const half = (sign: number, wall: number, out: number) => {
-  const reach = sign * (wall - MIDDLE);
-  return new Lane({ x0: MIDDLE - reach, x1: MIDDLE + reach, z0: -END, z1: END }, out, RING.z - END);
-};
-const BACK = half(1, 1.12, RING.x - 1.12);
-/** Around the ground floor, then around the upper room: there the front builder walks on the balcony. */
-const LOWER: Pair<Lane> = [half(-1, -1.12, RING.x - 1.12), BACK],
-  UPPER: Pair<Lane> = [half(-1, -0.42, 0.285), BACK];
+/** Around the outline of level 2: its piers, then its floor. */
+const LANE = new Lane({ x0: -1.12, x1: 1.12, z0: -2.24, z1: 2.24 }, RING.x - 1.12, RING.z - 2.24);
 
-/** What the crew stands on. The inhabitants walk under the first lift; the second is level with the balcony. */
-const LEVELS = [0, 0.9, 1.795, 2.42] as const;
-type Level = 0 | 1 | 2 | 3;
-const TERRACE = 3.12,
-  TRESTLE = 3.68;
+/** What the crew stands on: the inhabitants walk under the first lift, the last one is at the ends alone. */
+const LEVELS = [0, 0.9, 1.8, 2.45, 3.05] as const;
+type Level = 0 | 1 | 2 | 3 | 4;
 /** A ladder stands in the middle of each end, through every floor: one builder on each side of it. */
 const LADDER = { climb: 0.136, rail: 0.13, hatch: 0.3 };
-/** On the terrace, one builder at each end of the pavilion. */
-const PAVILION = { z: 1.7, x0: -0.14, x1: 0.76, ladder: -0.08, climb: -0.216 };
 
-/** Pieces of the new hall, by the part of the works that sets them. */
-const FLAT = /flat-roof|parapet/;
-const is = {
-  mortar: (p: Piece) => p.name === 'market-wall-mortar',
-  trim: (p: Piece) => p.category === 'finish' || /rounded-window-(wood|sill)/.test(p.name),
-  door: (p: Piece) => /market-niche|door-pier/.test(p.name),
-  rail: (p: Piece) => /balcony-(side|end)/.test(p.name),
-  canopy: (p: Piece) => /canopy|half-truss|dark-roof-slat/.test(p.name),
-  board: (p: Piece) => p.name === 'hall-market-balcony-floor',
-  /** The slab over the ground floor and the curb around it. */
-  slab: (p: Piece) => p.low > 1.69 && p.y < 1.9 && (FLAT.test(p.name) || p.y < 1.779),
-  terrace: (p: Piece) => p.low > 3.03 && p.y < 3.2 && (FLAT.test(p.name) || /rounded/.test(p.name)),
-};
-type Part = 'ground' | 'slab' | 'boards' | 'room' | 'terrace' | 'pavilion' | 'canopy' | 'rails' | 'trims' | 'door';
+/** The roofs: their ridge, where one steps over the ends of each slope, and where one stands beside the gable. */
+const ROOFS = {
+  old: { ridge: 0.28, over: [0.8, 0.75], gable: { z: 1.12, from: 0.35, to: 0.85 } },
+  new: { ridge: 0, over: [0.95, 0.95], gable: { z: 1.42, from: 0.35, to: 0.95 } },
+} as const;
+
+type Part =
+  | 'door'
+  | 'porch'
+  | 'piers'
+  | 'beams'
+  | 'slab'
+  | 'floor'
+  | 'walls'
+  | 'frame'
+  | 'laths'
+  | 'covering'
+  | 'gable'
+  | 'boards'
+  | 'trims';
 function partOf(p: Piece): Part {
-  if (is.door(p)) return 'door';
-  if (is.rail(p)) return 'rails';
-  if (is.canopy(p)) return 'canopy';
-  if (is.board(p)) return 'boards';
-  if (is.slab(p)) return 'slab';
-  if (is.terrace(p)) return 'terrace';
-  if (p.low > TERRACE - 0.01) return 'pavilion';
-  if (is.trim(p)) return 'trims';
-  return p.y < 1.7 ? 'ground' : 'room';
+  if (/^gable-board$|^clock-/.test(p.name)) return 'boards';
+  if (/^gable-/.test(p.name)) return 'gable';
+  if (/^porch-/.test(p.name)) return 'porch';
+  if (/-pier$/.test(p.name)) return 'piers';
+  if (/^(hall-joist|lintel|belt)$/.test(p.name)) return 'beams';
+  if (/flat-roof|parapet/.test(p.name)) return 'slab';
+  if (p.category === 'covering') return 'covering';
+  if (p.category === 'lath') return 'laths';
+  if (['frame', 'ceiling', 'rafter'].includes(p.category)) return 'frame';
+  if (p.y < 1.7) return 'door';
+  if (p.category === 'floor') return 'floor';
+  return p.category === 'finish' ? 'trims' : 'walls';
 }
 
 /** The place of the first name that matches: pieces of an earlier one are all set first. */
@@ -85,28 +82,10 @@ const inOrder =
   (...names: RegExp[]) =>
   (p: Piece) =>
     names.findIndex((name) => name.test(p.name));
-
-/** The stones and boards of the old hall whose place a new one takes, by the new one. */
-function renewals(added: readonly Piece[], removed: readonly Piece[]) {
-  const found = new Map<Piece, Piece>(),
-    near = (a: number, b: number) => Math.abs(a - b) < 0.02;
-  for (const piece of added) {
-    if (partOf(piece) !== 'ground' || is.mortar(piece)) continue;
-    const old = removed.find(
-      (p) =>
-        p.stone === piece.stone &&
-        near(p.x, piece.x) &&
-        near(p.z, piece.z) &&
-        // The new hall stands 2 cm higher.
-        near(p.y + 0.02, piece.y) &&
-        near(p.hx, piece.hx) &&
-        near(p.hy, piece.hy) &&
-        near(p.hz, piece.hz),
-    );
-    if (old) found.set(piece, old);
-  }
-  return found;
-}
+/** Up a slope, row after row, then the ridge. */
+const row = (p: Piece) => (/ridge/.test(p.name) ? 500 : Math.round((p.y + 10) / 0.09));
+/** The frame of a gable, then its laths and its boards. */
+const gableOrder = inOrder(/tie/, /king-post/, /rafter/, /strut|peg/, /ridge-purlin/, /purlin/, /chevron/, /lath/, /./);
 
 interface Job {
   phase: string;
@@ -126,7 +105,7 @@ class HallCrew extends Crew {
   private readonly lifts = new Map<string, Box[]>();
 
   constructor() {
-    super(LOWER[0]);
+    super(LANE);
     this.walk(
       both(() => 0.9),
       () => 0,
@@ -134,12 +113,9 @@ class HallCrew extends Crew {
     this.wait(0.4);
   }
 
-  protected override lanes() {
-    return this.level > 1 ? UPPER : LOWER;
-  }
   /** Which end each builder is nearer. */
   private ends(): Pair<-1 | 1> {
-    return both((builder) => (this.along[builder] < this.lanes()[builder].length / 2 ? -1 : 1));
+    return both((builder) => (this.along[builder] < LANE.length / 2 ? -1 : 1));
   }
   private around(pieces: readonly Piece[]): Pair<Piece[]> {
     return split(pieces, MIDDLE, () => 0);
@@ -265,403 +241,304 @@ class HallCrew extends Crew {
     this.along = both((builder) => (ends[builder] < 0 ? 0.24 : this.lanes()[builder].length - 0.24));
   }
 
-  /** The old roof, from its slopes, reached over the gables; then its frame, from under the eaves. */
-  private unroof(removed: readonly Piece[]) {
-    const covering = removed.filter((p) => p.category === 'covering'),
-      laths = removed.filter((p) => p.category === 'lath'),
-      roof = roofOf(covering, 0, 0.3),
-      state = { tier: null as never, level: 0, built: 0, deck: [], lifts: [] };
-    /** Where they step over the gable, from the ladder's end. */
-    const over = (builder: BuilderIndex, end: number) => {
-      const x = [-0.66, 0.9][builder]!,
-        y = roof.height(Math.abs(x), builder);
-      return [
-        { x, y: LEVELS[2], z: end * RING.z },
-        { x, y: y + 0.08, z: end * RING.z },
-        { x, y: y + 0.08, z: end * 2.2 },
-        { x, y, z: end * 2.2 },
-      ];
-    };
-    const ends = this.ends();
+  /** Where they step over the end of a slope, from the ladder's floor. */
+  private over(builder: BuilderIndex, end: number, roof: Roof, out: number): Point[] {
+    const x = roof.middle + SIGN[builder] * out,
+      y = roof.height(out, builder),
+      floor = LEVELS[this.level];
+    return [
+      { x, y: floor, z: end * RING.z },
+      { x, y: y + 0.08, z: end * RING.z },
+      { x, y: y + 0.08, z: end * 2.2 },
+      { x, y, z: end * 2.2 },
+    ];
+  }
+  private ontoRoof(roof: Roof, out: Pair<number>) {
+    const ends = this.ends(),
+      up = both((builder) => this.over(builder, ends[builder], roof, out[builder]));
     this.walk(
       both((builder) => {
-        const along = Math.abs(over(builder, 1)[0]!.x - MIDDLE);
-        return ends[builder] < 0 ? along : this.lanes()[builder].length - along;
+        const along = Math.abs(up[builder][0]!.x - MIDDLE);
+        return ends[builder] < 0 ? along : LANE.length - along;
       }),
       this.floorAt(),
     );
-    const up = both((builder) => over(builder, ends[builder]));
     this.move(Gesture.Climb, up, 'previous');
     this.here = both((builder) => up[builder].at(-1)!);
-    const rows = (p: Piece) => (/ridge/.test(p.name) ? 500 : Math.round((p.y + 10) / 0.09));
-    for (const [pieces, min, weight] of [
-      [covering, 14, 34],
-      [laths, 4, 6],
-    ] as const)
-      this.onRoof(state, {
-        phase: 'roof removal',
-        pieces,
-        roof,
-        enter: false,
-        leave: false,
-        rows,
-        min,
-        weight,
-        removes: true,
-      });
-    const back = both((builder) => (this.here[builder].z < 0 ? -1 : 1)),
-      down = both((builder) => over(builder, back[builder]).reverse());
-    this.move(
-      Gesture.Walk,
-      both((builder) => {
-        const from = this.here[builder],
-          to = down[builder][0]!;
-        return Array.from({ length: 9 }, (_, i) => {
-          const x = from.x + ((to.x - from.x) * i) / 8;
-          return { x, y: roof.height(Math.abs(x), builder), z: from.z + ((to.z - from.z) * i) / 8 };
-        });
-      }),
-      'ahead',
+  }
+  private offRoof(roof: Roof, out: Pair<number>) {
+    const ends = both((builder) => (this.here[builder].z < 0 ? -1 : 1)),
+      down = both((builder) => this.over(builder, ends[builder], roof, out[builder]).reverse());
+    this.acrossRoof(
+      roof,
+      both((builder) => down[builder][0]!),
     );
     this.move(Gesture.Climb, down, 'previous');
     this.here = both((builder) => down[builder].at(-1)!);
     this.along = both((builder) => {
       const along = Math.abs(this.here[builder].x - MIDDLE);
-      return back[builder] < 0 ? along : this.lanes()[builder].length - along;
+      return ends[builder] < 0 ? along : LANE.length - along;
     });
+  }
+  private acrossRoof(roof: Roof, to: Pair<Point>) {
+    this.move(
+      Gesture.Walk,
+      both((builder) => {
+        const from = this.here[builder],
+          there = to[builder];
+        return Array.from({ length: 9 }, (_, i) => {
+          const x = from.x + ((there.x - from.x) * i) / 8;
+          return { x, y: roof.height(Math.abs(x - roof.middle), builder), z: from.z + ((there.z - from.z) * i) / 8 };
+        });
+      }),
+      'ahead',
+    );
+  }
+
+  /** Standing on the slopes; the front builder works on the gable from beside it, never across it. */
+  private onSlopes(
+    roof: Roof,
+    gable: { z: number; from: number; to: number },
+    { groups, ...step }: Pick<Job, 'phase' | 'groups' | 'min' | 'weight'> & { removes: boolean },
+  ) {
+    const side = this.here[0].z < 0 ? -1 : 1;
+    const work = workStep({
+      ...step,
+      gesture: Gesture.Hammer,
+      groups,
+      where: (_, p) => {
+        const u = Math.abs(p.x - roof.middle);
+        return partOf(p) === 'gable'
+          ? [Math.max(gable.from, Math.min(gable.to, u)), side * gable.z]
+          : [Math.max(roof.clear, u - 0.3), Math.max(-2.2, Math.min(2.2, p.z))];
+      },
+      spot: (builder, coords) => {
+        const [u, z] = coords as [number, number],
+          x = roof.middle + SIGN[builder] * u;
+        return {
+          x,
+          y: roof.height(u, builder),
+          z,
+          tx: x + SIGN[builder] * 0.3,
+          ty: roof.height(u + 0.3, builder),
+          tz: z,
+          along: 0,
+        };
+      },
+      smoothing: 0.1,
+    });
+    if (!work) return;
+    this.acrossRoof(
+      roof,
+      both((builder) => work.at(builder, 0)),
+    );
+    this.steps.push(work);
+    this.here = both((builder) => work.at(builder, 1));
+  }
+
+  /** The slopes and the gable, in the order they are set; taken down the other way round. */
+  private roof(
+    phase: string,
+    roof: Roof,
+    { gable: beside }: { gable: { z: number; from: number; to: number } },
+    covering: readonly Piece[],
+    gable: readonly Piece[],
+    removes: boolean,
+    seconds: { min: number; weight: number },
+  ) {
+    const [front, back] = split(covering, roof.middle, (_, p) => {
+        const at = row(p);
+        return at * 100 + (at % 2 ? -p.z : p.z) + (/nail/.test(p.name) ? 0.02 : 0);
+      }),
+      cross = [...gable]
+        .map((piece) => ({ piece, key: gableOrder(piece) * 1000 + row(piece) }))
+        .sort((a, b) => a.key - b.key)
+        .map(({ piece }) => piece),
+      // While one is at the gable, the other goes on with the back.
+      share = cross.length / (cross.length + front.length),
+      cut = Math.round(back.length * (1 - share));
+    const steps = [
+      { groups: [front, back.slice(0, cut)] as Pair<Piece[]>, part: 1 - share },
+      { groups: [cross, back.slice(cut)] as Pair<Piece[]>, part: share },
+    ];
+    if (removes) for (const { groups } of steps.reverse()) for (const group of groups) group.reverse();
+    for (const { groups, part } of steps)
+      this.onSlopes(roof, beside, {
+        phase,
+        groups,
+        min: seconds.min * part,
+        weight: seconds.weight * part,
+        removes,
+      });
+  }
+
+  private unroof(of: (part: Part) => Piece[]) {
+    const { old } = ROOFS,
+      covering = of('covering'),
+      roof = roofOf(covering, old.ridge, 0.3);
+    this.ontoRoof(roof, [...old.over]);
+    this.roof('roof removal', roof, old, covering, of('gable'), true, { min: 26, weight: 52 });
+    const laths = split(of('laths'), old.ridge, (_, p) => -row(p));
+    this.onSlopes(roof, old.gable, { phase: 'roof removal', groups: laths, min: 4, weight: 6, removes: true });
+    this.offRoof(roof, [...old.over]);
     this.climbTo(1);
+    const porch = inOrder(/foot/, /post/, /brace/, /beam|tie/);
     this.job({
       phase: 'frame removal',
       gesture: Gesture.Hammer,
-      groups: split(
-        removed.filter((p) => ['rafter', 'ceiling', 'frame'].includes(p.category)),
-        0,
-        () => 0,
-      ),
-      where: (builder, p) => this.lanes()[builder].side(p.z),
-      rank: (p) => (p.category === 'frame' ? 0 : p.category === 'ceiling' ? 1 : 2),
-      min: 10,
-      weight: 22,
+      groups: this.around([...of('frame'), ...of('boards'), ...of('porch')]),
+      where: (_, p) => LANE.side(p.z),
+      rank: (p) =>
+        partOf(p) === 'porch'
+          ? porch(p) - 9
+          : partOf(p) === 'boards'
+            ? 3
+            : ['frame', 'ceiling', 'rafter'].indexOf(p.category),
+      min: 14,
+      weight: 30,
       removes: true,
     });
   }
 
-  /** The ground floor's walls, opened then dressed again: stone by stone, what is above stays up. */
-  private groundFloor(added: readonly Piece[], opened: readonly Piece[]) {
-    const high = (p: Piece) => p.low >= LEVELS[1] + 0.1;
-    const walls = added.filter((p) => partOf(p) === 'ground' && !is.mortar(p));
-    const from = (level: Level, removes: boolean, min: number, weight: number) => {
+  /** The hall before the door: its piers, what they carry, and the slab over the ground floor. */
+  private hall(of: (part: Part) => Piece[]) {
+    const piers = of('piers'),
+      high = (p: Piece) => p.low >= LEVELS[1] + 0.1;
+    for (const [level, min, weight] of [
+      [0, 12, 26],
+      [1, 10, 22],
+    ] as const) {
       if (level !== this.level) this.climbTo(level);
       this.job({
-        phase: removes ? 'opening' : 'walls',
-        gesture: removes ? Gesture.Hammer : Gesture.Lay,
-        groups: this.around((removes ? opened : walls).filter((p) => high(p) === level > 0)),
-        rank: removes ? undefined : (p) => Math.floor((p.low - LEVELS[level] + 0.01) / 0.42),
+        phase: 'piers',
+        gesture: Gesture.Lay,
+        // The back builder raises the last pier, from the end of the hall.
+        groups: both((builder) => piers.filter((p) => high(p) === level > 0 && p.z > 1 === builder > 0)),
+        where: (builder, p) => (builder ? LANE.length - 0.36 : LANE.side(p.z)),
+        rank: (p) => Math.floor((p.low - LEVELS[level] + 0.01) / 0.42),
         min,
         weight,
-        removes,
       });
-    };
-    from(1, true, 8, 12);
-    from(0, true, 8, 14);
-    from(0, false, 16, 48);
-    from(1, false, 12, 32);
-  }
-
-  private upperRoom(of: (part: Part) => Piece[]) {
-    this.climbTo(2);
-    const slab = of('slab'),
-      floor = [...of('boards'), ...of('room').filter((p) => p.category === 'floor')],
-      walls = of('room').filter((p) => p.category !== 'floor' && !is.mortar(p));
-    // Lowered in one piece while they hold still.
-    this.job({
-      phase: 'floor',
-      gesture: Gesture.Lay,
-      groups: this.around(slab.filter((p) => !is.mortar(p))),
-      rank: (p) => (/flat-roof/.test(p.name) ? 0 : 1),
-      min: 8,
-      weight: 8,
-    });
-    this.dismantle('props');
-    this.raise('back 2', () => [...backLift(LEVELS[1], LEVELS[2]), ...backFloor(LEVELS[2])]);
+    }
     this.job({
       phase: 'floor',
       gesture: Gesture.Hammer,
-      groups: this.around(floor),
-      min: 7,
-      weight: 9,
+      groups: this.around([...of('slab'), ...of('beams')]),
+      where: (builder, p) => Math.max(0.36, Math.min(LANE.length - 0.36, LANE.project(SIGN[builder], p.x, p.z))),
+      rank: inOrder(/flat-roof/, /lintel/, /joist/, /belt/, /parapet/),
+      min: 14,
+      weight: 30,
     });
-    const split = LEVELS[3] + 0.1;
+  }
+
+  private storey(of: (part: Part) => Piece[]) {
+    this.raise('sides 2', () => sideLift(1));
+    this.climbTo(2);
+    this.job({
+      phase: 'floor',
+      gesture: Gesture.Hammer,
+      groups: this.around(of('floor')),
+      min: 9,
+      weight: 16,
+    });
+    const walls = of('walls'),
+      low = (p: Piece) => p.low < LEVELS[3] + 0.1;
     const wall = (pieces: Piece[], min: number, weight: number) =>
       this.job({
         phase: 'upper walls',
         gesture: Gesture.Lay,
         groups: this.around(pieces),
-        rank: (p) => Math.floor((p.low - 1.77) / 0.28),
+        rank: (p) => Math.floor((p.low - 1.9) / 0.28),
         min,
         weight,
       });
+    wall(walls.filter(low), 20, 80);
+    this.raise('lift 3', () => [...endPosts(2), ...sidePosts(2)]);
+    // Its floor would be over their heads until they are on the ladder.
+    this.climbTo(3, (at) => this.put('lift 3', [...endFloors(2), ...sideFloors(2)], at + 0.2));
     wall(
-      walls.filter((p) => p.low < split),
-      20,
-      78,
-    );
-    this.raise('lift 3', () => [...endLift(LEVELS[2], LEVELS[3]), ...backLift(LEVELS[2], LEVELS[3])]);
-    // Its floor is over their heads until they are on the ladder.
-    this.climbTo(3, (at) => this.put('floor 3', [...floors(LEVELS[3]), ...balconyTrestle()], at + 0.2));
-    wall(
-      walls.filter((p) => p.low >= split),
+      walls.filter((p) => !low(p)),
       16,
-      54,
+      56,
     );
-    this.job({
-      phase: 'terrace',
-      gesture: Gesture.Lay,
-      groups: this.around(of('terrace').filter((p) => !is.mortar(p))),
-      rank: (p) => (/flat-roof/.test(p.name) ? 0 : 1),
-      min: 8,
-      weight: 9,
-    });
   }
 
-  /** The clock's pavilion, one builder at each end of it: it fills the terrace from front to back. */
-  private pavilion(pieces: readonly Piece[]) {
-    // Over the parapet; the back builder goes on to the other end.
-    const ends = this.ends(),
-      sides = both((builder) => (builder ? -ends[0] : ends[0])),
-      lip = TERRACE + 0.1;
-    this.walk(
-      both((builder) => (ends[builder] < 0 ? 0.24 : this.lanes()[builder].length - 0.24)),
-      this.floorAt(),
-    );
-    this.onLadder(ends, LEVELS[3], lip);
-    const landing = both((builder) => {
-      const { x, z } = this.rung(builder, lip, ends[builder]),
-        inside = ends[builder] * 1.9;
-      return [
-        { x, y: lip, z },
-        { x, y: lip, z: inside },
-        { x, y: TERRACE, z: inside },
-        { x, y: TERRACE, z: sides[builder] * PAVILION.z },
-      ];
-    });
-    this.move(Gesture.Walk, landing, 'ahead');
-    this.here = both((builder) => landing[builder].at(-1)!);
-    this.dismantle('floor 3');
-
-    const at = (builder: BuilderIndex, y: number, x: number) => ({ x, y, z: sides[builder] * PAVILION.z });
-    const stand = (y: number, job: Pick<Job, 'phase' | 'gesture' | 'min' | 'weight' | 'rank'>, list: Piece[]) => {
-      const rank = job.rank ?? (() => 0),
-        // On the trestle, past the ladder.
-        across = (p: Piece) => Math.max(y > TERRACE ? 0.14 : PAVILION.x0, Math.min(PAVILION.x1, p.x));
-      let astride = 0;
-      const groups: Pair<Piece[]> = [[], []];
-      for (const p of list)
-        groups[Math.abs(p.z) < 0.06 ? ((astride++ % 2) as BuilderIndex) : p.z * sides[0] > 0 ? 0 : 1].push(p);
-      const work = workStep({
-        ...job,
-        groups: both((builder) =>
-          groups[builder]
-            .map((piece) => ({ piece, key: rank(piece) * 100 + (rank(piece) % 2 ? -1 : 1) * across(piece) }))
-            .sort((a, b) => a.key - b.key)
-            .map(({ piece }) => piece),
-        ),
-        where: (_, p) => [across(p)],
-        spot: (builder, coords) => ({ ...at(builder, y, coords[0]!), tx: coords[0]!, ty: y + 0.4, tz: 0, along: 0 }),
-        removes: false,
-        smoothing: 0.06,
-      });
-      if (!work) return;
-      this.move(
-        Gesture.Walk,
-        both((builder) => [this.here[builder], work.at(builder, 0)]),
-        'ahead',
-      );
-      this.steps.push(work);
-      this.here = both((builder) => work.at(builder, 1));
-    };
-    const masonry = pieces.filter((p) => p.category === 'wall' && /^factory/.test(p.name)),
-      split = TERRACE + 0.66;
-    const course = (p: Piece) => Math.round((p.low - TERRACE) / 0.09);
-    stand(
-      TERRACE,
-      {
-        phase: 'pavilion',
-        gesture: Gesture.Lay,
-        min: 10,
-        weight: 26,
-        rank: (p) => (p.category === 'floor' ? 0 : 1 + course(p)),
-      },
-      [...pieces.filter((p) => p.category === 'floor'), ...masonry.filter((p) => p.low < split)],
-    );
-    stand(
-      TERRACE,
-      { phase: 'pavilion', gesture: Gesture.Lay, min: 4, weight: 6, rank: (p) => (/stand/.test(p.name) ? 0 : 1) },
-      pieces.filter((p) => /^display/.test(p.name)),
-    );
-    const ladder = (up: boolean) => {
-      const foot = both((builder) => at(builder, TERRACE, PAVILION.climb)),
-        head = both((builder) => at(builder, TRESTLE, PAVILION.climb)),
-        [from, to] = up ? [foot, head] : [head, foot];
-      this.move(
-        Gesture.Walk,
-        // The last step turns them to the ladder.
-        both((builder) => [this.here[builder], { ...from[builder], x: PAVILION.climb - 0.02 }, from[builder]]),
-        'ahead',
-      );
-      if (up) this.raise('pavilion', () => [...pavilionTrestle(-1), ...pavilionTrestle(1)]);
-      this.move(
-        Gesture.Climb,
-        both((builder) => [from[builder], to[builder]]),
-        'previous',
-      );
-      // Still facing it while it is taken away.
-      if (!up)
-        this.move(
-          Gesture.Walk,
-          both((builder) => [{ ...to[builder], x: PAVILION.climb - 0.02 }, to[builder]]),
-          'ahead',
-        );
-      this.here = to;
-    };
-    ladder(true);
-    stand(
-      TRESTLE,
-      { phase: 'pavilion', gesture: Gesture.Lay, min: 6, weight: 16, rank: course },
-      masonry.filter((p) => p.low >= split),
-    );
-    const frame = inOrder(
-      /hall-tie/,
-      /king-post/,
-      /hall-rafter/,
-      /strut|peg/,
-      /ridge-purlin/,
-      /ceiling/,
-      /hall-purlin/,
-      /chevron/,
-      /lath/,
-    );
-    stand(
-      TRESTLE,
-      { phase: 'frame', gesture: Gesture.Hammer, min: 9, weight: 20, rank: frame },
-      pieces.filter((p) => frame(p) >= 0),
-    );
-    stand(
-      TRESTLE,
-      {
-        phase: 'covering',
-        gesture: Gesture.Hammer,
-        min: 10,
-        weight: 24,
-        rank: (p) => (/ridge/.test(p.name) ? 1000 : Math.round(p.y / 0.09)),
-      },
-      pieces.filter((p) => p.category === 'covering'),
-    );
-    stand(
-      TRESTLE,
-      {
-        phase: 'clock',
-        gesture: Gesture.Hammer,
-        min: 5,
-        weight: 5,
-        rank: (p) => (/face/.test(p.name) ? 1 : /clock/.test(p.name) ? 2 : 0),
-      },
-      pieces.filter((p) => is.trim(p) || /clock/.test(p.name)),
-    );
-    ladder(false);
-    this.dismantle('pavilion');
-
-    // Down by the end each builder is at, to the balcony's level.
-    const out = both((builder) => {
-      const end = sides[builder],
-        x = MIDDLE + SIGN[builder] * LADDER.climb;
-      return [
-        { x, y: TERRACE, z: end * 1.9 },
-        { x, y: lip, z: end * 1.9 },
-        { x: x + SIGN[builder] * 0.02, y: lip, z: end * RING.z },
-        { x, y: lip, z: end * RING.z },
-      ];
-    });
-    this.move(
-      Gesture.Walk,
-      both((builder) => [this.here[builder], ...out[builder]]),
-      'ahead',
-    );
-    this.move(
-      Gesture.Climb,
-      both((builder) => [this.rung(builder, lip, sides[builder]), this.rung(builder, LEVELS[2], sides[builder])]),
-      'previous',
-    );
-    this.level = 2;
-    this.stepOff(sides);
-    this.dismantle('lift 3');
-  }
-
-  private finishes(of: (part: Part) => Piece[]) {
-    const upper = of('trims').filter((p) => p.y > 1.8),
-      lower = of('trims').filter((p) => p.y <= 1.8),
-      canopy = inOrder(/post$/, /tie|half-truss-post|rafter|strut|purlin/, /slat/);
-    const groups = this.around(upper);
-    groups[0].push(...of('canopy'));
+  private newRoof(of: (part: Part) => Piece[]) {
+    const { ridge, over, gable } = ROOFS.new,
+      covering = of('covering'),
+      boards = roofOf(covering, ridge, 0.3),
+      // Steep: their feet are level where they stand, clear of what rises behind.
+      roof: Roof = { ...boards, height: (u, builder) => boards.height(u, builder) + 0.03 };
     this.job({
-      phase: 'canopy',
+      phase: 'frame',
       gesture: Gesture.Hammer,
-      groups,
-      // Under the canopy, not from the ends.
-      where: (builder, p) =>
-        is.canopy(p)
-          ? this.lanes()[0].side(Math.max(-1.9, Math.min(1.9, p.z)))
-          : Math.max(
-              0.36,
-              Math.min(this.lanes()[builder].length - 0.36, this.lanes()[builder].project(SIGN[builder], p.x, p.z)),
-            ),
-      rank: (p) => (is.trim(p) ? 0 : 1 + canopy(p)),
+      groups: this.around(of('frame')),
+      where: (_, p) => LANE.side(p.z),
+      rank: inOrder(
+        /hall-tie/,
+        /king-post/,
+        /hall-rafter/,
+        /strut|peg/,
+        /ridge-purlin/,
+        /ceiling/,
+        /hall-purlin/,
+        /chevron/,
+      ),
+      min: 18,
+      weight: 40,
+    });
+    this.raise('lift 4', () => endPosts(3));
+    this.climbTo(4, (at) => this.put('floor 4', endFloors(3), at + 0.2));
+    this.ontoRoof(roof, [...over]);
+    const laths = split(of('laths'), ridge, (_, p) => row(p));
+    this.onSlopes(roof, gable, { phase: 'laths', groups: laths, min: 4, weight: 8, removes: false });
+    this.roof('covering', roof, ROOFS.new, covering, of('gable'), false, { min: 30, weight: 70 });
+    this.offRoof(roof, [...over]);
+    this.climbTo(3, (at) => this.lifts.get('floor 4')!.forEach((box) => (box.death = at + 0.2)));
+    this.dismantle('lift 4');
+  }
+
+  private finishes(of: (part: Part) => Piece[], opened: readonly Piece[]) {
+    this.job({
+      phase: 'clock',
+      gesture: Gesture.Hammer,
+      groups: this.around([...of('boards'), ...of('trims')]),
+      rank: (p) => (partOf(p) === 'trims' ? 0 : 1 + inOrder(/board/, /rim/, /face/, /mark/)(p)),
       min: 14,
-      weight: 26,
-    });
-    this.climbTo(1);
-    this.job({
-      phase: 'balcony',
-      gesture: Gesture.Hammer,
-      groups: this.around(of('rails')),
-      where: (builder, p) => this.lanes()[builder].side(p.z),
-      rank: (p) => (/end/.test(p.name) ? 1 : 0),
-      min: 6,
-      weight: 3,
+      weight: 24,
     });
     this.climbTo(0);
-    this.dismantle('back 2', 'ends 2', 'lift 1');
-    this.job({
-      phase: 'finishing',
-      gesture: Gesture.Hammer,
-      groups: this.around([...lower, ...of('door')]),
-      // The pier between the two doors comes last: the inhabitants use the old way until then.
-      rank: (p) => (/pier/.test(p.name) ? 1 : 0),
-      min: 8,
-      weight: 7,
-    });
+    this.dismantle('lift 3', 'sides 2', 'ends 2', 'lift 1');
+    // The way in is widened last: the inhabitants use the old one until then.
+    for (const removes of [true, false])
+      this.job({
+        phase: 'finishing',
+        gesture: removes ? Gesture.Hammer : Gesture.Lay,
+        groups: this.around(removes ? opened : of('door')),
+        where: (builder, p) => LANE.side(builder ? 0.6 : p.z),
+        rank: (p) => (/^timber-door/.test(p.name) ? 1 : 0),
+        min: 5,
+        weight: 6,
+        removes,
+      });
   }
 
-  works(added: readonly Piece[], removed: readonly Piece[], opened: readonly Piece[]) {
-    const parts = new Map<Part, Piece[]>();
-    for (const p of added) {
-      const part = partOf(p);
-      parts.set(part, [...(parts.get(part) ?? []), p]);
-    }
-    const of = (part: Part) => parts.get(part) ?? [];
+  works(added: readonly Piece[], removed: readonly Piece[]) {
+    const sorted = (pieces: readonly Piece[]) => {
+      const parts = new Map<Part, Piece[]>();
+      for (const p of pieces) parts.set(partOf(p), [...(parts.get(partOf(p)) ?? []), p]);
+      return (part: Part) => parts.get(part) ?? [];
+    };
+    const of = sorted(added),
+      old = sorted(removed);
     this.raise('lift 1', firstLift);
-    this.raise('ends 2', () => [
-      ...endLift(LEVELS[1], LEVELS[2]),
-      ...[-1, 1].flatMap((end) => endFloor(end, -1.585, 1.585, LEVELS[2])),
-    ]);
+    this.raise('ends 2', () => endLift(1));
     this.climbTo(2);
-    this.unroof(removed);
-    // Under what the back wall keeps above its new opening, until the slab ties it all together.
-    this.raise('props', storefrontProps, 0.6);
-    this.groundFloor(added, opened);
-    this.upperRoom(of);
-    this.pavilion(of('pavilion'));
-    this.finishes(of);
+    this.unroof(old);
+    this.hall(of);
+    this.storey(of);
+    this.newRoof(of);
+    this.finishes(of, old('door'));
   }
 }
 
@@ -714,58 +591,40 @@ const endFloor = (end: number, x0: number, x1: number, y: number) => {
 const rail = (y: number, x0: number, x1: number, z0: number, z1: number) =>
   box('rail', x1 - x0 || POSTS.size, 0.04, z1 - z0 || POSTS.size, (x0 + x1) / 2, y - 0.056, (z0 + z1) / 2);
 
-/** All around, up to the first floor; nothing in front of the door. */
-function firstLift(): Part3[] {
-  const y = LEVELS[1],
-    out: Part3[] = [];
-  for (const z of [POSTS.z, 1.93, 0.98]) for (const end of [-1, 1]) out.push(post(-POSTS.x, end * z, 0, y));
-  for (const z of [POSTS.z, 1.73, 0.58]) for (const end of [-1, 1]) out.push(post(POSTS.x, end * z, 0, y));
-  for (const x of [-POSTS.x, POSTS.x]) out.push(rail(y, x, x, -POSTS.z, POSTS.z));
-  for (const end of [-1, 1]) {
-    out.push(post(MIDDLE, end * POSTS.z, 0, y));
-    out.push(rail(y, -POSTS.x, POSTS.x, end * POSTS.z, end * POSTS.z));
-    out.push(...ladder(MIDDLE, end * RING.z, 0, y), ...endFloor(end, -1.585, 1.585, y));
-  }
-  for (const sign of [-1, 1]) {
-    const [x0, x1] = [sign * 1.18, sign * 1.585].sort((a, b) => a - b) as [number, number];
-    out.push(...planks(x0, x1, -2.26, 2.26, y));
-  }
-  return out;
-}
-/** A higher lift, at both ends. */
-const endLift = (from: number, to: number): Part3[] =>
-  [-1, 1].flatMap((end) => [
-    ...[-POSTS.x, MIDDLE, POSTS.x].map((x) => post(x, end * POSTS.z, from, to)),
-    rail(to, -POSTS.x, POSTS.x, end * POSTS.z, end * POSTS.z),
-    ...ladder(MIDDLE, end * RING.z, from, to === LEVELS[3] ? TERRACE + 0.1 : to),
-  ]);
-/** A higher lift, along the back. */
-const backLift = (from: number, to: number): Part3[] => [
-  ...[-1.73, -0.58, 0.58, 1.73].map((z) => post(POSTS.x, z, from, to)),
-  rail(to, POSTS.x, POSTS.x, -POSTS.z, POSTS.z),
-];
-const backFloor = (y: number) => planks(1.18, 1.585, -2.26, 2.26, y);
-/** The floors of a higher lift. */
-const floors = (y: number) => [...[-1, 1].flatMap((end) => endFloor(end, -1.585, 1.585, y)), ...backFloor(y)];
-/** In the opening of the back wall. */
-const storefrontProps = (): Part3[] => [-0.9, 0.28, 1.46].map((z) => box('prop', 0.08, 1.12, 0.08, 1.05, 0.86, z));
-/** On the balcony, for the top of the front wall. */
-const balconyTrestle = (): Part3[] => [
-  ...[-2.05, -0.7, 0.7, 2.05].map((z) => post(-0.94, z, LEVELS[2], LEVELS[3])),
-  rail(LEVELS[3], -0.94, -0.94, -2.1, 2.1),
-  ...planks(-0.98, -0.47, -2.26, 2.26, LEVELS[3]),
-];
-/** On the terrace, at one end of the pavilion. */
-const pavilionTrestle = (end: number): Part3[] => {
-  const [z0, z1] = [end * 1.49, end * 1.93].sort((a, b) => a - b) as [number, number];
-  return [
-    ...[0.03, 0.83].flatMap((x) => [z0 + 0.03, z1 - 0.03].map((z) => post(x, z, TERRACE, TRESTLE))),
-    ...ladder(PAVILION.ladder, end * PAVILION.z, TERRACE, TRESTLE),
-    ...planks(0, 0.87, z0, z1, TRESTLE),
-  ];
+/** The posts of the long sides, front then back: nothing in front of the door. */
+const SIDES = [
+  { x: -POSTS.x, posts: [-1.93, -0.98, 0.98, 1.93] },
+  { x: POSTS.x, posts: [-1.73, -0.58, 0.58, 1.73] },
+] as const;
+/** One lift of the long sides, then the floor on it. */
+const sidePosts = (from: Level) =>
+  SIDES.flatMap(({ x, posts }) => posts.map((z) => post(x, z, LEVELS[from], LEVELS[from + 1]!)));
+const sideFloors = (from: Level): Part3[] => {
+  const y = LEVELS[from + 1]!;
+  return SIDES.flatMap(({ x }) => {
+    const [x0, x1] = [Math.sign(x) * 1.18, Math.sign(x) * 1.585].sort((a, b) => a - b) as [number, number];
+    return [rail(y, x, x, -POSTS.z, POSTS.z), ...planks(x0, x1, -2.26, 2.26, y)];
+  });
 };
+/** One lift of the ends, with its ladder, then its floor. */
+const endPosts = (from: Level): Part3[] =>
+  [-1, 1].flatMap((end) => [
+    ...[-POSTS.x, MIDDLE, POSTS.x].map((x) => post(x, end * POSTS.z, LEVELS[from], LEVELS[from + 1]!)),
+    ...ladder(MIDDLE, end * RING.z, LEVELS[from], LEVELS[from + 1]!),
+  ]);
+const endFloors = (from: Level): Part3[] => {
+  const y = LEVELS[from + 1]!;
+  return [-1, 1].flatMap((end) => [
+    rail(y, -POSTS.x, POSTS.x, end * POSTS.z, end * POSTS.z),
+    ...endFloor(end, -1.585, 1.585, y),
+  ]);
+};
+const sideLift = (from: Level) => [...sidePosts(from), ...sideFloors(from)];
+const endLift = (from: Level) => [...endPosts(from), ...endFloors(from)];
+/** All around, up to the first floor. */
+const firstLift = () => [...endLift(0), ...sideLift(0)];
 
-/** The works of level 2: `removed` is the hall, in the same frame. */
+/** The works of level 2: `removed` is what goes of level 1, in the same frame. */
 export function planTownHall({
   added,
   removed,
@@ -775,33 +634,12 @@ export function planTownHall({
   removed: readonly Piece[];
   seconds: number;
 }) {
-  const renewed = renewals(added, removed),
-    renewedOld = new Set(renewed.values()),
-    walls = removed.filter((p) => ['wall', 'floor', 'finish'].includes(p.category) && !renewedOld.has(p));
   /** Where each piece comes from. */
-  const flight: Flight = (piece, spot) => {
-    if (renewed.has(piece)) return [0, 0, 0, 0];
-    if (/flat-roof/.test(piece.name)) return [0, 0.4, 0, 0];
-    return flightFrom(piece, spot);
-  };
-  // A stone dressed again changes in place.
-  for (const piece of renewed.keys()) piece.slow = 0.01;
-  for (const piece of renewedOld) piece.cut = 0.01;
+  const flight: Flight = (piece, spot) => (/flat-roof/.test(piece.name) ? [0, 0.4, 0, 0] : flightFrom(piece, spot));
   for (const piece of added) if (/flat-roof/.test(piece.name)) piece.slow = 6;
   const crew = new HallCrew();
-  crew.works(added, removed, walls);
+  crew.works(added, removed);
   const { tracks, phases, end } = schedule(crew.steps, seconds, flight);
-  for (const [piece, old] of renewed) old.death = piece.birth;
-  // The mortar shows behind the last stone in front of it.
-  const stones = added.filter((p) => p.stone && p.birth > 0);
-  for (const p of added) {
-    if (!is.mortar(p)) continue;
-    const near = (q: Piece) =>
-      Math.abs(q.x - p.x) < q.hx + p.hx && Math.abs(q.y - p.y) < q.hy + p.hy && Math.abs(q.z - p.z) < q.hz + p.hz;
-    p.birth = Math.max(-1, ...stones.filter(near).map((q) => q.birth));
-    p.from = [0, 0, 0, 0];
-    p.slow = 0.01;
-  }
   // A piece no job takes would stand from the start, or never leave.
   const left = [...added.filter((p) => p.birth < 0), ...removed.filter((p) => p.death === NEVER)];
   if (left.length)

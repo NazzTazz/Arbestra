@@ -26,7 +26,7 @@ import { cameraFocusAt, followGround, targetHeight, turnTowards } from './camera
 import { type CompassReading, readCompass, sameReading } from './region-compass';
 import { buildStonemason, buildStonemasonFire } from './stonemason-factory';
 import { buildProceduralBuildingLod, buildCachedProceduralBuildingLod } from './building-lod-procedural';
-import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildCommonHouse } from './town-hall-common-house';
 import { buildPresentation } from './building-presentation';
 import { VillageWorkers, type FelledTree } from './village-workers';
 import { WORKER_COLOURS } from './worker-figure';
@@ -36,6 +36,7 @@ import { buildUniversityMonuments } from './university-factory';
 import {
   clonePreviewMaterial,
   bakedPlanKey,
+  bakedTurn,
   constructionKey,
   loadBakedBuilding,
   buildingAssets,
@@ -3321,7 +3322,11 @@ export class BabylonVillageScene {
             offset: posed.visualLayout?.offset ?? [0, 0],
           });
           const key = bakedPlanKey(plan);
-          if (key) return loadBakedBuilding(child, key, false, true);
+          if (key) {
+            child.metadata.starterBaseTurns += bakedTurn(plan) / (Math.PI / 2);
+            child.rotation.y += bakedTurn(plan);
+            return loadBakedBuilding(child, key, false, true);
+          }
           this.#timberThatch ??= new TimberThatch(this.#scene);
           this.#timberThatch.build(child, plan);
           return Promise.resolve();
@@ -4713,17 +4718,17 @@ export class BabylonVillageScene {
     return this.#createDwelling(site);
   }
 
-  /** The factory bakes the market's shell; only its clock hands, braziers and storefront glass are built here. */
-  #createTownHallMarket(body: Mesh, building: Building, oppositeEntrance: boolean): void {
-    // The market's entrance is on -X.
-    if (oppositeEntrance) body.rotation.y += Math.PI;
+  /** The factory bakes the hall; only the hands of its clock are built here. */
+  #createTownHallModel(body: Mesh, building: Building, turn: number): void {
+    body.rotation.y += turn;
     if (building.status === 'under-construction')
       return this.#constructionSites.add(body, 'town-hall-2-chantier', building.id);
-    this.#loadBuildingAsset(body, 'town-hall-2-finished');
+    const level = Math.min(2, building.level);
+    this.#loadBuildingAsset(body, `town-hall-${level}-finished`);
     this.#timberThatch ??= new TimberThatch(this.#scene);
     const live = new BabylonMesh(`${body.name}-live`, this.#scene);
     live.parent = body;
-    buildTownHallMarket(live, this.#timberThatch, 'finished', body, false, 'live');
+    buildCommonHouse(live, this.#timberThatch, level, 'live');
   }
 
   #createTownHall(site: VillageCell): Mesh {
@@ -4732,7 +4737,7 @@ export class BabylonVillageScene {
     this.#timberThatch ??= new TimberThatch(this.#scene);
     if ((site.building?.targetLevel ?? site.building?.level ?? 1) >= 2) {
       body.position.y = 0;
-      this.#createTownHallMarket(body, site.building!, false);
+      this.#createTownHallModel(body, site.building!, 0);
       this.#createContactShadow(body, 2.32, 4.56);
       return this.#registerStructure(body);
     }
@@ -4812,8 +4817,8 @@ export class BabylonVillageScene {
     const body = new BabylonMesh(`factory-${site.building!.id}`, this.#scene);
     body.position.set(site.x + plan.origin.x, plan.origin.y, site.z + plan.origin.z);
     body.rotation.y = plan.rotation;
-    if (site.building?.type === 'town-hall' && (site.building.targetLevel ?? site.building.level) >= 2) {
-      this.#createTownHallMarket(body, site.building, plan.recipe.entrance.face === '+x');
+    if (site.building?.type === 'town-hall' && plan.recipe.entrance.face.endsWith('x')) {
+      this.#createTownHallModel(body, site.building, bakedTurn(plan));
       this.#createContactShadow(body, plan.width + 0.08, plan.depth + 0.08, plan.base);
       return this.#registerStructure(body);
     }

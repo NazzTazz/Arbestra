@@ -5,35 +5,23 @@ import { SceneSerializer } from '@babylonjs/core/Misc/sceneSerializer';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TimberThatch } from './timber-thatch';
 import { buildUniversity } from './university-factory';
-import { buildingPlan, HOUSE_RECIPE, LOG_HOUSE_RECIPE, BEAM_HOUSE_RECIPE, HALL_RECIPE } from './building-plan';
+import { buildingPlan, HOUSE_RECIPE, LOG_HOUSE_RECIPE, BEAM_HOUSE_RECIPE } from './building-plan';
 import { encodeBuildingAsset } from './building-asset-format';
 import { batchDistantBuilding } from './building-lod-geometry';
-import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildCommonHouse } from './town-hall-common-house';
 import { buildStonemason } from './stonemason-factory';
 import { buildSawmill } from './sawmill-factory';
 
-/** The plan behind a house or town hall model. */
+/** The plan behind a house model. */
 export function factoryPlan(code: string, level: number, phase: 'finished' | 'works') {
   const base =
-    code === 'town-hall'
-      ? HALL_RECIPE
-      : code === 'dwelling-logs'
-        ? LOG_HOUSE_RECIPE
-        : code === 'dwelling-beams'
-          ? BEAM_HOUSE_RECIPE
-          : HOUSE_RECIPE;
-  const recipe = { ...base, levels: code === 'town-hall' ? 1 : Math.min(2, level) };
-  const cells =
-    code === 'town-hall'
-      ? [
-          { cellX: 0, cellY: 0 },
-          { cellX: 0, cellY: 1 },
-        ]
-      : [{ cellX: 0, cellY: 0 }];
+    code === 'dwelling-logs' ? LOG_HOUSE_RECIPE : code === 'dwelling-beams' ? BEAM_HOUSE_RECIPE : HOUSE_RECIPE;
+  const recipe = { ...base, levels: Math.min(2, level) },
+    anchor = { cellX: 0, cellY: 0 };
   return buildingPlan({
     id: 'asset',
-    anchor: cells[0]!,
-    cells,
+    anchor,
+    cells: [anchor],
     world: { widthCells: 2048, heightCells: 1024 },
     recipe,
     phase,
@@ -60,8 +48,8 @@ export function bakeBuilding(code: string, level: number, phase: 'finished' | 'w
     kit.lod = lod;
     if (code === 'university')
       buildUniversity(root, kit, level, phase, Math.max(0, level - 1), { mathematics: false, astronomy: false });
-    // Every market hall level shares one model; the scene adds its live parts.
-    else if (code === 'town-hall' && level >= 2) buildTownHallMarket(root, kit, phase, null, false, 'shell');
+    // The scene adds the hands of its clock.
+    else if (code === 'town-hall') buildCommonHouse(root, kit, level, 'shell');
     // Its fire is added by the scene (`buildStonemasonFire`).
     else if (code === 'stonemason') buildStonemason(root, kit, phase, false);
     else if (code === 'sawmill') buildSawmill(root, kit, level);

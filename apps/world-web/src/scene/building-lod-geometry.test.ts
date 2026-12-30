@@ -228,9 +228,9 @@ it('reduces every campus recipe while retaining its bounds, glass, material iden
 });
 
 it('keeps a live material on a batch whose factory frees its own when its sub-mesh is disposed', () => {
-  // The market roof, clock and display free their materials with their
-  // sub-mesh (town-hall-market-roof.ts): batching disposed that sub-mesh and
-  // baked the medium and distant town hall 2 in Babylon's white default.
+  // A clock frees its material with its sub-mesh (town-hall-common-house.ts):
+  // batching disposed that sub-mesh, and once baked a medium and distant town
+  // hall in Babylon's white default.
   const engine = new NullEngine(),
     scene = new Scene(engine);
   try {

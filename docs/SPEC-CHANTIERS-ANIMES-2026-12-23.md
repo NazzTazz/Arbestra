@@ -229,45 +229,56 @@ Coût : 0,3 à 2 ms de processeur par image avec un chantier et deux moulins à 
 
 **Un seul chantier** : le passage au niveau 2, 600 s au serveur, inchangées. Le niveau 1 est donné à la fondation du village, il n'est jamais construit.
 
-**L'hôtel de ville reste en service pendant ses travaux** (couchages, portée, allées et venues des habitants) : ses murs ne sont jamais rasés, ils sont ouverts et habillés sur place, et l'échafaudage laisse libre le passage devant la porte. Déroulé, en secondes :
+**Récrit le 30 décembre 2026** : l'hôtel de ville devient une « maison commune » aux deux niveaux (ticket #104). Le premier chantier, celui de la halle du marché, est remplacé avec son modèle ; sa description et ses mesures restent dans l'historique de ce fichier.
+
+**L'hôtel de ville reste en service pendant ses travaux** (couchages, portée, allées et venues des habitants) : les murs du rez-de-chaussée sont conservés d'un niveau à l'autre, et l'échafaudage laisse libre le passage devant la porte. Déroulé, en secondes :
 
 | Début | Étape |
 | --- | --- |
-| 13 | échafaudage dressé, puis toit, lattes et charpente déposés |
-| 91 | baies percées ; trois étais sous le mur de la future vitrine |
-| 128 | murs du rez-de-chaussée : une pierre ou une planche qui garde sa place est renouvelée sur place |
-| 225 | dalle, planchers du balcon et de la salle |
-| 253 | murs de l'étage, le bâtisseur de façade travaille depuis le balcon |
-| 386 | terrasse, puis pavillon de l'horloge, un bâtisseur sur un tréteau à chaque bout |
-| 459 | charpente, couverture et cadran |
-| 523 | auvent, garde-corps, dépose de l'échafaudage, niches et pilier de porte |
+| 13 | échafaudage dressé, puis dépose du toit et du pignon |
+| 92 | dépose de la charpente et du porche |
+| 136 | quatre piliers de façade |
+| 199 | dalle, poutres et plancher |
+| 255 | murs de l'étage |
+| 387 | charpente, puis lattes |
+| 449 | couverture |
+| 532 | pignon et cadran de l'horloge |
+| 573 | dépose de l'échafaudage, bancs, porte élargie |
 
-**Choix de l'implémentation, à juger à la recette** :
+**Choix de l'implémentation** :
 
-- vitrages, aiguilles de l'horloge, braseros et vitrine n'apparaissent qu'à l'achèvement : ils sont animés ou réfléchissants, donc hors du modèle de chantier ;
-- à la fin, les deux bâtisseurs posent les niches et le pilier de la porte : pendant ces vingt secondes, un habitant peut les traverser.
+- vitrages et aiguilles n'apparaissent qu'à l'achèvement : ils sont réfléchissants ou animés, donc hors du modèle de chantier ;
+- pas de brasero propre au bâtiment (décision de Tristan, 30 décembre) ; ceux des rues restent ;
+- la porte ne s'élargit qu'à la fin : jusque-là, les habitants passent un par un par l'ancienne ;
+- pendant cette dernière étape, un habitant peut traverser les bâtisseurs ;
+- la porte est en retrait de 0,56 m sous le porche, aux deux niveaux : les habitants entrent jusqu'au mur.
 
-**Code.** `construction-town-hall.ts` porte l'ordre de pose, une classe de plus au-dessus de `Crew`. L'équipe peut maintenant suivre deux couloirs différents, un par bâtisseur (`lanes`). Les neuf chantiers des maisons et de la scierie, recalculés avant et après, sont identiques. Le bâtiment est un assemblage de meshes placés : le compilateur les fusionne par matériau (`flattened`). Les six modèles `town-hall-*-works` (3,46 Mo au total, dont 1,90 Mo pour celui du niveau 2 vu de près) laissent la place à `town-hall-2-chantier` (3,47 Mo, proche des 3,31 Mo du modèle fini). En vue Régions, un hôtel de ville en travaux montre déjà son modèle fini. La distance à laquelle une équipe est tenue pour visible vient de ses trajets, plus d'une constante calée sur les maisons.
+**Code.** `town-hall-common-house.ts` construit les deux niveaux, `construction-town-hall.ts` porte l'ordre de pose, `roof-opening.ts` l'ouverture du toit.
 
-**Preuves** (23 décembre, dev local).
+**Preuves** (30 décembre, dev local).
 
-- Compilateur : 4 816 pièces, aucun contact entre un bâtisseur et une pièce présente (pas de 0,05 s) ; débordement 1,660 m sur les longs côtés et 2,910 m aux bouts, mur du voisin non franchi ; 2,06 m/s au plus, aucun saut ; rien de l'échafaudage devant la porte ; tout l'ancien bâtiment disparaît et le résultat a exactement les sommets du modèle fini, vitrages à part.
-- Raccord : dernière image du chantier et modèle fini, trois vues, 84, 146 et 1 212 pixels d'écart sur 1,2 million (témoin : 0), sur des faces superposées (angle arrondi, appuis de fenêtre) que les deux modèles ne dessinent pas dans le même ordre. Laissé tel quel.
-- En jeu, à Bressuire, dans Chrome sur le portable, à sept instants : l'état « en travaux » était substitué par un serveur de contrôle, sans commande réelle ni changement en base. Bâtiment tourné d'un quart de tour, voisins aux deux bouts ; stocks à l'arrière, loin de la porte ; le clic ouvre « Niveau 1 → 2 ». **Non joués** : la commande réelle et l'achèvement en jeu.
+- Compilateur : 2 896 pièces, aucun contact entre un bâtisseur et une pièce présente, aucune pièce en l'air ; débordement 1,660 m et 2,910 m, dans les limites ; 2,46 m/s au plus.
+- Passages : la géométrie réelle est sondée sur la largeur d'un habitant, à l'entrée et à la sortie, aux deux niveaux ; dix bûcherons sortent pendant que douze jardiniers entrent sans attente à la porte.
+- En jeu, à Bressuire, dans Chrome, à six instants du chantier : l'état « en travaux » était substitué dans la page, sans commande ni changement en base. **Non joués** : la commande réelle et l'achèvement en jeu ; le passage d'habitants à la porte n'a pas été observé à l'écran.
 
-**Mesure avant (client de la scierie) et après**, clients compilés en production, portable en Wi-Fi, même cadre sur l'hôtel de ville en travaux, de nuit :
+| Fichiers | Avant | Après |
+| --- | --- | --- |
+| Niveau 1, trois distances | 1,02 Mo | 0,99 Mo |
+| Niveau 2, trois distances | 6,09 Mo | 1,20 Mo |
+| Chantier | 3,47 Mo | 0,71 Mo |
+
+**Mesures avant et après**, clients compilés en production, portable sur secteur (MX230), même vue de nuit sur l'hôtel de ville :
 
 | | Avant | Après |
 | --- | --- | --- |
-| Village prêt, caches chauds, en alternance | 1,9 – 1,4 – 1,4 s | 1,6 – 1,5 – 1,5 s |
-| Cadence, 60 s | 60,0 i/s | 60,0 i/s |
-| Processeur par image, médiane et 95e centile | 3,2 et 6,7 ms | 3,2 et 6,7 ms |
-| Image la plus longue en jeu | 17 ms | 18 ms |
-| Images de plus de 200 ms au chargement | 0 | 0 |
+| Village prêt, première ouverture (une série) | 15,7 s | 12,3 s |
+| Village prêt, caches chauds, en alternance | 9,4 et 8,9 s | 8,9 et 8,6 s |
+| Durée médiane d'une image, 49 s | 34 et 33 ms | 36 et 31 ms |
+| 95e centile | 51 et 50 ms | 63 et 43 ms |
+| Image la plus longue | 134 et 125 ms | 130 et 88 ms |
+| Images de plus de 100 ms | 3 et 2 | 2 et 0 |
 
-Première ouverture de chaque client : 2,2 s avant, 4,8 s après, puis 1,6 et 3,7 s à la deuxième ; l'écart disparaît dès la troisième. Une seule série, dans cet ordre : cause non mesurée.
-
-**Recette de Tristan** : validée le 23 décembre sur dev. **Reste à voir** : la fluidité sur son poste.
+Les cadences se valent, aux variations près. Le dépassement des 100 ms existait avant ce changement.
 
 ## 11. Tailleur de pierre
 

@@ -1,10 +1,9 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { factoryPlan } from './building-bake';
 import { bake, contacts, NEIGHBOUR, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
 import { NEVER, PIECE_FLIGHT, type ConstructionMeshData } from './construction-format';
-import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildCommonHouse } from './town-hall-common-house';
 
 /** The hall is two cells long: at its ends the neighbour's wall is one more half cell away. */
 const NEIGHBOUR_END = 2.91 + 1e-6;
@@ -26,9 +25,7 @@ describe('town hall works, level 2', () => {
   /** Vertices of a finished level, without the glass, which comes with the finished model. */
   const model = (level: 1 | 2) => {
     const root = new Mesh('reference', baked.kit.scene);
-    baked.kit.recordPieces = false;
-    if (level === 2) buildTownHallMarket(root, baked.kit, 'finished', null, false, 'shell');
-    else baked.kit.build(root, factoryPlan('town-hall', 1, 'finished'));
+    buildCommonHouse(root, baked.kit, level, 'shell');
     const total = (root.getChildMeshes(false) as Mesh[])
       .filter((mesh) => ((mesh.material as StandardMaterial | null)?.alpha ?? 0) === 1)
       .reduce((sum, mesh) => sum + mesh.getTotalVertices(), 0);
@@ -57,12 +54,21 @@ describe('town hall works, level 2', () => {
     expect(inTheWay.map((p) => p.name)).toEqual([]);
   });
 
+  it('keeps the walls of the ground floor from one level to the other', () => {
+    const stone = (p: BakedPiece) => building(p) && /^factory-stone$/.test(p.name) && p.y < 1.7,
+      changed = baked.pieces.filter((p) => stone(p) && (p.birth > 0 || p.death !== NEVER));
+    // Around the door alone, which is widened.
+    expect(baked.pieces.filter(stone).length).toBeGreaterThan(400);
+    for (const p of changed) expect(Math.abs(p.z) - p.hz, p.name).toBeLessThan(0.98);
+  });
+
   it('takes the old hall away, then ends on exactly the finished one', () => {
     const { pieces, site } = baked;
     const stands = (p: BakedPiece) => p.death === NEVER && p.birth <= site.seconds,
       gone = (p: BakedPiece) => p.death + PIECE_FLIGHT * p.cut <= site.seconds,
       old = pieces.filter((p) => building(p) && p.birth === -NEVER);
-    for (const p of pieces.filter((q) => !building(q) || old.includes(q))) expect(gone(p), p.name).toBe(true);
+    for (const p of pieces.filter((q) => !building(q) || (old.includes(q) && !stands(q))))
+      expect(gone(p), p.name).toBe(true);
     expect(count(old)).toBe(model(1));
     expect(count(pieces.filter((p) => building(p) && stands(p)))).toBe(model(2));
   }, 30_000);

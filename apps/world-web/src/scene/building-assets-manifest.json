@@ -81,9 +81,9 @@
     "bytes": 410373
   },
   "town-hall-1-finished": {
-    "url": "/buildings/town-hall-1-finished-a6ddeeecb7b6388b.abmesh.gz",
-    "bytes": 429343,
-    "thumbnail": "/buildings/town-hall-1-62593eabf9ddc960.png"
+    "url": "/buildings/town-hall-1-finished-1657eaaa29e23ebb.abmesh.gz",
+    "bytes": 417302,
+    "thumbnail": "/buildings/town-hall-1-a4c2e242bb5f3422.png"
   },
   "university-1-finished-lod1": {
     "url": "/buildings/university-1-finished-lod1-f9f9018db8c24d77.abmesh.gz",
@@ -158,28 +158,29 @@
     "bytes": 277043
   },
   "town-hall-1-finished-lod1": {
-    "url": "/buildings/town-hall-1-finished-lod1-7586af3db09aa0dc.abmesh.gz",
-    "bytes": 327680
+    "url": "/buildings/town-hall-1-finished-lod1-9e84cd7d194f809b.abmesh.gz",
+    "bytes": 313424
   },
   "town-hall-1-finished-lod2": {
-    "url": "/buildings/town-hall-1-finished-lod2-86f02f20bba10508.abmesh.gz",
-    "bytes": 276520
+    "url": "/buildings/town-hall-1-finished-lod2-72f4aebe42778736.abmesh.gz",
+    "bytes": 254620
   },
   "town-hall-2-finished": {
-    "url": "/buildings/town-hall-2-finished-90c437bff097bcb4.abmesh.gz",
-    "bytes": 3313785
+    "url": "/buildings/town-hall-2-finished-95a2b693580c4a51.abmesh.gz",
+    "bytes": 529681,
+    "thumbnail": "/buildings/town-hall-2-91a60d96a59f89d4.png"
   },
   "town-hall-2-finished-lod1": {
-    "url": "/buildings/town-hall-2-finished-lod1-97ae842eba67e80a.abmesh.gz",
-    "bytes": 1417928
+    "url": "/buildings/town-hall-2-finished-lod1-cb99277815240cd7.abmesh.gz",
+    "bytes": 375880
   },
   "town-hall-2-finished-lod2": {
-    "url": "/buildings/town-hall-2-finished-lod2-d0df9ac96f75a084.abmesh.gz",
-    "bytes": 1353022
+    "url": "/buildings/town-hall-2-finished-lod2-6f82fced968a9c04.abmesh.gz",
+    "bytes": 291547
   },
   "town-hall-2-chantier": {
-    "url": "/buildings/town-hall-2-chantier-2df5ae695f914875.abmesh.gz",
-    "bytes": 3465883
+    "url": "/buildings/town-hall-2-chantier-27258a122bc0e7a9.abmesh.gz",
+    "bytes": 709689
   },
   "stonemason-1-finished": {
     "url": "/buildings/stonemason-1-finished-09d396a1eac72d4f.abmesh.gz",

@@ -12,15 +12,12 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { TimberThatch } from './timber-thatch';
 import {
   buildingPlan,
-  HALL_RECIPE,
   HOUSE_RECIPE,
   LOG_HOUSE_RECIPE,
   BEAM_HOUSE_RECIPE,
   withBuildingAccesses,
   type BuildingRecipe,
 } from './building-plan';
-import { buildTownHallMarket } from './town-hall-market-factory';
-import { buildPresentation } from './building-presentation';
 import { buildCommonHouse } from './town-hall-common-house';
 import { buildBarracks } from './barracks-factory';
 import { buildStonemason } from './stonemason-factory';
@@ -246,28 +243,6 @@ async function openWorkshop() {
     }
     return group;
   }
-  /** The proposed town hall of one level, beside the one of the game. */
-  function showCommonHouse(level: 1 | 2, turn: number) {
-    footprint?.dispose(false, false);
-    footprint = null;
-    canvas.dataset.footprint = '1x2';
-    const group = new Mesh('workshop-common-house', scene);
-    (['today', 'proposal'] as const).forEach((model, index) => {
-      const lot = new Mesh(`workshop-hall-${model}`, scene),
-        across = (index - 0.5) * 6;
-      lot.parent = group;
-      lot.position.set(across * Math.cos(Math.PI / 6), 0, across / 2);
-      buildFootprintGrid(scene, lot, 1, 2, 1);
-      const building =
-        model === 'today'
-          ? buildPresentation(kit, 'town-hall', level)
-          : buildCommonHouse(new Mesh('common-house', scene), kit, level);
-      building.parent = lot;
-      // Each shows its best side: the storefront on +x, the front of the proposal on -x.
-      building.rotation.y = (turn * Math.PI) / 2 + (model === 'today' ? 0 : Math.PI);
-    });
-    return group;
-  }
   const choice = (id: string) => (document.getElementById(id) as HTMLSelectElement).value;
   function render() {
     canvas.dataset.ready = 'false';
@@ -276,9 +251,9 @@ async function openWorkshop() {
     const name = choice('recipe'),
       works = choice('phase') === 'works',
       turn = Number(choice('turn'));
-    // A sawmill has no still picture of its works: they are animated, in the village.
+    // Neither the sawmill nor the hall has a still picture of its works: they are animated, in the village.
     (document.getElementById('phase') as HTMLSelectElement).disabled =
-      name === 'sawmill' || name.startsWith('proposal-');
+      name === 'sawmill' || name === 'hall' || name === 'hall-2';
     resetResourceIcon();
     accessControls.hidden =
       name.startsWith('resource:') ||
@@ -287,7 +262,8 @@ async function openWorkshop() {
       name === 'barracks' ||
       name === 'stonemason' ||
       name === 'sawmill' ||
-      name.startsWith('proposal-');
+      name === 'hall' ||
+      name === 'hall-2';
     (document.getElementById('access-secondary') as HTMLInputElement).disabled = name === 'wall';
     if (name.startsWith('resource:')) {
       const code = name.slice(9);
@@ -406,20 +382,6 @@ async function openWorkshop() {
       camera.setTarget(new Vector3(-0.9, 0.9, -0.5), false, false, true);
       return;
     }
-    if (name.startsWith('proposal-')) {
-      const level = name === 'proposal-1' ? 1 : 2;
-      root = showCommonHouse(level, turn);
-      const meshes = root.getChildMeshes().filter((m) => m.getTotalVertices() > 0),
-        count = (list: readonly { getTotalVertices(): number }[]) => list.reduce((n, m) => n + m.getTotalVertices(), 0),
-        vertices = count(meshes),
-        [today, proposed] = root.getChildren().map((lot) => count(lot.getChildMeshes()).toLocaleString('fr'));
-      document.getElementById('budget')!.textContent = `En jeu : ${today} sommets · Proposition : ${proposed} sommets`;
-      canvas.dataset.vertices = String(vertices);
-      canvas.dataset.meshes = String(meshes.length);
-      camera.radius = level === 1 ? 14 : 17;
-      camera.setTarget(new Vector3(0, level === 1 ? 1.4 : 2.2, 0), false, false, true);
-      return;
-    }
     if (name === 'stonemason') {
       showFootprint(2, 2, turn);
       root = new Mesh('workshop-stonemason', scene);
@@ -451,30 +413,32 @@ async function openWorkshop() {
       camera.target.y = 1;
       return;
     }
-    if (name === 'hall-2') {
+    if (name === 'hall' || name === 'hall-2') {
+      const level = name === 'hall' ? 1 : 2;
       showFootprint(1, 2, turn);
-      accessControls.hidden = true;
-      root = new Mesh('workshop-hall-market', scene);
-      root.rotation.y = (turn * Math.PI) / 2;
-      buildTownHallMarket(root, kit, works ? 'works' : 'finished');
+      // Its front, on -x, towards the camera.
+      root = new Mesh('workshop-common-house', scene);
+      root.rotation.y = (turn * Math.PI) / 2 + Math.PI;
+      buildCommonHouse(root, kit, level);
+      const meshes = root.getChildMeshes().filter((m) => m.getTotalVertices() > 0),
+        vertices = meshes.reduce((n, m) => n + m.getTotalVertices(), 0);
       document.getElementById('budget')!.textContent =
-        'Hôtel de ville · 2 niveaux · séparation longitudinale : petites pierres et long balcon couvert en bois';
+        `Hôtel de ville · niveau ${level} · maison commune · ${vertices.toLocaleString('fr')} sommets · ${meshes.length} meshes`;
+      canvas.dataset.vertices = String(vertices);
+      canvas.dataset.meshes = String(meshes.length);
       camera.radius = 11;
-      camera.target.y = 1.5;
+      camera.target.y = level === 1 ? 1.2 : 2;
       return;
     }
     camera.radius = 11;
-    const hall = name === 'hall';
-    showFootprint(1, hall ? 2 : 1, turn);
-    let recipe: BuildingRecipe = hall
-      ? HALL_RECIPE
-      : name.startsWith('logs')
-        ? { ...LOG_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
-        : name.startsWith('beams')
-          ? { ...BEAM_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
-          : name === 'house'
-            ? { ...HOUSE_RECIPE, levels: 2 }
-            : { ...HOUSE_RECIPE, modules: [4, 4], walls: { courses: 3, gateWidth: 0.7 } };
+    showFootprint(1, 1, turn);
+    let recipe: BuildingRecipe = name.startsWith('logs')
+      ? { ...LOG_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
+      : name.startsWith('beams')
+        ? { ...BEAM_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
+        : name === 'house'
+          ? { ...HOUSE_RECIPE, levels: 2 }
+          : { ...HOUSE_RECIPE, modules: [4, 4], walls: { courses: 3, gateWidth: 0.7 } };
     const face = (
       choice('access-face') === 'default' ? recipe.entrance.face : choice('access-face')
     ) as BuildingRecipe['entrance']['face'];
@@ -483,17 +447,7 @@ async function openWorkshop() {
       face,
       (document.getElementById('access-secondary') as HTMLInputElement).checked && name !== 'wall',
     );
-    const cells = hall
-      ? turn % 2
-        ? [
-            { cellX: 4, cellY: 4 },
-            { cellX: 5, cellY: 4 },
-          ]
-        : [
-            { cellX: 4, cellY: 4 },
-            { cellX: 4, cellY: 5 },
-          ]
-      : [{ cellX: 4, cellY: 4 }];
+    const cells = [{ cellX: 4, cellY: 4 }];
     const start = performance.now(),
       plan = buildingPlan({
         id: 'preview',
@@ -533,14 +487,8 @@ async function openWorkshop() {
   for (const id of ['recipe', 'phase', 'turn']) document.getElementById(id)!.addEventListener('change', render);
   const hall2Option = document.createElement('option');
   hall2Option.value = 'hall-2';
-  hall2Option.textContent = 'Hôtel de ville · niveau 2 · marché';
+  hall2Option.textContent = 'Hôtel de ville · niveau 2';
   document.querySelector('#recipe option')!.after(hall2Option);
-  for (const level of [2, 1]) {
-    const option = document.createElement('option');
-    option.value = `proposal-${level}`;
-    option.textContent = `Hôtel de ville · niveau ${level} · proposition, maison commune`;
-    hall2Option.after(option);
-  }
   const barracksOption = document.createElement('option');
   barracksOption.value = 'barracks';
   barracksOption.textContent = 'Caserne · cour d’entraînement';
@@ -560,7 +508,7 @@ async function openWorkshop() {
     document.getElementById('recipe')!.append(option);
   }
   (document.getElementById('recipe') as HTMLSelectElement).value = 'university-1';
-  if (['stonemason', 'sawmill', 'hall', 'hall-2', 'proposal-1', 'proposal-2'].includes(query.get('recipe') ?? ''))
+  if (['stonemason', 'sawmill', 'hall', 'hall-2'].includes(query.get('recipe') ?? ''))
     (document.getElementById('recipe') as HTMLSelectElement).value = query.get('recipe')!;
   if (query.get('domain') === 'infrastructure') {
     accessControls.hidden = true;

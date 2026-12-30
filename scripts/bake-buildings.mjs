@@ -77,9 +77,7 @@ try {
           );
           const key = `${code}-${level}-${phase}${variant ? `-lod${variant}` : ''}`;
           manifest[key] = await store(key, source);
-          // The market hall's headless thumbnail comes out blank (28 October);
-          // the game keeps rendering that one itself.
-          if (phase === 'finished' && !variant && !(code === 'town-hall' && level >= 2)) {
+          if (phase === 'finished' && !variant) {
             const png = await page.evaluate(
               async ({ code, level }) => {
                 const { renderBuildingThumbnail } = await import('/src/scene/building-thumbnail-renderer.ts');

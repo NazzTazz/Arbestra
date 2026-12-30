@@ -2,6 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Ray } from '@babylonjs/core/Culling/ray';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { buildingPlan, doorConnector, recipeFor } from './building-plan';
+import { WORKER_RADIUS } from './worker-motion';
 import { paintedKit } from './painted-boards';
 import { TimberThatch } from './timber-thatch';
 import { buildCommonHouse } from './town-hall-common-house';
@@ -104,6 +108,62 @@ it('rests the floor of level 2 on its ground floor', () => {
   for (const mesh of root.getChildMeshes()) mesh.computeWorldMatrix(true);
   const gap = stones('common-house-floor').minimumWorld.y - stones('common-house-ground-floor').maximumWorld.y;
   expect(Math.abs(gap)).toBeLessThan(0.005);
+});
+
+it.each([1, 2] as const)('leaves the way to the door of level %i free of posts and benches', (level) => {
+  const visualLayout = {
+    recipe: 'town-hall' as const,
+    version: 1 as const,
+    quarterTurns: 0 as const,
+    entranceFace: '-x' as const,
+    offset: [0, 0] as [number, number],
+  };
+  const plan = buildingPlan({
+      id: 'hall',
+      anchor: { cellX: 0, cellY: 0 },
+      cells: [
+        { cellX: 0, cellY: 0 },
+        { cellX: 0, cellY: 1 },
+      ],
+      world: { widthCells: 32, heightCells: 32 },
+      ...recipeFor({ visualLayout, status: 'completed', targetLevel: null, level })!,
+    }),
+    root = buildCommonHouse(new Mesh('hall', scene), kit, level);
+  for (const mesh of root.getChildMeshes()) {
+    mesh.computeWorldMatrix(true);
+    mesh.isPickable = true;
+  }
+  /** What a body wide as an inhabitant touches between two points, at the knee, the waist and the head. */
+  const touched = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+    const way = new Vector3(b.x - a.x, 0, b.z - a.z),
+      length = way.length(),
+      along = way.normalize(),
+      hits: string[] = [];
+    for (const y of [0.2, 0.5, 0.9])
+      for (const side of [-WORKER_RADIUS, 0, WORKER_RADIUS]) {
+        const from = new Vector3(a.x - along.z * side, y, a.z + along.x * side),
+          hit = scene.pickWithRay(new Ray(from, along, length));
+        if (hit?.hit) hits.push(`${hit.pickedMesh!.parent?.name}/${hit.pickedMesh!.name}`);
+      }
+    return hits;
+  };
+  const { threshold } = plan.entry;
+  for (const lane of ['in', 'out'] as const)
+    for (const turn of [-1, 1]) {
+      const points = [
+          { x: 0, y: 0, z: 0 },
+          { x: -2.5, y: 0, z: 0 },
+          { x: -2.5, y: 0, z: turn * 2.5 },
+        ],
+        { route } = doorConnector(plan, points, lane)!,
+        // As far as the leaf of the door, which an inhabitant passes through.
+        way = route.map((p) => ({ x: Math.min(p.x, threshold.x - 0.12), z: p.z }));
+      for (let i = 1; i < way.length; i++)
+        if (Math.hypot(way[i]!.x - way[i - 1]!.x, way[i]!.z - way[i - 1]!.z) > 0.01)
+          expect(touched(way[i - 1]!, way[i]!), `${lane} ${turn}`).toEqual([]);
+    }
+  // The same probe finds the bench beside the door.
+  expect(touched({ x: -2.5, z: 1.2 }, { x: threshold.x, z: 1.2 })).not.toEqual([]);
 });
 
 it('stops the clock of level 2 with the building', async () => {
