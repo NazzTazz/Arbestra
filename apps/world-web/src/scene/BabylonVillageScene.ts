@@ -128,7 +128,12 @@ import { TerrainRenderer } from './terrain-renderer';
 import { CloudTransition } from './cloud-transition';
 import { LodTransition } from './lod-transition';
 import { RegionalVillages } from './regional-villages';
-import { REGIONAL_GROUND_SAMPLE_BUDGET, RegionalOverview, TorusOverview } from './terrain-overview-view';
+import {
+  REGIONAL_GROUND_SAMPLE_BUDGET,
+  REGIONAL_GROUND_SHOWN_BUDGET,
+  RegionalOverview,
+  TorusOverview,
+} from './terrain-overview-view';
 import { RENDER_UNIT_CELLS } from './terrain-unit';
 import { admissionBudget, TERRAIN_STREAMING } from './terrain-settings';
 import { bakeScenery, cloneWoodland, type SceneryPart } from './scenery-batch';
@@ -834,6 +839,10 @@ export class BabylonVillageScene {
   #rebasedApart = false;
   /** The origin moved this frame: the regional sheet waits for the next one. */
   #sheetHeld = false;
+  /** The bounds of the terrain block being tested against the view (#streamTerrain). */
+  readonly #unitBox = new BoundingBox(Vector3.Zero(), Vector3.Zero());
+  readonly #unitLow = new Vector3();
+  readonly #unitHigh = new Vector3();
   #villageGround: { state: VillageState | null; cells: readonly TravelCell[] } = { state: null, cells: [] };
   /** Roads, paths, braziers and the regional sheet follow a live terraforming stroke once it settles (edit-settle.ts). */
   readonly #editSettle = new EditSettle(EDIT_SETTLE_MS);
@@ -1872,7 +1881,7 @@ export class BabylonVillageScene {
                 this.#store.groundRevision,
                 now,
                 (x, y) => this.#store?.groundSourceRevision(x, y) ?? 0,
-                REGIONAL_GROUND_SAMPLE_BUDGET,
+                this.#regionalOverview.mesh?.isEnabled() ? REGIONAL_GROUND_SHOWN_BUDGET : REGIONAL_GROUND_SAMPLE_BUDGET,
               );
           }
           // Ground published this frame, fitted or not: one upload.
@@ -5899,10 +5908,12 @@ export class BabylonVillageScene {
           const anchor = { cellX: Math.floor(x / size) * size, cellY: Math.floor(y / size) * size };
           const p = this.#space!.projectFrom({ cellX: x, cellY: y }, anchor),
             margin = RENDER_UNIT_CELLS * TILE_SIZE;
-          return new BoundingBox(
-            new Vector3(p.x - TILE_SIZE / 2 - margin, -1, p.z - TILE_SIZE / 2 - margin),
-            new Vector3(p.x + (span - 0.5) * TILE_SIZE + margin, 8, p.z + (span - 0.5) * TILE_SIZE + margin),
-          ).isInFrustum(planes);
+          // One box for every block of the view, laid again for each: a new one a block, a thousand
+          // a selection, was 6 to 8 ms of it on the slowest machine (ticket 35).
+          this.#unitLow.set(p.x - TILE_SIZE / 2 - margin, -1, p.z - TILE_SIZE / 2 - margin);
+          this.#unitHigh.set(p.x + (span - 0.5) * TILE_SIZE + margin, 8, p.z + (span - 0.5) * TILE_SIZE + margin);
+          this.#unitBox.reConstruct(this.#unitLow, this.#unitHigh);
+          return this.#unitBox.isInFrustum(planes);
         };
         const demand = terrainDemand(target, this.#space.width, this.#space.height, size, (x, y) =>
           intersects(x * size, y * size, size),
