@@ -92,7 +92,7 @@ export class BuildingThumbnailCache {
         const [key, image] = entry as unknown[];
         if (
           typeof key !== 'string' ||
-          !/^[a-z-]+:[1-9]\d*$/.test(key) ||
+          !/^[a-z0-9_:-]+:[1-9]\d*$/.test(key) ||
           typeof image !== 'string' ||
           !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)
         )
