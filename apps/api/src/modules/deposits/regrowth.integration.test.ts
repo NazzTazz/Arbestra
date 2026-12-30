@@ -540,12 +540,15 @@ it('clears within 8 cells of the village only, and still cuts at 16', async () =
     const near = await grove(tx, t, 2, { 0: worked(t, HOUR) }, at(edge + 8)),
       far = await grove(tx, t, 2, { 0: worked(t, HOUR) }, at(edge + 9)),
       last = await grove(tx, t, 2, {}, at(edge + 16)),
-      beyond = await grove(tx, t, 2, {}, at(edge + 17));
+      beyond = await grove(tx, t, 2, {}, at(edge + 17)),
+      growing = await grove(tx, t, 2, { 0: worked(t, 60 * HOUR), 1: worked(t, 60 * HOUR) }, at(edge + 18));
     expect(await select(tx, t, 'clear', near, [0])).toEqual({ included: [[0]], excluded: [] });
     for (const id of [far, last, beyond])
       expect(await select(tx, t, 'clear', id)).toEqual({ included: [], excluded: [{ reason: 'beyond-build-reach' }] });
     expect(await select(tx, t, 'cut', last)).toEqual({ included: [null], excluded: [] });
-    expect(await select(tx, t, 'cut', beyond)).toEqual({ included: [], excluded: [{ reason: 'out-of-range' }] });
+    // Trees that still grow change nothing to the distance: it is told first.
+    for (const id of [beyond, growing])
+      expect(await select(tx, t, 'cut', id)).toEqual({ included: [], excluded: [{ reason: 'out-of-range' }] });
     // An older client asks for it: refused by the same rule, nothing queued.
     expect(await gesture(tx, far, [0], 'clear')).toMatchObject({
       accepted: [],

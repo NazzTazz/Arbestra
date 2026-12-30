@@ -9,6 +9,7 @@ import { groveSlots } from './grove-trees';
 import type { NaturalFeature, VillageState, WoodlandTreeState } from '@arbestra/contracts';
 import {
   groveHalo,
+  groveHalos,
   groveHaloSlots,
   groveHaloTrees,
   TreeHalos,
@@ -535,5 +536,32 @@ it('validates one tree on its own, and keeps a resting frame O(1) however many t
     expect(f.halos.passes).toBe(after);
   } finally {
     f.dispose();
+  }
+});
+
+it('rings a grove to survey in its own colour, and offers nothing out of reach', () => {
+  const feature = grove(),
+    at = (tier: 'in' | 'survey' | 'out') => groveHalos(feature, 32, { ...CUT, reach: () => tier });
+  expect(at('in').map((h) => Boolean(h.far))).toEqual([false, false, false]);
+  expect(at('survey').map((h) => h.far)).toEqual([true, true, true]);
+  expect(at('out')).toEqual([]);
+
+  const engine = new NullEngine(),
+    halos = new TreeHalos(new Scene(engine)),
+    space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+    ground = { ground: () => ({ height: 0 }), groundRevisionAt: () => 1, groundRevision: 1 } as never;
+  try {
+    halos.setAvailable(at('survey'));
+    halos.update(0, space, ground, true, 1);
+    halos.update(500, space, ground, true, 1);
+    expect(tintOf(halos.colourAt(0))).toEqual(rgb(Color3.FromHexString(HALO_MARKER.surveyColour)));
+    halos.update(1000, space, ground, true, 1);
+    // The place is surveyed: the same rings turn to the colour of the cut, at rest or not.
+    halos.setAvailable(at('in'));
+    halos.update(1500, space, ground, true, 1);
+    expect(tintOf(halos.colourAt(0))).toEqual(rgb(WOOD));
+  } finally {
+    halos.dispose();
+    engine.dispose();
   }
 });

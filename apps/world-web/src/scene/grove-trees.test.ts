@@ -271,7 +271,7 @@ describe('grove slots, tree by tree, from the server', () => {
   });
 
   it('draws a rotten trunk as a flat puddle facing up, one unit long from the foot of the tree', () => {
-    const { positions, normals, indices } = treePieceData('melasse'),
+    const { positions, normals, indices } = treePieceData('tronc-pourri'),
       axis = (k: number) => Array.from(positions!).filter((_, i) => i % 3 === k);
     expect(indices!.length / 3).toBe(14);
     expect(Math.min(...axis(1))).toBeGreaterThan(0);

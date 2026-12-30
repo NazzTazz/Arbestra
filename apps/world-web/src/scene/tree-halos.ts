@@ -12,6 +12,7 @@ import type { Cell } from './construction-selection';
 import { HALO_MARKER, haloHalfSize, HaloMarkerPlugin, type HarvestMode } from './halo-marker';
 import { RESOURCE_HALO_COLOURS } from './resource-halos';
 import type { TerrainStore } from './terrain-store';
+import type { WoodReachTier } from './wood-reach';
 import { CELL_UNITS, type WorldSpace } from './world-space';
 
 /** A grove whose standing trees each get a halo at their foot. */
@@ -27,6 +28,8 @@ export interface TreeHaloGrove {
   /** Deposit revision: the layout changes with the stock. */
   revision: number;
   trees: WoodlandTree[];
+  /** Too far to cut until its place is surveyed (wood-reach.ts): another colour. */
+  far?: boolean;
 }
 export type GroveFeature = Pick<NaturalFeature, 'id' | 'cellX' | 'cellY' | 'variantSeed' | 'rc1' | 'deposit'>;
 
@@ -37,6 +40,8 @@ export interface WoodOffer {
   at: number;
   /** What the village's queue already does with a tree (wood-queue.ts). */
   queued?: (featureId: string, treeIndex: number | null) => 'cut' | 'clear' | null;
+  /** How far the village's rights go; absent, every grove is within reach. */
+  reach?: (cell: Cell, mode: HarvestMode) => WoodReachTier;
 }
 /**
  * Groves without any wood, from when until when: an exhausted forest is offered
@@ -122,7 +127,12 @@ export function treeHalos(
 
 /** The trees of a grove offered to the wood tool, one halo each. */
 export function groveHalos(feature: GroveFeature, chunkSize: number, offer: WoodOffer): TreeHaloGrove[] {
-  return treeHalos(feature, groveHaloSlots(feature, offer), chunkSize);
+  const tier = offer.reach?.(feature, offer.mode) ?? 'in';
+  // Out of reach: no ring, and the scene takes no gesture there (`#designatable`).
+  if (tier === 'out') return [];
+  const halos = treeHalos(feature, groveHaloSlots(feature, offer), chunkSize);
+  if (tier === 'survey') for (const halo of halos) halo.far = true;
+  return halos;
 }
 
 /** Ring radius in scene units, just inside the crown's drip line. */
@@ -133,7 +143,7 @@ export const TREE_HALO_LIFT = 0.08;
 const MAX_PARTIAL_UPLOADS = 8;
 
 /** What the grove's instances were last written with (the tint follows the mode). */
-type Written = { alpha: number; selectedAt: number | null; mode: HarvestMode };
+type Written = { alpha: number; selectedAt: number | null; mode: HarvestMode; far: boolean };
 type Entry = {
   grove: TreeHaloGrove;
   available: boolean;
@@ -182,6 +192,7 @@ export class TreeHalos {
     cut: Color3.FromHexString(RESOURCE_HALO_COLOURS.wood),
     clear: Color3.FromHexString(HALO_MARKER.clearColour),
   };
+  readonly #farTint = Color3.FromHexString(HALO_MARKER.surveyColour);
   #available: TreeHaloGrove[] = [];
   #pending: TreeHaloGrove[] = [];
   #mode: HarvestMode = 'cut';
@@ -286,6 +297,7 @@ export class TreeHalos {
     for (const [key, entry] of this.#entries) {
       const grove = pending.get(key) ?? available.get(key);
       if (grove && grove.revision !== entry.grove.revision) this.#layoutDirty = true;
+      if (grove && Boolean(grove.far) !== Boolean(entry.grove.far)) this.#settled = false;
       if (grove) entry.grove = grove;
       // Trees skipped over unknown terrain get another chance at the next offer.
       if (entry.matrices && entry.count < entry.grove.trees.length) {
@@ -448,10 +460,18 @@ export class TreeHalos {
       if (!entry.count) continue;
       const validated = entry.selectedAt !== null,
         mode = validated ? entry.mode : this.#mode,
-        tint = this.#tints[mode];
+        far = Boolean(entry.grove.far),
+        tint = far ? this.#farTint : this.#tints[mode];
       const last = entry.written;
-      if (last && last.alpha === entry.alpha && last.selectedAt === entry.selectedAt && last.mode === mode) continue;
-      entry.written = { alpha: entry.alpha, selectedAt: entry.selectedAt, mode };
+      if (
+        last &&
+        last.alpha === entry.alpha &&
+        last.selectedAt === entry.selectedAt &&
+        last.mode === mode &&
+        last.far === far
+      )
+        continue;
+      entry.written = { alpha: entry.alpha, selectedAt: entry.selectedAt, mode, far };
       const at = validated ? (entry.selectedAt! - this.#epoch!) / 1000 : 0;
       for (let i = entry.offset; i < entry.offset + entry.count; i++) {
         this.#tint[i * 4] = tint.r;

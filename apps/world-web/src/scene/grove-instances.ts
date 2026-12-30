@@ -84,7 +84,7 @@ export class GroveInstances {
         fut: take(`${slot.variant}-fut`),
         feuillage: take(`${slot.variant}-feuillage`),
         stump: take(slot.stumpPiece),
-        ...(extras.rotten ? { mush: take('melasse') } : {}),
+        ...(extras.rotten ? { mush: take('tronc-pourri') } : {}),
         ...(extras.young ? { sapling: take('pousse-plant'), shrub: take('pousse-arbuste') } : {}),
       });
     for (const [piece, count] of counts)

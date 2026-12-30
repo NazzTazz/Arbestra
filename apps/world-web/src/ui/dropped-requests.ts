@@ -9,8 +9,8 @@ export const grownTale = (trees: number): string =>
 /** The Oracle on trunks to cut, rotted before anyone came. */
 export const rottedTale = (trees: number): string =>
   trees > 1
-    ? `Il y avait là ${trees} troncs à finir de couper. Ils ont attendu, puis ils ont tourné en mélasse. Leur bois est perdu. J’ai goûté. Ne goûtez pas.`
-    : 'Il y avait là un tronc à finir de couper. Il a attendu, puis il a tourné en mélasse. Son bois est perdu. J’ai goûté. Ne goûtez pas.';
+    ? `Il y avait là ${trees} troncs à finir de couper. Ils ont attendu, et ce ne sont plus que des troncs pourris. Leur bois est perdu. J’ai goûté. Ne goûtez pas.`
+    : 'Il y avait là un tronc à finir de couper. Il a attendu, et ce n’est plus qu’un tronc pourri. Son bois est perdu. J’ai goûté. Ne goûtez pas.';
 
 /** The wood orders dropped, as pages of the Grimoire: one per case, reason and
  * day, however many gestures named its trees. */

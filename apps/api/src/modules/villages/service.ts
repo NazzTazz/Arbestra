@@ -2696,6 +2696,24 @@ export async function prepareWorksiteSelection(
       excluded.push({ featureId, reason: 'depleted' });
       continue;
     }
+    // Before its trees: waiting for them to grow would not bring the case any closer.
+    const eligibility = details.eligibility,
+      clearing = wood && mode === 'clear',
+      reached = clearing ? eligibility.inBuildReach : eligibility.inRange;
+    if (!reached || eligibility.protected || !eligibility.onBoundary) {
+      excluded.push({
+        featureId,
+        // Not `out-of-range`: that one offers a cartographer, who gives no right to clear.
+        reason: !reached
+          ? clearing
+            ? 'beyond-build-reach'
+            : 'out-of-range'
+          : eligibility.protected
+            ? 'protected'
+            : 'interior',
+      });
+      continue;
+    }
     const designation = wood ? designations.get(featureId) : undefined;
     const trees = wood ? await readWoodlandTrees(tx, village.worldId, featureId, null, economy.through) : null;
     // The trees this gesture would take now, in the player's order, never sorted.
@@ -2729,23 +2747,6 @@ export async function prepareWorksiteSelection(
       candidates = kept;
     }
     const treeIndices = designation ? candidates : null;
-    const eligibility = details.eligibility,
-      clearing = wood && mode === 'clear',
-      reached = clearing ? eligibility.inBuildReach : eligibility.inRange;
-    if (!reached || eligibility.protected || !eligibility.onBoundary) {
-      excluded.push({
-        featureId,
-        // Not `out-of-range`: that one offers a cartographer, who gives no right to clear.
-        reason: !reached
-          ? clearing
-            ? 'beyond-build-reach'
-            : 'out-of-range'
-          : eligibility.protected
-            ? 'protected'
-            : 'interior',
-      });
-      continue;
-    }
     const existing = await tx
       .selectFrom('extractionWorksiteTargets as t')
       .innerJoin('extractionWorksites as s', (join) =>

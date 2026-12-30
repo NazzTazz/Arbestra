@@ -310,14 +310,14 @@ it('keeps training durable and reports a survey only on its return, including it
     expect((await scienceSnapshot(tx, trained)).cartographers).toBe(1);
     await scienceCommand(tx, trained, { action: 'survey', target: { cellX: 1026, cellY: 512 }, budgetSeconds: 120 });
     let state = await scienceSnapshot(tx, trained);
-    expect(state.surveyedPlaces).toBe(0);
+    expect([state.surveyedPlaces, state.surveyed]).toEqual([0, []]);
     const mission = state.activities[0]!;
     expect(Date.parse(mission.completesAt) - Date.parse(mission.startedAt)).toBe(
       60_000 + travelDuration(mission.path, { widthCells: 2048, heightCells: 1024 }),
     );
     const returned = await finishBatch(tx, trained);
     state = await scienceSnapshot(tx, returned);
-    expect(state.surveyedPlaces).toBe(1);
+    expect([state.surveyedPlaces, state.surveyed]).toEqual([1, [{ cellX: 1026, cellY: 512 }]]);
     expect(state.cartographers).toBe(1);
     expect(state.activities).toHaveLength(0);
     expect(

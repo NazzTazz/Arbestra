@@ -154,7 +154,7 @@ const axis = (instances: GroveInstances, piece: string, i: number, k: 0 | 1 | 2)
 it('shows a single stage at a time: puddle and stump, stump, sapling, shrub, then the whole tree', () => {
   const at = (ms: number) => Date.parse(felled) + ms,
     feature = grove([state(41, 300)]),
-    pieces = ['fut', 'feuillage', 'souche', 'melasse', 'pousse-plant', 'pousse-arbuste'];
+    pieces = ['fut', 'feuillage', 'souche', 'tronc-pourri', 'pousse-plant', 'pousse-arbuste'];
   const drawn = (ms: number) => {
     const slots = groveSlots(feature, at(ms)),
       instances = new GroveInstances(slots, place, groveExtras(feature, at(ms)));
@@ -164,7 +164,7 @@ it('shows a single stage at a time: puddle and stump, stump, sapling, shrub, the
     );
   };
   expect(drawn(0)).toEqual(['fut', 'souche']);
-  expect(drawn(TRUNK_ROT_MS)).toEqual(['souche', 'melasse']);
+  expect(drawn(TRUNK_ROT_MS)).toEqual(['souche', 'tronc-pourri']);
   expect(drawn(TRUNK_GONE_MS)).toEqual(['souche']);
   expect(drawn(TRUNK_GONE_MS + SAPLING_AGE_MS)).toEqual(['pousse-plant']);
   expect(drawn(TRUNK_GONE_MS + SHRUB_AGE_MS)).toEqual(['pousse-arbuste']);
@@ -176,14 +176,16 @@ it('adds puddles and young trees only to a grove that has some, and writes the t
     // Tree 45 rots an hour after tree 41: same meshes, one tree redrawn.
     feature = grove([state(41, 300), { ...state(45, 400), workedAt: new Date(NOW).toISOString() }]),
     instances = new GroveInstances(groveSlots(feature, rot), place, groveExtras(feature, rot));
-  expect(new GroveInstances(groveSlots(feature), place, groveExtras(feature, NOW)).pieces.has('melasse')).toBe(false);
+  expect(new GroveInstances(groveSlots(feature), place, groveExtras(feature, NOW)).pieces.has('tronc-pourri')).toBe(
+    false,
+  );
   expect([...instances.pieces.keys()].filter((piece) => piece.startsWith('pousse'))).toEqual([]);
   instances.apply(() => plain);
-  expect(instances.pieces.get('melasse')).toMatchObject({ shown: 1, trees: [40, 41, 45] });
+  expect(instances.pieces.get('tronc-pourri')).toMatchObject({ shown: 1, trees: [40, 41, 45] });
   const touched = instances.apply(() => plain, groveSlots(feature, rot + 3_600_000));
   expect(instances.writes).toBe(4);
   expect(touched).toHaveLength(4);
-  expect(instances.pieces.get('melasse')!.shown).toBe(2);
+  expect(instances.pieces.get('tronc-pourri')!.shown).toBe(2);
   // Saplings: two pieces more, written for the tree that grows.
   const later = Date.parse(felled) + SAPLING_AGE_MS,
     stumps = grove([state(41, 0)]),
@@ -206,12 +208,12 @@ it('lays the puddle where the trunk lay, as long as the wood lost, flat on the s
     lying = axis(trunk, fut, trunk.pieces.get(fut as never)!.slots.indexOf(1), 1).map(
       (v) => v * trunkTop(slot.variant),
     ),
-    puddle = axis(flat, 'melasse', 1, 2);
+    puddle = axis(flat, 'tronc-pourri', 1, 2);
   for (const k of [0, 1, 2] as const) expect(puddle[k]).toBeCloseTo(lying[k]!, 5);
   expect(Math.hypot(...puddle)).toBeCloseTo(0.6 * trunkTop(slot.variant), 5);
   // On a slope, both of its sides follow the ground.
   for (const k of [0, 2] as const) {
-    const [x, y, z] = axis(slope, 'melasse', 1, k);
+    const [x, y, z] = axis(slope, 'tronc-pourri', 1, k);
     expect(y).toBeCloseTo(0.2 * x + 0.1 * z, 5);
   }
 });

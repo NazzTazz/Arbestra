@@ -150,6 +150,7 @@ import { GroveInstances, type Slope, type TreeLook } from './grove-instances';
 import { GroveStages, WoodClock } from './grove-stages';
 import { GroveTrunkIndex } from './grove-trunks';
 import { changedCases, queuedMode, woodQueue, type WoodQueue } from './wood-queue';
+import { WoodReach } from './wood-reach';
 import { LongPress, treesAlongSegment, type GestureTree } from './wood-gesture';
 import { VillageRoads } from './village-roads';
 import { setSceneNight, VillageBraziers } from './village-braziers';
@@ -190,6 +191,8 @@ const gestureTree = (featureId: string, slot: GroveSlot): GestureTree => ({
 export interface HarvestTree {
   featureId: string;
   treeIndex: number | null;
+  /** Too far to cut until its place is surveyed: designates nothing; a tap opens its sheet, a swipe never does. */
+  far?: 'tap' | 'swipe' | null;
 }
 /** A tree of a grove sheet: its state and what the village's queue does with it. */
 export interface GroveTreeRow {
@@ -388,6 +391,7 @@ export class BabylonVillageScene {
   readonly #groveCells = new Map<string, Set<string>>();
   /** The village's wood queue (worksite targets), and the worksites it was read from. */
   #woodQueue: WoodQueue = new Map();
+  readonly #woodReach = new WoodReach();
   #woodQueueSource: VillageState['village']['worksites'] | null = null;
   /** Wood tool mode: what a designated tree is for, and which trees are offered. */
   #woodMode: HarvestMode = 'cut';
@@ -916,6 +920,8 @@ export class BabylonVillageScene {
     lastPoint: Cell | null;
     /** Harvest: something designated yet (a tap at release, a swipe once it moves). */
     started?: boolean;
+    /** The press has moved: a swipe, no longer a tap. */
+    swipe?: boolean;
     /** Harvest: the tree under the press. */
     firstTree?: GestureTree | null;
   } | null = null;
@@ -1119,6 +1125,7 @@ export class BabylonVillageScene {
       if (this.#longPress.fired) return;
       if (!this.#pointerDown.started) {
         if (!this.#longPress.move(event.clientX, event.clientY)) return;
+        this.#pointerDown.swipe = true;
         this.#beginHarvest();
       }
       this.#continueHarvest(event);
@@ -1355,10 +1362,8 @@ export class BabylonVillageScene {
     const tree = gesture.firstTree && this.#designatable(gesture.firstTree) ? gesture.firstTree : null;
     if (tree) {
       this.#harvestVisited.add(`tree:${tree.featureId}:${tree.slot}`);
-      this.#onGardenHarvest(this.#groveCell(tree.featureId) ?? gesture.first, true, false, {
-        featureId: tree.featureId,
-        treeIndex: tree.treeIndex,
-      });
+      const cell = this.#groveCell(tree.featureId) ?? gesture.first;
+      this.#onGardenHarvest(cell, true, false, this.#harvestTree(tree, cell));
     } else this.#onGardenHarvest(gesture.first, true);
   }
 
@@ -1394,10 +1399,14 @@ export class BabylonVillageScene {
     this.#pointerDown!.lastPoint = last;
   }
 
-  /** Whether the wood tool can take this tree now: cutting, a tree with wood free; clearing, anything still there. */
+  /**
+   * Whether the wood tool can take this tree now: cutting, a tree with wood free; clearing, anything
+   * still there. Never in unknown lands nor out of reach, where no ring shows either.
+   */
   #designatable(tree: GestureTree): boolean {
-    const slot = this.#groves.get(tree.featureId)?.instances.slots[tree.slot];
-    if (!slot) return false;
+    const grove = this.#groves.get(tree.featureId),
+      slot = grove?.instances.slots[tree.slot];
+    if (!slot || !grove?.feature.deposit || this.#woodReach.tier(grove.feature, this.#woodMode) === 'out') return false;
     return this.#woodMode === 'cut'
       ? (slot.state === 'standing' || slot.state === 'felled') && slot.available > 0
       : slot.state !== 'removed';
@@ -1407,7 +1416,15 @@ export class BabylonVillageScene {
     if (this.#harvestVisited.has(key) || !this.#designatable(tree)) return;
     this.#harvestVisited.add(key);
     const cell = this.#groveCell(tree.featureId);
-    if (cell) this.#onGardenHarvest(cell, false, false, { featureId: tree.featureId, treeIndex: tree.treeIndex });
+    if (cell) this.#onGardenHarvest(cell, false, false, this.#harvestTree(tree, cell));
+  }
+  #harvestTree({ featureId, treeIndex }: GestureTree, cell: Cell) {
+    const far = this.#woodReach.tier(cell, this.#woodMode) === 'survey';
+    return {
+      featureId,
+      treeIndex,
+      far: far ? (this.#pointerDown?.swipe ? ('swipe' as const) : ('tap' as const)) : null,
+    };
   }
   #groveCell(featureId: string): Cell | null {
     const feature = this.#groves.get(featureId)?.feature;
@@ -1632,6 +1649,7 @@ export class BabylonVillageScene {
         leisureVersion: () => this.#villageGroundKey(),
         stepBudgetMs: 1,
         fellTree: (featureId, _near, lotId) => this.#fellTree(featureId, lotId),
+        removalSpot: (featureId, lotId) => this.#removalSpot(featureId, lotId),
         stageFree: (point, radius) => this.#stageFree(point, radius, workerSpatial),
         walkFactor: () => this.#walkFactor(),
         releaseTree: (lotId) => this.#releaseTree(lotId),
@@ -2420,6 +2438,7 @@ export class BabylonVillageScene {
       this.#state = state;
       this.#store!.observe(state);
       this.#observeWoodQueue(state.village.worksites);
+      this.#woodReach.observe(state);
       this.#showTravel = showTravelPaths;
       this.#selectedRoute = selectedRouteId;
       this.#torusOverview?.setGlobalModel(this.#globalModelAvailable());
@@ -2973,6 +2992,7 @@ export class BabylonVillageScene {
         mode: this.#woodMode,
         at: this.#woodNow(),
         queued: (id, treeIndex) => queuedMode(this.#woodQueue, id, treeIndex),
+        reach: (cell, mode) => this.#woodReach.tier(cell, mode),
       },
     });
     this.#resourceHalos.setAvailable(cells);
@@ -3826,6 +3846,20 @@ export class BabylonVillageScene {
       // A lot takes reserved / 500 of a tree.
       share: WOOD_PER_TREE,
     };
+  }
+  /** Foot of the stump, puddle or young tree a removal lot takes out. */
+  #removalSpot(featureId: string, lotId: string): { x: number; z: number } | null {
+    if (!this.#space || !this.#store) return null;
+    const grove = this.#groves.get(featureId);
+    const feature = grove?.feature ?? this.#store.naturalFeatures().find((f) => f.id === featureId);
+    const named = this.#state?.village.extractions.find((e) => e.id === lotId)?.treeIndex ?? null;
+    if (!feature || named === null) return null;
+    const slot = (grove?.instances.slots ?? groveSlots(feature, this.#woodNow())).find((s) => s.treeIndex === named);
+    if (!slot) return null;
+    const size = this.#store.world.chunkSize,
+      anchor = { cellX: Math.floor(feature.cellX / size) * size, cellY: Math.floor(feature.cellY / size) * size },
+      { x, z } = this.#slotPlacement(slot, anchor, 0);
+    return { x, z };
   }
   /** Grove trunks of the villagers' local way, by cell (grove-trunks.ts): a removed stump leaves it. */
   get #trunks(): GroveTrunkIndex {

@@ -19,7 +19,7 @@ import kit from './tree-kit.json';
  * server sends dates: the stage is read at an instant of its clock (`at`, epoch
  * ms), never at this machine's. Pure; the same for every player.
  */
-export type TreePiece = keyof typeof kit.pieces | 'melasse';
+export type TreePiece = keyof typeof kit.pieces | 'tronc-pourri';
 export type TreeVariant = keyof typeof kit.trunkTop;
 export type StumpPiece = 'souche-a' | 'souche-b';
 export const isStumpPiece = (piece: TreePiece): piece is StumpPiece => piece === 'souche-a' || piece === 'souche-b';
@@ -239,8 +239,8 @@ const decoded = new Map<TreePiece, VertexData>();
 export function treePieceData(name: TreePiece): VertexData {
   const cached = decoded.get(name);
   if (cached) return cached;
-  const { positions: at, colors: tones } = name === 'melasse' ? puddlePiece() : kit.pieces[name],
-    unit = name === 'melasse' ? { position: 1, color: 1 } : kit.units,
+  const { positions: at, colors: tones } = name === 'tronc-pourri' ? puddlePiece() : kit.pieces[name],
+    unit = name === 'tronc-pourri' ? { position: 1, color: 1 } : kit.units,
     count = at.length / 3;
   const positions = new Float32Array(count * 3),
     colors = new Float32Array(count * 4),
