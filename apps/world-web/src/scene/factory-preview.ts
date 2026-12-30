@@ -20,6 +20,8 @@ import {
   type BuildingRecipe,
 } from './building-plan';
 import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildTownHallBelfry } from './town-hall-belfry';
+import { HALL_PAINTS, type HallPaint } from './painted-boards';
 import { buildBarracks } from './barracks-factory';
 import { buildStonemason } from './stonemason-factory';
 import { SAWMILL_LEVELS, buildSawmill } from './sawmill-factory';
@@ -244,6 +246,25 @@ async function openWorkshop() {
     }
     return group;
   }
+  /** The proposed town hall of one level in each paint, to choose it side by side. */
+  function showBelfries(level: 1 | 2, turn: number) {
+    footprint?.dispose(false, false);
+    footprint = null;
+    canvas.dataset.footprint = '1x2';
+    const group = new Mesh('workshop-belfries', scene);
+    (Object.keys(HALL_PAINTS) as HallPaint[]).forEach((paint, index) => {
+      const lot = new Mesh(`workshop-belfry-${paint}`, scene),
+        across = (index - 1) * 5.2;
+      lot.parent = group;
+      lot.position.set(across * Math.cos(Math.PI / 6), 0, across / 2);
+      buildFootprintGrid(scene, lot, 1, 2, 1);
+      const building = new Mesh('belfry', scene);
+      building.parent = lot;
+      building.rotation.y = (turn * Math.PI) / 2;
+      buildTownHallBelfry(building, kit, level, paint);
+    });
+    return group;
+  }
   const choice = (id: string) => (document.getElementById(id) as HTMLSelectElement).value;
   function render() {
     canvas.dataset.ready = 'false';
@@ -253,7 +274,7 @@ async function openWorkshop() {
       works = choice('phase') === 'works',
       turn = Number(choice('turn'));
     // A sawmill has no still picture of its works: they are animated, in the village.
-    (document.getElementById('phase') as HTMLSelectElement).disabled = name === 'sawmill';
+    (document.getElementById('phase') as HTMLSelectElement).disabled = name === 'sawmill' || name.startsWith('belfry-');
     resetResourceIcon();
     accessControls.hidden =
       name.startsWith('resource:') ||
@@ -261,7 +282,8 @@ async function openWorkshop() {
       name.startsWith('university-') ||
       name === 'barracks' ||
       name === 'stonemason' ||
-      name === 'sawmill';
+      name === 'sawmill' ||
+      name.startsWith('belfry-');
     (document.getElementById('access-secondary') as HTMLInputElement).disabled = name === 'wall';
     if (name.startsWith('resource:')) {
       const code = name.slice(9);
@@ -380,6 +402,20 @@ async function openWorkshop() {
       camera.setTarget(new Vector3(-0.9, 0.9, -0.5), false, false, true);
       return;
     }
+    if (name.startsWith('belfry-')) {
+      const level = name === 'belfry-1' ? 1 : 2;
+      root = showBelfries(level, turn);
+      const meshes = root.getChildMeshes().filter((m) => m.getTotalVertices() > 0),
+        vertices = meshes.reduce((n, m) => n + m.getTotalVertices(), 0);
+      document.getElementById('budget')!.textContent = `Proposition · ${Object.values(HALL_PAINTS)
+        .map(({ label }) => label)
+        .join(' · ')} · ${Math.round(vertices / 3).toLocaleString('fr')} sommets par bâtiment`;
+      canvas.dataset.vertices = String(vertices);
+      canvas.dataset.meshes = String(meshes.length);
+      camera.radius = level === 1 ? 17 : 23;
+      camera.setTarget(new Vector3(0, level === 1 ? 2.4 : 3.8, 0), false, false, true);
+      return;
+    }
     if (name === 'stonemason') {
       showFootprint(2, 2, turn);
       root = new Mesh('workshop-stonemason', scene);
@@ -495,6 +531,12 @@ async function openWorkshop() {
   hall2Option.value = 'hall-2';
   hall2Option.textContent = 'Hôtel de ville · niveau 2 · marché';
   document.querySelector('#recipe option')!.after(hall2Option);
+  for (const level of [2, 1]) {
+    const option = document.createElement('option');
+    option.value = `belfry-${level}`;
+    option.textContent = `Hôtel de ville · niveau ${level} · proposition au beffroi`;
+    hall2Option.after(option);
+  }
   const barracksOption = document.createElement('option');
   barracksOption.value = 'barracks';
   barracksOption.textContent = 'Caserne · cour d’entraînement';
@@ -514,7 +556,7 @@ async function openWorkshop() {
     document.getElementById('recipe')!.append(option);
   }
   (document.getElementById('recipe') as HTMLSelectElement).value = 'university-1';
-  if (['stonemason', 'sawmill', 'hall', 'hall-2'].includes(query.get('recipe') ?? ''))
+  if (['stonemason', 'sawmill', 'hall', 'hall-2', 'belfry-1', 'belfry-2'].includes(query.get('recipe') ?? ''))
     (document.getElementById('recipe') as HTMLSelectElement).value = query.get('recipe')!;
   if (query.get('domain') === 'infrastructure') {
     accessControls.hidden = true;
