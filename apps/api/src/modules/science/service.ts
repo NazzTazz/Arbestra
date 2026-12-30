@@ -46,6 +46,7 @@ import {
   voyageView,
 } from './visits.js';
 import { planFatigue, reachStageAt, sleepsUntil, sleptMs } from './stages.js';
+import { reachedSmoke, smokeOf, smokeView } from './smoke.js';
 import { sciencePath, type ScienceWorld } from './navigation.js';
 import { travelDuration } from '@arbestra/contracts';
 import { refineVillagePath } from '../villages/service.js';
@@ -88,7 +89,7 @@ export async function lockScience(tx: Transaction<Database>, economy: VillageEco
   return { village, science, accountId: village.ownerAccountId };
 }
 
-async function levelsFor(tx: Transaction<Database>, worldId: string, accountId: string): Promise<Mastery> {
+export async function levelsFor(tx: Transaction<Database>, worldId: string, accountId: string): Promise<Mastery> {
   const rows = await tx
     .selectFrom('sciencePrograms')
     .select(['discipline', 'level'])
@@ -503,7 +504,12 @@ export async function completeScienceAt(tx: Transaction<Database>, economy: Vill
       if (
         visited.has(key({ cellX: other.anchorCellX, cellY: other.anchorCellY })) ||
         // The traveller tells who received it.
-        (visit?.status === 'arrived' && visit.hostVillageId === other.id)
+        (visit?.status === 'arrived' && visit.hostVillageId === other.id) ||
+        // It went to the end of the smoke, received or not; a recalled one has nothing surveyed,
+        // and one that turned back before the neighbour's has not seen it.
+        (activity.smokeVillageId === other.id &&
+          activity.surveyCells.length > 0 &&
+          reachedSmoke(activity.surveyCells[0]!, { cellX: other.anchorCellX, cellY: other.anchorCellY }, village))
       ) {
         const blocks = await readVillageExteriorBlocks(tx, world, [other.id]);
         await tx
@@ -581,6 +587,7 @@ async function startActivity(
     provisions?: number | undefined;
     /** Sleeps on the way: any energy is enough to leave. */
     rests?: boolean | undefined;
+    smokeVillageId?: string | undefined;
   },
 ) {
   const cohorts = await materializeCohorts(tx, economy.worldId, economy.villageId, economy.through);
@@ -615,6 +622,7 @@ async function startActivity(
       transportMs: input.transportMs ?? null,
       offering: input.offering ? JSON.stringify(input.offering) : null,
       provisions: input.provisions ?? 0,
+      smokeVillageId: input.smokeVillageId ?? null,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
@@ -817,6 +825,8 @@ export async function scienceCommand(
   economy: VillageEconomy,
   command: ScienceCommand,
   preparedPath?: TravelCell[],
+  /** The neighbour a followed smoke leads to, chosen by the server. */
+  smokeVillageId?: string,
 ) {
   const { village, accountId } = await initializeKnowledge(tx, economy),
     levels = await levelsFor(tx, economy.worldId, accountId);
@@ -977,6 +987,7 @@ export async function scienceCommand(
       offering,
       provisions: command.provisions,
       rests: command.restOnTheWay,
+      smokeVillageId,
     });
     if (!activityId)
       throw new HttpError(
@@ -990,7 +1001,12 @@ export async function scienceCommand(
     if (offering) await takeOffering(tx, economy, offering);
     if (command.provisions) await takeOffering(tx, economy, [{ resourceCode: 'carrot', amount: command.provisions }]);
     if (command.stopAtNeighbours)
-      await planVisit(tx, economy, accountId, village, { activityId, outward, transportMs });
+      await planVisit(tx, economy, accountId, village, {
+        activityId,
+        outward,
+        transportMs,
+        hostVillageId: smokeVillageId,
+      });
     if (command.restOnTheWay)
       await planFatigue(
         tx,
@@ -1127,7 +1143,8 @@ export async function scienceSnapshot(
       .orderBy('startedAt')
       .execute();
     const camps = await readCamps(tx, economy.worldId, expeditionIds(activities)),
-      voyages = await readVoyages(tx, economy.worldId, accountId, economy.through);
+      voyages = await readVoyages(tx, economy.worldId, accountId, economy.through),
+      smoke = await smokeOf(tx, economy, economy.through);
     const campuses = await tx
       .selectFrom('buildings')
       .innerJoin('villages', 'villages.id', 'buildings.villageId')
@@ -1233,6 +1250,7 @@ export async function scienceSnapshot(
         observedAt: r.observedAt.toISOString(),
       })),
       ...(voyages.length ? { voyages } : {}),
+      ...(smoke ? { smoke: smokeView(smoke) } : {}),
     };
   });
 }

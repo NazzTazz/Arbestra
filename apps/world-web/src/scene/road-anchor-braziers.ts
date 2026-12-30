@@ -12,7 +12,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { brazierMasonry, VillageBraziers, type BrazierPoint } from './village-braziers';
+import { brazierMasonry, VillageBraziers, type BrazierEntry } from './village-braziers';
 import type { WorldSpace } from './world-space';
 
 type Cell = { cellX: number; cellY: number };
@@ -29,8 +29,9 @@ const LEGACY_OVERLAP = 2;
  * existing fire service (instanced masonry, bounded particles and clustered
  * lights). A state change diffs the accessories by vertex: only the fires of
  * changed anchors are created or disposed; a ground or origin change moves the
- * existing fires. Until S3, an anchor whose position holds a legacy fire
- * (automatic brazier of the stroke plan or legacy equipment) is not drawn twice.
+ * existing fires, and a fire whose ground is retired sleeps until it returns.
+ * Until S3, an anchor whose position holds a legacy fire (automatic brazier of
+ * the stroke plan or legacy equipment) is not drawn twice.
  */
 export class RoadAnchorBraziers {
   readonly fires: VillageBraziers;
@@ -70,20 +71,19 @@ export class RoadAnchorBraziers {
       this.#world = world;
     }
     this.#ground = placement;
-    const points: BrazierPoint[] = [];
+    const points: BrazierEntry[] = [];
     for (const v of this.#views) {
-      const height = ground(v.vertexX - 0.5, v.vertexY - 0.5);
-      if (height === null) continue;
-      const p = space.project({ cellX: v.vertexX - 0.5, cellY: v.vertexY - 0.5 });
-      points.push({
-        x: p.x,
-        // Above the road tiles, laid 2 cm over the highest sampled ground point.
-        y: height + 0.03,
-        z: p.z,
-        seed: ((v.vertexX * 13 + v.vertexY * 7) % 97) / 97,
+      const height = ground(v.vertexX - 0.5, v.vertexY - 0.5),
+        seed = ((v.vertexX * 13 + v.vertexY * 7) % 97) / 97,
         // Not an equipment id: anchor fires are not picked by the legacy tools.
-        renderKey: `anchor:${v.vertexX}:${v.vertexY}`,
-      });
+        renderKey = `anchor:${v.vertexX}:${v.vertexY}`;
+      if (height === null) {
+        points.push({ renderKey, seed, asleep: true });
+        continue;
+      }
+      const p = space.project({ cellX: v.vertexX - 0.5, cellY: v.vertexY - 0.5 });
+      // Above the road tiles, laid 2 cm over the highest sampled ground point.
+      points.push({ x: p.x, y: height + 0.03, z: p.z, seed, renderKey });
     }
     const before = this.fires.stats.created + this.fires.stats.removed;
     this.fires.updatePoints(points);

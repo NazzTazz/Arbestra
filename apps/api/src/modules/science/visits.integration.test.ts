@@ -6,6 +6,7 @@ import {
   type ExpeditionIntent,
   type Offering,
   type RouteQuery,
+  type RouteResult,
   type Visitor,
   type VisitorCommand,
 } from '@arbestra/contracts';
@@ -15,8 +16,9 @@ import type { Database } from '../../database/schema.js';
 import { testDatabaseUrl } from '../../database/test-environment.js';
 import { beginVillageEconomy, reconcileVillageEconomy } from '../villages/reconcile-economy.js';
 import { navigationRevision } from '../navigation/context.js';
-import { acquireExpedition, finaliseExpedition, receiveExpedition } from './expeditions.js';
-import { scienceCommand, scienceSnapshot } from './service.js';
+import { acquireExpedition, ExpeditionCoordinator, finaliseExpedition, receiveExpedition } from './expeditions.js';
+import { LOST_SMOKE_MS, SMOKE_BUDGET_SECONDS, reachedSmoke, smokeOf } from './smoke.js';
+import { admitScience, scienceCommand, scienceSnapshot } from './service.js';
 import { worldActivePaths } from '../villages/infrastructure.js';
 import { constructBuildingArea } from '../villages/legacy-commands.fixture.js';
 import { readPrivateScopeSnapshot } from '../villages/sync-v2-readers.js';
@@ -293,6 +295,7 @@ beforeEach(async () => {
   // The places seen stay: thousands of rows, that no test reads.
   await db.deleteFrom('scienceVisits').where('worldId', '=', world).execute();
   await db.deleteFrom('scienceVillageReports').where('worldId', '=', world).execute();
+  await db.updateTable('playerScience').set({ lostSmokes: '{}' }).where('worldId', '=', world).execute();
   await db
     .updateTable('scienceActivities')
     .set({ status: 'completed', completedAt: new Date() })
@@ -685,25 +688,28 @@ describe.sequential('an expedition that sleeps on the way', () => {
     expect(await stock(traveller)).toMatchObject(FULL);
   });
 
-  it('no longer forbids building across its way once it stopped at a neighbour', async () => {
-    const id = await depart(traveller, { stopAtNeighbours: true }),
-      paths = () => db.transaction().execute((tx) => worldActivePaths(tx, world));
-    expect(await paths()).toHaveLength(1);
-    const place = () =>
-      constructBuildingArea(
-        db,
-        traveller.account,
-        slug,
-        traveller.village,
-        'dwelling',
-        { cellX: 10, cellY: 8 },
-        [{ cellX: 10, cellY: 8 }],
-        null,
-      );
-    await expect(place()).rejects.toMatchObject({ code: 'ENGAGED_PASSAGE' });
+  it('forbids no work across its way, before its stop at a neighbour either (Tristan, 30 December)', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true });
+    expect((await visitOf(id))!.status).toBe('planned');
+    // What roads, braziers and terrain edits read: the convoys of the world, no expedition.
+    expect(await db.transaction().execute((tx) => worldActivePaths(tx, world))).toEqual([]);
+    await constructBuildingArea(
+      db,
+      traveller.account,
+      slug,
+      traveller.village,
+      'dwelling',
+      { cellX: 10, cellY: 8 },
+      [{ cellX: 10, cellY: 8 }],
+      null,
+    );
+    // The journey goes on as admitted, across the house: camp, then home.
     await reach(traveller, (await visitOf(id))!.arrivesAt);
-    expect(await paths()).toEqual([]);
-    await place();
+    expect((await visitOf(id))!.status).not.toBe('planned');
+    for (let pass = 0; pass < 4 && (await activityOf(id)).status === 'in-progress'; pass++)
+      await reach(traveller, (await activityOf(id)).completesAt);
+    expect(await activityOf(id)).toMatchObject({ status: 'completed' });
+    expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null, activity: 'idle' });
   });
 });
 
@@ -1244,5 +1250,240 @@ describe.sequential('the order of an expedition with an offering', () => {
     ).rejects.toThrow('injected after the debit');
     expect(await stock(traveller)).toMatchObject(FULL);
     expect(await db.selectFrom('scienceVisits').select('id').where('worldId', '=', world).execute()).toEqual([]);
+  });
+});
+
+describe.sequential('the smoke of a neighbour never met', () => {
+  const snapshot = async (who: Traveller, through?: Date) =>
+    db.transaction().execute(async (tx) => scienceSnapshot(tx, await economyAt(tx, who, through), true));
+  const smokeAt = (who: Traveller, through = new Date()) =>
+    smokeOf(db, { worldId: world, villageId: who.village }, through);
+  const meet = (who: Traveller, villageId: string) =>
+    db
+      .insertInto('scienceVillageReports')
+      .values({
+        worldId: world,
+        accountId: who.account,
+        villageId,
+        name: 'Known',
+        anchorCellX: 1,
+        anchorCellY: 1,
+        observedAt: new Date(),
+        blocks: '[]',
+      })
+      .execute();
+  const ask = (who: Traveller, options: Partial<ExpeditionIntent> = {}) =>
+    receiveExpedition(db, who.account, slug, who.village, {
+      commandId: randomUUID(),
+      action: 'explore',
+      target: { cellX: 8, cellY: who.y },
+      budgetSeconds: 86_400,
+      restOnTheWay: true,
+      stopAtNeighbours: true,
+      followSmoke: true,
+      ...options,
+    });
+  const receiptOf = async (commandId: string) =>
+    (
+      await db
+        .selectFrom('expeditionSubmissions')
+        .select('receipt')
+        .where('commandId', '=', commandId)
+        .executeTakeFirstOrThrow()
+    ).receipt;
+  /** The real preparation, or one whose route search ends as told. */
+  async function prepare(result?: Extract<RouteResult, { kind: 'unreachable' | 'budget-exceeded' }>) {
+    const coordinator = result
+      ? new ExpeditionCoordinator(db, {
+          available: 1,
+          run: async (build) => {
+            await build({ contexts: new Set(), sources: new Set() });
+            return result;
+          },
+          close: async () => {},
+        })
+      : new ExpeditionCoordinator(db, undefined, (error) => {
+          throw error;
+        });
+    try {
+      await coordinator.process((await acquireExpedition(db))!);
+    } finally {
+      await coordinator.close();
+    }
+  }
+
+  // Its surroundings are known before any departure, as in the game: too long for an admission.
+  beforeAll(() =>
+    db.transaction().execute(async (tx) => {
+      await admitScience(tx, await economyAt(tx, traveller));
+    }),
+  );
+
+  it('tells a direction and nothing else, from the nearest neighbour never met', async () => {
+    // The other traveller is twenty cells away, down the map; the host is further.
+    const { smoke } = await snapshot(traveller);
+    expect(smoke).toEqual({ direction: 4, underway: false });
+    await meet(traveller, other.village);
+    expect((await snapshot(traveller)).smoke).toEqual({ direction: 1, underway: false });
+    await meet(traveller, host.village);
+    expect(await snapshot(traveller)).not.toHaveProperty('smoke');
+  });
+
+  it('is followed to the neighbour, met at the return, and gives way to the next one', async () => {
+    const { commandId } = await ask(traveller);
+    await prepare();
+    const receipt = await receiptOf(commandId);
+    expect(receipt).toMatchObject({ status: 'admitted', requestedTarget: { cellX: 8, cellY: 8 } });
+    expect(JSON.stringify(receipt)).not.toContain(other.village);
+    const id = (receipt as { activityId: string }).activityId;
+    expect(await visitOf(id)).toMatchObject({ status: 'planned', hostVillageId: other.village });
+    const seen = await snapshot(traveller);
+    expect(seen.smoke).toEqual({ direction: 4, underway: true });
+    expect(JSON.stringify(seen)).not.toContain(other.village);
+    // One cartographer per smoke.
+    const again = await ask(traveller);
+    await prepare();
+    expect(await receiptOf(again.commandId)).toMatchObject({ status: 'rejected', code: 'SMOKE_FOLLOWED' });
+    const { arrivesAt } = (await visitOf(id))!;
+    await reach(traveller, arrivesAt);
+    const home = (await activityOf(id)).completesAt;
+    await reach(traveller, home);
+    const back = await snapshot(traveller, at(home, 1000));
+    expect(back.villageReports.map((report) => report.villageId)).toEqual([other.village]);
+    expect(back.smoke).toEqual({ direction: 1, underway: false });
+  });
+
+  it('meets a neighbour even without stopping, but not when recalled on the way', async () => {
+    const first = await ask(traveller, { stopAtNeighbours: false });
+    await prepare();
+    const recalled = ((await receiptOf(first.commandId)) as { activityId: string }).activityId;
+    await recall(traveller, recalled, at((await activityOf(recalled)).startedAt, 2000));
+    const early = (await activityOf(recalled)).completesAt;
+    await reach(traveller, early);
+    expect(await snapshot(traveller, early)).toMatchObject({
+      villageReports: [],
+      smoke: { direction: 4, underway: false },
+    });
+    await db.updateTable('populationCohorts').set({ energy: 10 }).where('id', '=', traveller.cohort).execute();
+    const second = await ask(traveller, { stopAtNeighbours: false });
+    // The village went ahead of the clock: the preparation starts from there.
+    await prepare();
+    const receipt = await receiptOf(second.commandId);
+    expect(receipt).toMatchObject({ status: 'admitted' });
+    const { completesAt } = await activityOf((receipt as { activityId: string }).activityId);
+    await reach(traveller, completesAt);
+    expect((await snapshot(traveller, completesAt)).villageReports).toHaveLength(1);
+  });
+
+  it('is lost for a week when no way leads there, and the next one shows', async () => {
+    const { commandId } = await ask(traveller);
+    // The search went through the land around before it gave up: the village is not the one walled in.
+    await prepare({ kind: 'unreachable', reason: 'no-path', visited: 50_000 });
+    expect(await receiptOf(commandId)).toMatchObject({ status: 'failed', code: 'SMOKE_LOST' });
+    expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null });
+    expect(await smokeAt(traveller)).toMatchObject({ villageId: host.village });
+    expect(await smokeAt(traveller, at(new Date(), LOST_SMOKE_MS + 60_000))).toMatchObject({
+      villageId: other.village,
+    });
+  });
+
+  const hallOf = async (who: Traveller) => {
+    const { anchorCellX: cellX, anchorCellY: cellY } = await db
+      .selectFrom('villages')
+      .select(['anchorCellX', 'anchorCellY'])
+      .where('id', '=', who.village)
+      .executeTakeFirstOrThrow();
+    return { cellX, cellY };
+  };
+  const lostSmokes = async () =>
+    (
+      await db.selectFrom('playerScience').select('lostSmokes').where('accountId', '=', traveller.account).execute()
+    ).map((row) => row.lostSmokes);
+
+  it('is followed to its end whatever budget the order carries: a short one met the neighbour from afar', async () => {
+    // Seventy seconds: the survey and five of walk, the neighbour is more than fifteen away.
+    const { commandId } = await ask(traveller, { stopAtNeighbours: false, budgetSeconds: 70 });
+    const stored = await db
+      .selectFrom('expeditionSubmissions')
+      .select('request')
+      .where('commandId', '=', commandId)
+      .executeTakeFirstOrThrow();
+    expect(stored.request.budgetSeconds).toBe(SMOKE_BUDGET_SECONDS);
+    // The same order again is the same order, whatever budget it repeats.
+    expect(
+      await receiveExpedition(db, traveller.account, slug, traveller.village, { ...stored.request, budgetSeconds: 60 }),
+    ).toMatchObject({ commandId, status: 'pending' });
+    // An order received before that, with the budget of its sender: admitted as any other smoke.
+    await db
+      .updateTable('expeditionSubmissions')
+      .set({ request: JSON.stringify({ ...stored.request, budgetSeconds: 70 }) })
+      .where('commandId', '=', commandId)
+      .execute();
+    await prepare();
+    const receipt = await receiptOf(commandId);
+    expect(receipt).toMatchObject({ status: 'admitted' });
+    const trip = await activityOf((receipt as { activityId: string }).activityId),
+      size = { widthCells: 128, heightCells: 128 };
+    expect(trip.completesAt.getTime() - trip.startedAt.getTime()).toBeGreaterThan(70_000);
+    expect(reachedSmoke(trip.surveyCells[0]!, await hallOf(other), size)).toBe(true);
+    expect(reachedSmoke(trip.surveyCells[0]!, await hallOf(traveller), size)).toBe(false);
+  });
+
+  it('meets nobody when it turned back before the neighbour, and the smoke stays', async () => {
+    const { commandId } = await ask(traveller, { stopAtNeighbours: false });
+    await prepare();
+    const id = ((await receiptOf(commandId)) as { activityId: string }).activityId,
+      { pathCells, completesAt } = await activityOf(id);
+    // As an order cut short by its budget was admitted: its survey a few steps from home.
+    const early = pathCells.find(
+      (cell, index) => index >= 2 && Number.isInteger(cell.cellX) && Number.isInteger(cell.cellY),
+    )!;
+    expect(reachedSmoke(early, await hallOf(other), { widthCells: 128, heightCells: 128 })).toBe(false);
+    await db
+      .updateTable('scienceActivities')
+      .set({ surveyCells: sql`${JSON.stringify([early])}::jsonb` })
+      .where('id', '=', id)
+      .execute();
+    await reach(traveller, completesAt);
+    expect(await snapshot(traveller, at(completesAt, 1000))).toMatchObject({
+      villageReports: [],
+      smoke: { direction: 4, underway: false },
+    });
+  });
+
+  it('stays when the search ran out of time or of nodes, or when the village itself is walled in', async () => {
+    for (const [result, code] of [
+      // A busy server, a cold context.
+      [{ kind: 'budget-exceeded', visited: 4096 }, 'ROUTE_BUDGET_EXCEEDED'],
+      // A larger world: every node the search may visit is no proof either.
+      [{ kind: 'budget-exceeded', visited: 262_144 }, 'ROUTE_BUDGET_EXCEEDED'],
+      // A house before the door of the town hall: no start is practicable.
+      [{ kind: 'unreachable', reason: 'endpoints', visited: 0, missing: 'starts' }, 'DESTINATION_UNREACHABLE'],
+      // A yard closed further: the search ends within its walls.
+      [{ kind: 'unreachable', reason: 'no-path', visited: 40 }, 'DESTINATION_UNREACHABLE'],
+    ] as const) {
+      const { commandId } = await ask(traveller);
+      await prepare(result);
+      expect(await receiptOf(commandId), JSON.stringify(result)).toMatchObject({ code });
+      expect(await lostSmokes(), JSON.stringify(result)).toEqual([{}]);
+      expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null });
+      expect(await smokeAt(traveller)).toMatchObject({ villageId: other.village, underway: false });
+    }
+    // No place to stand around the neighbour: that one is out of reach.
+    const walled = await ask(traveller);
+    await prepare({ kind: 'unreachable', reason: 'endpoints', visited: 0, missing: 'goals' });
+    expect(await receiptOf(walled.commandId)).toMatchObject({ status: 'failed', code: 'SMOKE_LOST' });
+    expect(await smokeAt(traveller)).toMatchObject({ villageId: host.village });
+  });
+
+  it('is only followed with Geography 2', async () => {
+    const levels = db.updateTable('sciencePrograms').where('worldId', '=', world).where('code', '=', 'geography-2');
+    await levels.set({ acquiredAt: null }).execute();
+    try {
+      await expect(ask(traveller)).rejects.toMatchObject({ code: 'GEOGRAPHY_REQUIRED' });
+      expect((await snapshot(traveller)).smoke).toBeDefined();
+    } finally {
+      await levels.set({ acquiredAt: new Date() }).execute();
+    }
   });
 });

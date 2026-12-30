@@ -23,6 +23,7 @@ export class VillageRoads {
   #alpha = 1;
   constructor(scene: Scene) {
     this.#renderer = new InfrastructureRenderer(scene, true);
+    this.#renderer.onSlice = () => this.#dress();
   }
   update(
     signature: string,
@@ -83,6 +84,14 @@ export class VillageRoads {
       [],
       { followTerrain, groundIdentity, ...(groundCellIdentity ? { groundCellIdentity } : {}) },
     );
+    this.#dress();
+  }
+  /** One slice of the paths still waiting since their ground came back; true when none is left. */
+  advance(budget?: number): boolean {
+    return this.#renderer.advance(budget);
+  }
+  /** The renderer's meshes, whether laid by an update or by a later slice, take the paths' names and fade. */
+  #dress(): void {
     for (const mesh of this.#renderer.meshes)
       mesh.name = mesh.material?.name === 'infrastructure-border' ? 'village-road-curbs' : 'village-road-paved';
     this.show(this.#alpha);

@@ -4,7 +4,7 @@ import { clientTime, setStatisticsEnabled, statisticsEnabled, subscribeStatistic
 import { devToolsEnabled } from './dev/dev-tools';
 import { registerMeasureHost } from './dev/measure-runner';
 import { useExpeditions } from './ui/use-expeditions';
-import { cartographerOffer, wayText, departureNews, returnNews } from './ui/cartographer';
+import { cartographerOffer, smokeOffer, wayText, departureNews, returnNews } from './ui/cartographer';
 import { useHarvestTool } from './ui/use-harvest-tool';
 import { automaticRouteDrawer, reconcileVillageSnapshot } from '@arbestra/contracts';
 import { HarvestFeedbackLayer } from './ui/HarvestFeedback';
@@ -55,6 +55,8 @@ import { previewExploitation } from './api/client';
 import type { ExploitationRequest, ExploitationPreview } from '@arbestra/contracts';
 import { type GameNotification } from './ui/NotificationStack';
 import { OracleJournal } from './ui/OracleJournal';
+import { SmokeBadge, SmokePanel } from './ui/SmokePanel';
+import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { RegionCompass } from './ui/RegionCompass';
@@ -148,6 +150,13 @@ function gardenReady(garden: Garden, serverNow: number): number {
   );
 }
 
+function storedFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+}
 export function App({ starter }: { starter?: StarterController } = {}) {
   const beforeTownHall = starter?.beforeTownHall ?? false;
   const starterActive = Boolean(starter?.active);
@@ -379,6 +388,39 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     closePanels();
     terrainRef.current?.focusCell(camp, towards);
   };
+  const smoke = state?.science?.smoke;
+  const [showSmoke, setShowSmoke] = useState(false);
+  const smokeKey = state && smoke ? `arbestra:smoke:${state.village.id}:${smoke.direction}` : null;
+  const [smokeSeen, setSmokeSeen] = useState<string | null>(null);
+  const smokeIsNews = smokeKey !== null && smokeSeen !== smokeKey && !storedFlag(smokeKey);
+  function openSmoke() {
+    closePanels();
+    setError(null);
+    setShowSmoke(true);
+    setMenuAnchor({ x: 16, y: 110 });
+    if (!smokeKey) return;
+    setSmokeSeen(smokeKey);
+    try {
+      localStorage.setItem(smokeKey, '1');
+    } catch {
+      /* said again at the next visit */
+    }
+  }
+  /** Past the town hall, which would hide the horizon. */
+  function lookAtSmoke() {
+    if (!state || !smoke) return;
+    const towards = smokeHeading(smoke.direction),
+      wrap = (value: number, size: number) => ((Math.round(value) % size) + size) % size;
+    closePanels();
+    terrainRef.current?.focusCell(
+      {
+        cellX: wrap(state.village.anchorCellX + 8 * towards.x, state.world.widthCells),
+        cellY: wrap(state.village.anchorCellY + 8 * towards.y, state.world.heightCells),
+      },
+      towards,
+      true,
+    );
+  }
   const [selectedVisitorId, setSelectedVisitorId] = useState<string | null>(null);
   /** Choosing on the map where a cartographer goes, then the place chosen. */
   const [choosingPlace, setChoosingPlace] = useState(false);
@@ -1013,6 +1055,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     setSelectedFeatureId(null);
     setDepositDetails(null);
     setShowJournal(false);
+    setShowSmoke(false);
     setSelectedVisitorId(null);
     setDestination(null);
     setShowGardens(false);
@@ -2153,6 +2196,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             }}
             onVisitorSelected={openVisitor}
             calledVisitorId={selectedVisitorId}
+            smokeDirection={smoke?.direction ?? null}
             onCameraMoved={() => {}}
             onViewChanged={changeView}
           />
@@ -2173,6 +2217,12 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             }}
           />
         )}
+        {terrainView === 'village' &&
+          !arrivalActive &&
+          initialReady &&
+          !starter &&
+          smokeIsNews &&
+          !state.village.visitors?.some((visitor) => waits(visitor, serverNow)) && <SmokeBadge onOpen={openSmoke} />}
         <HarvestFeedbackLayer items={harvest.feedback} scene={terrainRef} />
         {woodToolActive && <WoodModeIndicator mode={exploitationSettings.woodMode} />}
         <WoodModeBubble bubble={woodModeBubble} />
@@ -2441,6 +2491,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           <WorldContextMenu anchor={menuAnchor}>
             <OracleJournal
               onLook={terrainView === 'village' ? lookTowards : undefined}
+              onSmoke={smoke && terrainView === 'village' ? openSmoke : undefined}
               accomplishments={state.village.accomplishments}
               visits={visitPages(
                 state.village.visitors ?? [],
@@ -2488,6 +2539,25 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                 }}
               />
             </div>
+          </WorldContextMenu>
+        )}
+        {menuAnchor && showSmoke && smoke && (
+          <WorldContextMenu anchor={menuAnchor}>
+            <SmokePanel
+              offer={smokeOffer(state, expeditions.entries, serverNow)}
+              options={travelOptions}
+              pending={pendingAction}
+              onSend={(command) => {
+                sendCartographer(command);
+                closePanels();
+              }}
+              onLook={lookAtSmoke}
+              onUniversity={() => {
+                closePanels();
+                setShowScience(true);
+              }}
+              onClose={closePanels}
+            />
           </WorldContextMenu>
         )}
         {menuAnchor && selectedVisitor && (

@@ -91,7 +91,7 @@ export type RoadAnchorsPreviewRequest = Static<typeof RoadAnchorsPreviewRequestS
  * - `FOREIGN_INFRASTRUCTURE`: another village holds the vertex (stored row or
  *   its automatic brazier);
  * - `ANCHOR_OCCUPIED`: another accessory of the village is there;
- * - `ENGAGED_PASSAGE`: a trip in progress (any village) crosses the anchor. */
+ * - `ENGAGED_PASSAGE`: a convoy in progress (any village) crosses the anchor. */
 export const ROAD_ANCHOR_SKIP_CODES = [
   'ANCHOR_MISSING',
   'FOREIGN_INFRASTRUCTURE',

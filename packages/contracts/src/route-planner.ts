@@ -66,7 +66,8 @@ export type RouteResult =
         meshChecks?: number;
       };
     }
-  | { kind: 'unreachable'; reason: 'endpoints' | 'no-path'; visited: number }
+  /** `missing`, from the grid search: the end none of whose points is practicable (the starts first). */
+  | { kind: 'unreachable'; reason: 'endpoints' | 'no-path'; visited: number; missing?: 'starts' | 'goals' }
   | { kind: 'budget-exceeded'; visited: number }
   | { kind: 'context-unavailable'; visited: number };
 const wrap = (x: number, n: number) => ((x % n) + n) % n;

@@ -42,6 +42,11 @@ export const COVERED_SLICE_MS = 30;
 /** Une mise à jour construit tout de suite les secteurs neufs jusqu'à ce temps (ms), le reste suit par tranches. */
 export const SYNC_BUDGET_MS = 12;
 /**
+ * A sector showing nothing, under which the ground is arriving (one unit a frame), is laid once all of it is there, or
+ * this long after it last changed (ms).
+ */
+export const GROUND_QUIET_MS = 300;
+/**
  * Stone has always lain 2 cm above the ground (it was the tilt clearance of the flat tiles): kept, so that stone on
  * flat ground looks as it did, and sits clear of the terrain triangles between two vertices.
  */
@@ -147,6 +152,13 @@ const bakedOf = (into: Map<Code, Baked>, code: Code) => {
   if (!baked) into.set(code, (baked = new Baked()));
   return baked;
 };
+
+/** The cells of a sector: `[x0, x1] × [y0, y1]`. */
+function blockOf(sx: number, sy: number, width: number, height: number) {
+  const x0 = sx * SECTOR_CELLS,
+    y0 = sy * SECTOR_CELLS;
+  return { x0, y0, x1: Math.min(x0 + SECTOR_CELLS, width) - 1, y1: Math.min(y0 + SECTOR_CELLS, height) - 1 };
+}
 
 type Point = readonly [number, number];
 /** One convex face of a stone joint, lying in a single triangle of the terrain. */
@@ -280,6 +292,11 @@ function jointPieces(sx: 1 | -1, onTerrain: boolean): JointPiece[] {
  * bras ouverts et les trottoirs) sont refaits. Une publication de terrain ne refait que les secteurs dont une case de
  * sol lue a changé (`groundCellIdentity`) : un trait de terraformation ailleurs ne lit aucune hauteur. Un changement
  * d'origine déplace les maillages sans les refaire.
+ *
+ * Without ground under it, a sector computes no geometry: its meshes go and it keeps the identity of the cells it would
+ * read. When the ground comes back, a sector showing nothing is laid like a new one, from the deferred queue, and once
+ * rather than at every published unit (ticket 35). A sector that only loses part of its ground goes the same way:
+ * nothing is built in the update that sees it, however many sectors an eviction reaches.
  */
 export class RoadCellSurfaces {
   readonly #scene: Scene;
@@ -288,8 +305,8 @@ export class RoadCellSurfaces {
   readonly #sectors = new Map<string, Sector>();
   /** Les secteurs en cours de construction : un nouveau secteur, ou le remplaçant d'un secteur affiché. */
   readonly #building = new Map<string, Sector>();
-  /** Secteurs neufs dont la construction n'a pas encore commencé. */
-  readonly #later = new Set<string>();
+  /** Secteurs neufs dont la construction n'a pas encore commencé, et l'heure à partir de laquelle la faire (0 : de suite). */
+  readonly #later = new Map<string, number>();
   #cells: readonly Cell[] | undefined;
   #byKey = new Map<string, Cell>();
   #links: ReadonlyMap<string, number> = NO_LINKS;
@@ -300,13 +317,23 @@ export class RoadCellSurfaces {
   /** Les entrées de la dernière mise à jour, que les tranches différées relisent. */
   #env: { space: WorldSpace; ground: Ground; followTerrain: boolean; identity: Identity | undefined } | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
+  /** The pending timer only waits for ground: sooner work replaces it. */
+  #delayed = false;
   #prewarm: Array<[RoadTileShape, RoadCellSurface, boolean]> = [];
   #prewarmTimer: ReturnType<typeof setTimeout> | null = null;
   /** The turned tiles that the first drawing will use, while the ground is awaited. */
   #tiles: Array<Parameters<typeof roadTileOnGround>> = [];
   #tilesTimer: ReturnType<typeof setTimeout> | null = null;
   /** Compteurs pour les tests et les mesures. */
-  readonly stats = { updates: 0, sectorsBuilt: 0, groundReads: 0, jobs: 0, tilesBuilt: 0, slices: [] as string[] };
+  readonly stats = {
+    updates: 0,
+    sectorsBuilt: 0,
+    signatures: 0,
+    groundReads: 0,
+    jobs: 0,
+    tilesBuilt: 0,
+    slices: [] as string[],
+  };
   constructor(scene: Scene) {
     this.#scene = scene;
   }
@@ -329,7 +356,9 @@ export class RoadCellSurfaces {
     if (cells === this.#cells && sameWorld && sameOrigin && sameGround && links === this.#links) return;
     this.stats.updates++;
     this.#env = {
-      space,
+      // The frame of this update, as the meshes: the scene rebases its space in place, and a slice may run before the
+      // next update moves them.
+      space: new WorldSpace(space.width, space.height, { ...space.origin }),
       ground,
       followTerrain: options.followTerrain ?? false,
       identity: options.groundCellIdentity,
@@ -374,11 +403,13 @@ export class RoadCellSurfaces {
       for (const key of this.#sectors.keys()) candidates.add(key);
       for (const key of this.#building.keys()) candidates.add(key);
     }
-    const started = performance.now();
+    const read = this.#cellSampler(),
+      started = performance.now();
     for (const key of candidates) {
       const [sx, sy] = key.split(':').map(Number) as [number, number],
         current = this.#building.get(key) ?? this.#sectors.get(key),
-        signature = this.#signature(sx, sy, space);
+        // Cells and links only, never the ground: unchanged for a sector none of them dirtied.
+        signature = current && !dirty.has(key) ? current.signature : this.#signature(sx, sy, space);
       if (
         current &&
         !forced.has(key) &&
@@ -386,10 +417,15 @@ export class RoadCellSurfaces {
         (sameGround || this.#groundCurrent(current, space.width))
       )
         continue;
+      // With no cell changed, a sector showing nothing, or whose ground only left, waits for its turn in the queue.
+      if (current && !dirty.has(key) && (!this.#shows(key) || (!forced.has(key) && this.#onlyLost(current, read)))) {
+        this.#awaitGround(sx, sy, key, signature, read);
+        continue;
+      }
       // Un secteur neuf (sans surface à remplacer) peut attendre la tranche suivante ; un secteur remplacé garde
       // l'ancien affichage jusqu'à l'échange, sans trou entre deux images.
       if (!current && signature && performance.now() - started > SYNC_BUDGET_MS) {
-        this.#later.add(key);
+        this.#later.set(key, 0);
         continue;
       }
       this.#later.delete(key);
@@ -407,9 +443,101 @@ export class RoadCellSurfaces {
       this.#sectors.delete(key);
       return;
     }
+    // Nothing can be drawn without ground: no geometry is computed to find it out (ticket 35).
+    if (!this.#someGround(sx, sy)) {
+      this.#install(this.#bare(sx, sy, key, signature));
+      return;
+    }
     const next = this.#build(sx, sy, key, signature);
     if (next.jobs.length) this.#building.set(key, next);
     else this.#install(next);
+  }
+  /** Whether anything of this sector is on screen. */
+  #shows(key: string): boolean {
+    const building = this.#building.get(key);
+    return Boolean(this.#sectors.get(key)?.meshes.length || (building?.live && building.meshes.length));
+  }
+  /**
+   * A sector showing nothing whose ground changed, or a drawn one that only lost some of it: whatever it shows goes at
+   * once, and it is laid like a new one, from the deferred queue, once all its ground is there, or once it has stopped
+   * changing. Meanwhile it keeps the identities just seen, so that only a change under its own cells makes it wait again.
+   */
+  #awaitGround(sx: number, sy: number, key: string, signature: string, read: Ground) {
+    this.#building.get(key)?.meshes.forEach((m) => m.dispose(false, false));
+    this.#building.delete(key);
+    const some = this.#someGround(sx, sy, read),
+      all = some && this.#cellsRead(sx, sy).every(([x, y]) => read(x, y) !== null);
+    this.#install(this.#bare(sx, sy, key, signature, read));
+    if (some) this.#later.set(key, all ? 0 : performance.now() + GROUND_QUIET_MS);
+    else this.#later.delete(key);
+  }
+  /** The cells a sector's drawing may read: its own and one around them. */
+  #cellsRead(sx: number, sy: number): Array<[number, number]> {
+    const { width, height } = this.#env!.space,
+      { x0, y0, x1, y1 } = blockOf(sx, sy, width, height),
+      cells: Array<[number, number]> = [];
+    for (let y = y0 - 1; y <= y1 + 1; y++)
+      for (let x = x0 - 1; x <= x1 + 1; x++) cells.push([wrap(x, width), wrap(y, height)]);
+    return cells;
+  }
+  #someGround(sx: number, sy: number, read: Ground = this.#sample): boolean {
+    return this.#cellsRead(sx, sy).some(([x, y]) => read(x, y) !== null);
+  }
+  /** `#sample` on whole cells, each read once: the sectors of one update share their rings. */
+  #cellSampler(): Ground {
+    const { width } = this.#env!.space,
+      seen = new Map<number, number | null>();
+    return (x, y) => {
+      let value = seen.get(y * width + x);
+      if (value === undefined) seen.set(y * width + x, (value = this.#sample(x, y)));
+      return value;
+    };
+  }
+  /**
+   * Whether all that changed under a sector is ground that left: every cell it read whose identity (height, without
+   * one) changed has none now. Ground that moved and stayed is a terraforming, replaced without a hole.
+   */
+  #onlyLost(sector: Sector, read: Ground): boolean {
+    const { space, identity } = this.#env!;
+    if (identity) {
+      for (const [key, id] of sector.grounds) {
+        const x = key % space.width,
+          y = Math.floor(key / space.width);
+        if (identity(x, y) !== id && read(x, y) !== null) return false;
+      }
+      return true;
+    }
+    for (const [point, height] of sector.probes) {
+      const [x, y] = point.split(':').map(Number) as [number, number],
+        now = this.#sample(x, y);
+      if (now !== height && now !== null) return false;
+    }
+    return true;
+  }
+  /** A sector with nothing drawn, that knows the ground it saw, so that a change looks at it again. */
+  #bare(sx: number, sy: number, key: string, signature: string, read: Ground = this.#sample): Sector {
+    const { space, identity } = this.#env!,
+      sector = this.#sector(sx, sy, key, signature, []);
+    for (const [x, y] of this.#cellsRead(sx, sy))
+      if (identity) sector.grounds.set(y * space.width + x, identity(x, y));
+      else sector.probes.set(x + ':' + y, read(x, y));
+    return sector;
+  }
+  #sector(sx: number, sy: number, key: string, signature: string, jobs: Job[]): Sector {
+    const { width, height } = this.#env!.space;
+    return {
+      key,
+      signature,
+      meshes: [],
+      probes: new Map(),
+      grounds: new Map(),
+      heights: new Map(),
+      vertices: new Map(),
+      jobs,
+      // With no surface to keep on screen, the new one shows as it is built.
+      live: !this.#sectors.get(key)?.meshes.length,
+      block: blockOf(sx, sy, width, height),
+    };
   }
   /** Le secteur terminé remplace celui qui était affiché. */
   #install(sector: Sector) {
@@ -444,10 +572,8 @@ export class RoadCellSurfaces {
   }
   /** Les cases du secteur et de sa première couronne, telles que la trame les verra ; vide sans case à dessiner. */
   #signature(sx: number, sy: number, space: WorldSpace): string {
-    const x0 = sx * SECTOR_CELLS,
-      y0 = sy * SECTOR_CELLS,
-      x1 = Math.min(x0 + SECTOR_CELLS, space.width) - 1,
-      y1 = Math.min(y0 + SECTOR_CELLS, space.height) - 1;
+    this.stats.signatures++;
+    const { x0, y0, x1, y1 } = blockOf(sx, sy, space.width, space.height);
     let signature = '',
       drawn = false;
     for (let y = y0 - 1; y <= y1 + 1; y++)
@@ -598,10 +724,7 @@ export class RoadCellSurfaces {
    */
   #build(sx: number, sy: number, key: string, signature: string): Sector {
     const { space, followTerrain } = this.#env!;
-    const x0 = sx * SECTOR_CELLS,
-      y0 = sy * SECTOR_CELLS,
-      x1 = Math.min(x0 + SECTOR_CELLS, space.width) - 1,
-      y1 = Math.min(y0 + SECTOR_CELLS, space.height) - 1;
+    const { x0, y0, x1, y1 } = blockOf(sx, sy, space.width, space.height);
     const own = new Set<string>(),
       jobs: Job[] = [];
     for (let y = y0; y <= y1; y++)
@@ -619,18 +742,7 @@ export class RoadCellSurfaces {
     for (const joint of joints)
       if (!isSectorSurface(joint.surface) && joint.x >= x0 && joint.x <= x1 && joint.y >= y0 && joint.y <= y1)
         jobs.push({ kind: 'joint', joint });
-    const sector: Sector = {
-      key,
-      signature,
-      meshes: [],
-      probes: new Map(),
-      grounds: new Map(),
-      heights: new Map(),
-      vertices: new Map(),
-      jobs,
-      live: !this.#sectors.has(key),
-      block: { x0, y0, x1, y1 },
-    };
+    const sector = this.#sector(sx, sy, key, signature, jobs);
     if (own.size || joints.some((joint) => isSectorSurface(joint.surface))) {
       const read = this.#reader(sector);
       const raster = this.#rasterAround(x0, y0, x1, y1, 2);
@@ -826,22 +938,30 @@ export class RoadCellSurfaces {
     }, 50);
   }
   #schedule() {
-    if (this.#timer !== null || !this.#hasWork()) return;
+    if (!this.#hasWork()) return;
+    // Sectors waiting for their ground need no slice before they are due.
+    const due = this.#building.size ? 0 : Math.min(...this.#later.values()),
+      delay = due ? Math.max(0, due - performance.now()) : 0;
+    if (this.#timer !== null) {
+      if (delay || !this.#delayed) return;
+      clearTimeout(this.#timer);
+    }
+    this.#delayed = delay > 0;
     this.#timer = setTimeout(() => {
       this.#timer = null;
       this.#slice(SLICE_MS);
       this.#schedule();
-    }, 0);
+    }, delay);
   }
   #hasWork() {
     return this.#later.size > 0 || this.#building.size > 0;
   }
-  /** Construit les secteurs neufs puis fait les cases en attente, jusqu'à `budget` ms. */
-  #slice(budget: number) {
+  /** Construit les secteurs neufs puis fait les cases en attente, jusqu'à `budget` ms ; `force` n'attend plus le sol. */
+  #slice(budget: number, force = false) {
     const started = performance.now(),
       jobs = this.stats.jobs;
     try {
-      this.#sliceWork(budget, started);
+      this.#sliceWork(budget, started, force);
     } finally {
       // Mesures du navigateur : le début de la tranche, sa durée et le nombre de cases faites (les 60 dernières).
       const took = performance.now() - started;
@@ -851,13 +971,16 @@ export class RoadCellSurfaces {
       }
     }
   }
-  #sliceWork(budget: number, started: number) {
-    for (const key of [...this.#later]) {
+  #sliceWork(budget: number, started: number, force: boolean) {
+    for (const [key, due] of [...this.#later]) {
       if (performance.now() - started >= budget) return;
+      // Its ground is still arriving.
+      if (!force && due && due > performance.now()) continue;
       this.#later.delete(key);
       const [sx, sy] = key.split(':').map(Number) as [number, number],
         signature = this.#signature(sx, sy, this.#env!.space);
-      if (!this.#sectors.has(key) && !this.#building.has(key) && signature) this.#start(sx, sy, key, signature);
+      if (!this.#sectors.get(key)?.meshes.length && !this.#building.has(key) && signature)
+        this.#start(sx, sy, key, signature);
     }
     for (const sector of [...this.#building.values()]) {
       const baked = new Map<Code, Baked>();
@@ -872,16 +995,19 @@ export class RoadCellSurfaces {
       if (performance.now() - started >= budget) return;
     }
   }
-  /** One slice of the waiting work, now; true when none is left. For the frames behind the loading cover. */
+  /**
+   * One slice of the waiting work, now; true when none is left. For the frames behind the loading cover: no sector waits
+   * for more ground there.
+   */
   advance(budget = COVERED_SLICE_MS): boolean {
-    if (this.#hasWork()) this.#slice(budget);
+    if (this.#hasWork()) this.#slice(budget, true);
     return !this.#hasWork();
   }
   /** Fait tout de suite le travail en attente (tests, captures). */
   settle() {
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = null;
-    this.#slice(Infinity);
+    this.#slice(Infinity, true);
   }
   /** Sectors not finished. */
   get sectorsLeft(): number {

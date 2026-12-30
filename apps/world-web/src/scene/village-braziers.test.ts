@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
@@ -17,8 +19,9 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { bindBrazierLights, brazierBlocks, roadCorners, setSceneNight, VillageBraziers } from './village-braziers';
 import { buildStonemasonFire } from './stonemason-factory';
 import { TimberThatch } from './timber-thatch';
-import type { TravelRoute } from '@arbestra/contracts';
+import { emptyInfrastructure, type TravelRoute, type VillageState } from '@arbestra/contracts';
 import { BrazierMeshIndex } from './brazier-mesh-index';
+import { WorldSpace } from './world-space';
 
 it('does not query fallback light receivers during the day, including after a night', () => {
   vi.stubGlobal(
@@ -569,5 +572,359 @@ it('keeps the flames and light of a building fire on its building when the build
     scene.dispose();
     engine.dispose();
     vi.unstubAllGlobals();
+  }
+});
+
+/** The canvas of the flame texture, which Node does not have. */
+function stubCanvas(): void {
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      constructor(
+        public width: number,
+        public height: number,
+      ) {}
+      getContext() {
+        return { putImageData() {} };
+      }
+    },
+  );
+  vi.stubGlobal(
+    'ImageData',
+    class {
+      data: Uint8ClampedArray;
+      constructor(width: number, height: number) {
+        this.data = new Uint8ClampedArray(width * height * 4);
+      }
+    },
+  );
+}
+
+/** A village of three automatic fires and one placed by hand, in cells 2 to 5 of row 3, over a ground
+ * that the test publishes and retires. `clustered` picks the engine of the browser or the fallback. */
+function sleepingVillage(clustered = true) {
+  stubCanvas();
+  const engine = new NullEngine(),
+    scene = new Scene(engine);
+  if (clustered) {
+    Object.assign(engine.getCaps(), {
+      texelFetch: true,
+      colorBufferFloat: true,
+      blendFloat: true,
+      shaderFloatPrecision: 23,
+    });
+    Object.defineProperty(engine, 'version', { value: 2 });
+  }
+  const braziers = new VillageBraziers(scene),
+    space = new WorldSpace(128, 128, { cellX: 0, cellY: 0 }),
+    automatic = [2, 3, 4].map((cellX) => ({
+      id: `auto:${cellX}`,
+      cellX,
+      cellY: 3,
+      position: { x: cellX * 8, y: 24 },
+    })),
+    plan = { ...emptyInfrastructure(), equipment: [{ id: 'manual', x: 40, y: 24, quarterTurns: 0, version: 1 }] },
+    snapshot = {} as VillageState,
+    routes: TravelRoute[] = [],
+    occupied = new Set<string>();
+  const village = {
+    engine,
+    scene,
+    braziers,
+    space,
+    automatic,
+    /** Height of the published ground, null once retired; only the cells `from` this column on if set. */
+    height: 1 as number | null,
+    from: 0,
+    ground: vi.fn((cell: { cellX: number }) =>
+      village.height === null || cell.cellX < village.from ? null : { code: 1, height: village.height },
+    ),
+    update(identity?: string, fires = automatic) {
+      braziers.update(routes, space, village.ground, occupied, [], plan, snapshot, fires, identity);
+    },
+    masonry: () => scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry'),
+    cluster: () => scene.lights.find((l) => l instanceof ClusteredLightContainer) as ClusteredLightContainer,
+    flames: () => scene.particleSystems[0] as ParticleSystem,
+    /** Where the next `count` flames are born. */
+    born(count: number) {
+      const emitter = this.flames().particleEmitterType as CustomParticleEmitter;
+      return Array.from({ length: count }, (_, i) => {
+        const at = new Vector3();
+        emitter.particlePositionGenerator(i, null as never, at);
+        return at;
+      });
+    },
+    dispose() {
+      braziers.dispose();
+      scene.dispose();
+      engine.dispose();
+      vi.unstubAllGlobals();
+    },
+  };
+  return village;
+}
+
+it('sleeps every fire while the village ground is unpublished and wakes the same ones (ticket 35)', () => {
+  const village = sleepingVillage(),
+    { braziers, space } = village;
+  try {
+    village.update();
+    braziers.animate(1000, true, 1);
+    const masonry = village.masonry(),
+      lights = [...village.cluster().lights] as PointLight[];
+    expect(masonry).toHaveLength(4);
+    expect(lights).toHaveLength(4);
+    const lightDisposals = vi.spyOn(PointLight.prototype, 'dispose'),
+      // Babylon ends a stopped system at its next frame only: watch the orders themselves.
+      stop = vi.spyOn(village.flames(), 'stop'),
+      start = vi.spyOn(village.flames(), 'start');
+
+    village.height = null;
+    village.update();
+    braziers.animate(2000, true, 1);
+    braziers.animate(3000, true, 1);
+    expect(braziers.stats).toEqual({ created: 4, removed: 0 });
+    expect(lightDisposals).not.toHaveBeenCalled();
+    // Neither seen, nor lighting, nor burning, nor tinted by the demolition tool.
+    expect(masonry.map((mesh) => [mesh.isDisposed(), mesh.isEnabled()])).toEqual(Array(4).fill([false, false]));
+    expect(village.cluster().lights).toHaveLength(0);
+    expect(lights.map((light) => light.intensity)).toEqual([0, 0, 0, 0]);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+    expect(village.flames().emitRate).toBe(0);
+    expect(village.born(8).map((at) => at.y)).toEqual(Array(8).fill(-1000));
+    expect(braziers.meshesOf('manual')).toEqual([]);
+
+    // The ground returns higher, after the origin of the scene has moved.
+    village.height = 3;
+    space.rebase({ cellX: 32, cellY: 0 }, 32);
+    village.update();
+    braziers.animate(4000, true, 1);
+    expect(braziers.stats).toEqual({ created: 4, removed: 0 });
+    expect(village.masonry()).toEqual(masonry);
+    expect(masonry.every((mesh) => mesh.isEnabled())).toBe(true);
+    const places = [2, 3, 4, 5].map((cellX) => space.project({ cellX, cellY: 3 }));
+    masonry.forEach((mesh, i) => {
+      mesh.computeWorldMatrix(true);
+      expect(mesh.getAbsolutePosition().equalsWithEpsilon(new Vector3(places[i]!.x, 3.02, places[i]!.z), 1e-5)).toBe(
+        true,
+      );
+    });
+    const awake = village.cluster().lights as PointLight[];
+    expect(new Set(awake)).toEqual(new Set(lights));
+    lights.forEach((light, i) => {
+      expect(light.position.equalsWithEpsilon(new Vector3(places[i]!.x, 3.18, places[i]!.z), 1e-5)).toBe(true);
+      expect(light.intensity).toBeGreaterThan(0);
+    });
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(new Set(village.born(4).map((at) => Math.round(at.x / 2.5))).size).toBe(4);
+    expect(braziers.meshesOf('manual')).toHaveLength(1);
+  } finally {
+    village.dispose();
+    vi.restoreAllMocks();
+  }
+});
+
+it('burns only the awake fires when the ground is retired under part of the village', () => {
+  const village = sleepingVillage(),
+    { braziers, space } = village;
+  try {
+    village.update();
+    braziers.animate(1000, true, 1);
+    village.from = 4;
+    village.update();
+    braziers.animate(2000, true, 1);
+    expect(braziers.stats).toEqual({ created: 4, removed: 0 });
+    expect(village.cluster().lights).toHaveLength(2);
+    // Two fires at 29 ± 9 particles per second each.
+    expect(village.flames().emitRate).toBeGreaterThanOrEqual(2 * 20);
+    expect(village.flames().emitRate).toBeLessThanOrEqual(2 * 38);
+    const awake = [4, 5].map((cellX) => space.project({ cellX, cellY: 3 }).x / 2.5);
+    expect(new Set(village.born(8).map((at) => Math.round(at.x / 2.5)))).toEqual(new Set(awake));
+  } finally {
+    village.dispose();
+  }
+});
+
+it('destroys a fire the village no longer holds while it sleeps, and every sleeping fire on dispose', () => {
+  const village = sleepingVillage(),
+    { braziers } = village;
+  try {
+    village.update();
+    const masonry = village.masonry(),
+      lights = [...village.cluster().lights] as PointLight[];
+    village.height = null;
+    village.update();
+    village.update(undefined, village.automatic.slice(1));
+    expect(braziers.stats).toEqual({ created: 4, removed: 1 });
+    expect(masonry.map((mesh) => mesh.isDisposed())).toEqual([true, false, false, false]);
+    expect(lights.map((light) => light.isDisposed())).toEqual([true, false, false, false]);
+    braziers.dispose();
+    expect(masonry.every((mesh) => mesh.isDisposed())).toBe(true);
+    expect(lights.every((light) => light.isDisposed())).toBe(true);
+  } finally {
+    village.dispose();
+  }
+});
+
+it('does no work while neither the fires nor the ground identity change, and serializes nothing', () => {
+  const village = sleepingVillage(),
+    { braziers } = village;
+  try {
+    village.update('g1');
+    expect(village.ground).toHaveBeenCalledTimes(4);
+    const serialized = vi.spyOn(JSON, 'stringify');
+    for (let i = 0; i < 40; i++) village.update('g1');
+    expect(village.ground).toHaveBeenCalledTimes(4);
+    expect(serialized).not.toHaveBeenCalled();
+    // A unit published elsewhere: the ground is read again, the same fires are not serialized.
+    village.update('g2');
+    expect(village.ground).toHaveBeenCalledTimes(8);
+    expect(serialized).not.toHaveBeenCalled();
+    // A new height still moves them.
+    village.height = 2;
+    village.update('g3');
+    expect(village.masonry().map((mesh) => mesh.position.y)).toEqual(Array(4).fill(2.02));
+    // Points given directly make the inputs of `update` stale.
+    braziers.updatePoints([]);
+    village.update('g3');
+    expect(braziers.stats).toEqual({ created: 8, removed: 4 });
+    const points = [{ id: 'one', x: 1, y: 0, z: 0, seed: 0.4 }];
+    braziers.updatePoints(points);
+    serialized.mockClear();
+    for (let i = 0; i < 40; i++) braziers.updatePoints(points.map((point) => ({ ...point })));
+    expect(serialized).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+    village.dispose();
+  }
+});
+
+it('switches a sleeping fallback light off and never binds it', () => {
+  const village = sleepingVillage(false),
+    { braziers, scene } = village;
+  const nearby = vi.spyOn(BrazierMeshIndex.prototype, 'nearby');
+  try {
+    const lit = () => scene.lights.filter((light) => light.isEnabled()).length;
+    village.update();
+    braziers.animate(1000, true, 1);
+    expect(lit()).toBe(4);
+    village.height = null;
+    village.update();
+    expect(lit()).toBe(0);
+    nearby.mockClear();
+    braziers.animate(2000, true, 1);
+    braziers.animate(4000, true, 1);
+    expect(lit()).toBe(0);
+    expect(nearby).not.toHaveBeenCalled();
+    expect(braziers.stats).toEqual({ created: 4, removed: 0 });
+    village.height = 1;
+    village.update();
+    braziers.animate(5000, true, 1);
+    expect(lit()).toBe(4);
+  } finally {
+    nearby.mockRestore();
+    village.dispose();
+  }
+});
+
+it('sleeps an extra fire with the ground under it, so that no origin shift leaves it behind', () => {
+  const village = sleepingVillage(),
+    { braziers, space } = village;
+  // A campus fire of the university, as the scene gives it: placed, with its key.
+  const update = () =>
+    braziers.update(
+      [],
+      space,
+      village.ground,
+      new Set(),
+      [{ renderKey: 'campus:1', ...space.project({ cellX: 6, cellY: 3 }), y: 1.02, seed: 0.5 }],
+      undefined,
+      {} as VillageState,
+      [],
+    );
+  try {
+    update();
+    braziers.animate(1000, true, 1);
+    const [masonry] = village.masonry();
+    expect(village.ground).toHaveBeenLastCalledWith({ cellX: 6, cellY: 3 });
+    expect(village.cluster().lights).toHaveLength(1);
+    village.height = null;
+    update();
+    expect(masonry!.isEnabled()).toBe(false);
+    expect(village.cluster().lights).toHaveLength(0);
+    village.height = 1;
+    space.rebase({ cellX: 32, cellY: 0 }, 32);
+    update();
+    expect(village.masonry()).toEqual([masonry]);
+    expect(masonry!.isEnabled()).toBe(true);
+    expect(masonry!.position.x).toBeCloseTo(space.project({ cellX: 6, cellY: 3 }).x);
+    expect(braziers.stats).toEqual({ created: 1, removed: 0 });
+  } finally {
+    village.dispose();
+  }
+});
+
+/** Full collections, once the turns that hold the objects have ended: a WeakRef keeps its target until then, and
+ * Babylon tells of new meshes and lights in a timer. Two: V8 may keep, at the first, what it was still compiling on. */
+async function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+}
+
+it('lets go of the plan, the snapshot and the fire lists that later updates replaced', async () => {
+  const village = sleepingVillage(),
+    { braziers, space } = village;
+  try {
+    const fires = new Set<object>(),
+      built: WeakRef<object>[] = [];
+    // Built in a function of its own, so that the test keeps none of what it hands over.
+    const update = (i: number) => {
+      // One automatic fire is destroyed and another created each time, the manual one moves.
+      const automatic = [2, 3, 5 + (i % 2)].map((cellX) => ({
+          id: `auto:${cellX}`,
+          cellX,
+          cellY: 3,
+          position: { x: cellX * 8, y: 24 },
+        })),
+        plan = {
+          ...emptyInfrastructure(),
+          equipment: [{ id: 'manual', x: 40 + (i % 3), y: 24, quarterTurns: 0, version: 1 }],
+        },
+        snapshot = {} as VillageState,
+        routes: TravelRoute[] = [],
+        occupied = new Set<string>(),
+        campus = { renderKey: 'campus', ...space.project({ cellX: 7, cellY: 3 }), y: 1.02, seed: 0.5 },
+        extra = [campus],
+        // Not the helper's: a mock keeps the arguments of its calls.
+        ground = () => ({ code: 1, height: 1 });
+      braziers.update(routes, space, ground, occupied, extra, plan, snapshot, automatic, 'ground-' + i);
+      for (const fire of [...village.masonry(), ...village.cluster().lights])
+        if (!fires.has(fire)) {
+          built.push(new WeakRef(fire));
+          // Its number only: the test must not keep the fire.
+          fires.add(fire);
+        }
+      fires.clear();
+      return {
+        kept: [plan, snapshot, automatic, routes, occupied].map((held) => new WeakRef<object>(held)),
+        dropped: [extra, campus, ground].map((held) => new WeakRef<object>(held)),
+      };
+    };
+    const updates = Array.from({ length: 40 }, (_, i) => update(i));
+    await collectGarbage();
+    // What `update` compares its next inputs with: the last ones alone.
+    expect(updates.map(({ kept }) => kept.filter((ref) => ref.deref()).length)).toEqual([...Array(39).fill(0), 5]);
+    expect(updates.flatMap(({ dropped }) => dropped.filter((ref) => ref.deref()))).toHaveLength(0);
+    // Five fires stand, each a masonry and a light; the destroyed ones are gone.
+    expect(village.masonry()).toHaveLength(5);
+    expect(built.length).toBeGreaterThan(40);
+    expect(new Set(built.map((ref) => ref.deref()).filter(Boolean)).size).toBe(10);
+  } finally {
+    village.dispose();
   }
 });

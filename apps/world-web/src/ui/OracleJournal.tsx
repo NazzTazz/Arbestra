@@ -26,10 +26,13 @@ export function OracleJournal({
   accomplishments,
   visits = NO_PAGES,
   onLook,
+  onSmoke,
 }: {
   accomplishments: VillageAccomplishment[];
   visits?: readonly GrimoirePage[];
   onLook?: ((lookout: Lookout) => void) | undefined;
+  /** Opens the sheet of the smoke seen from the village, while there is one. */
+  onSmoke?: (() => void) | undefined;
 }) {
   const pages: GrimoirePage[] = [
     ...visits,
@@ -46,7 +49,12 @@ export function OracleJournal({
     <div className="oracle-journal">
       <span>L'Oracle</span>
       <strong>Grimoire du village</strong>
-      {pages.length === 0 ? (
+      {onSmoke && (
+        <button type="button" onClick={onSmoke}>
+          Il y a de la fumée au loin
+        </button>
+      )}
+      {pages.length === 0 && !onSmoke ? (
         <p>Le grimoire ne porte encore aucune trace.</p>
       ) : (
         <ol>

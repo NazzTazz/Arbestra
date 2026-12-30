@@ -192,12 +192,14 @@ export function BuildingPanel({
 export function CartographerLine({
   offer,
   invitation,
+  action = 'Envoyer un cartographe',
   options,
   pending,
   onSend,
   onUniversity,
 }: {
   offer: CartographerOffer;
+  action?: string;
   invitation: string;
   options: ReactNode;
   pending: boolean;
@@ -210,7 +212,7 @@ export function CartographerLine({
         <p>{invitation}</p>
         {options}
         <button type="button" disabled={pending} onClick={() => onSend(offer.command)}>
-          Envoyer un cartographe
+          {action}
         </button>
       </>
     );

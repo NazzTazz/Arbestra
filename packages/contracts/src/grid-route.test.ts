@@ -204,7 +204,11 @@ describe('journeys on the ground grid', () => {
       west = planGridRoute(one.field, query(doors, [point(20, 10)]));
     expect(west.kind === 'found' && west.path.slice(0, 2)).toEqual(accesses[0]!.path);
     const none = scene({ closed: [[10, 10]], accesses, connector: () => false });
-    expect(planGridRoute(none.field, query(doors, [point(20, 10)]))).toMatchObject({ reason: 'endpoints' });
+    // The village is the one walled in: said so, the destination is not to blame.
+    expect(planGridRoute(none.field, query(doors, [point(20, 10)]))).toMatchObject({
+      reason: 'endpoints',
+      missing: 'starts',
+    });
   });
 
   it('refuses an occupied target, except in a historical world', () => {
@@ -213,6 +217,7 @@ describe('journeys on the ground grid', () => {
       expect(planGridRoute(field, query([point(10, 10)], [goal]))).toMatchObject({
         kind: 'unreachable',
         reason: 'endpoints',
+        missing: 'goals',
       });
     const free = field.ground['field'].sample,
       historical = { ...field, occupiedGoals: true, sample: free };

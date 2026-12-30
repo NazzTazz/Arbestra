@@ -70,6 +70,9 @@ export function voyageTale(voyage: Voyage): string {
   return voyage.offering === 'returned' ? `${welcome} Il rapporte votre offrande, intacte.` : welcome;
 }
 
+export const SMOKE_TALE =
+  'On voit de la fumée au loin. Quelqu’un fait cuire quelque chose, ou brûle sa maison. Dans les deux cas, il faudrait aller voir.';
+
 export interface GrimoirePage {
   id: string;
   title: string;

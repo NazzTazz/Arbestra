@@ -447,13 +447,15 @@ it('skips invalid anchors, refuses without writing when all are invalid, and gua
   expect(foreignRemoval.body).toContain('FOREIGN_INFRASTRUCTURE');
   expect(await state()).toEqual(beforeForeign);
 
-  // A trip in progress of another village crossing the vertex (60,70): the
-  // anchor is skipped (ENGAGED_PASSAGE), the free one (62,70) is placed.
+  // An expedition of another village crossing the vertex (60,70) forbids nothing (Tristan,
+  // 30 December): both anchors are placed in the preview.
   await db
     .insertInto('playerScience')
     .values({ worldId: ids.world, accountId: ids.neighbourAccount })
     .onConflict((c) => c.doNothing())
     .execute();
+  // Diagonal from (59,69) to (60,70): through the vertex at (59.5, 69.5).
+  const across = JSON.stringify([cell(59, 69), cell(60, 70)]);
   const job = await db
     .insertInto('scienceActivities')
     .values({
@@ -467,11 +469,50 @@ it('skips invalid anchors, refuses without writing when all are invalid, and gua
       surveyCells: sql`'[]'::jsonb`,
       startedAt: new Date(),
       completesAt: new Date(Date.now() + 86400000),
-      // Diagonal from (59,69) to (60,70): through the vertex at (59.5, 69.5).
-      pathCells: sql`${JSON.stringify([cell(59, 69), cell(60, 70)])}::jsonb`,
+      pathCells: sql`${across}::jsonb`,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
+  try {
+    const free = await preview({ action: 'place', accessory: 'brazier', anchors: [vertex(60, 70), vertex(62, 70)] });
+    expect(free.result).toMatchObject({ placed: 2 });
+    expect(free.result?.skipped ?? []).toEqual([]);
+  } finally {
+    await db.deleteFrom('scienceActivities').where('id', '=', job.id).execute();
+  }
+  // A convoy in progress of another village on the same way: the anchor is skipped
+  // (ENGAGED_PASSAGE), the free one (62,70) is placed.
+  const offer = await db
+    .insertInto('tradeOffers')
+    .values({
+      worldId: ids.world,
+      villageId: ids.neighbour,
+      requestedResource: 'stone',
+      requestedAmount: 1,
+      offeredResource: 'wood',
+      offeredAmount: 1,
+      maxTravelSeconds: 3600,
+      status: 'accepted',
+      createdAt: new Date(),
+      oracleAt: new Date(Date.now() + 86400000),
+      oracleEligible: false,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto('tradeJourneys')
+    .values({
+      worldId: ids.world,
+      villageId: ids.neighbour,
+      destinationVillageId: ids.neighbour,
+      offerId: offer.id,
+      workerCount: 1,
+      path: sql`${across}::jsonb`,
+      startedAt: new Date(),
+      arrivesAt: new Date(Date.now() + 43200000),
+      returnsAt: new Date(Date.now() + 86400000),
+    })
+    .execute();
   try {
     const engaged = await preview({ action: 'place', accessory: 'brazier', anchors: [vertex(60, 70), vertex(62, 70)] });
     expect(engaged.result).toMatchObject({
@@ -508,7 +549,7 @@ it('skips invalid anchors, refuses without writing when all are invalid, and gua
       },
     });
   } finally {
-    await db.deleteFrom('scienceActivities').where('id', '=', job.id).execute();
+    await db.deleteFrom('tradeOffers').where('id', '=', offer.id).execute();
   }
   // Resources: one stone short.
   await db

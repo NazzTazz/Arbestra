@@ -1,6 +1,6 @@
 # Le visiteur : un cartographe s'arrête chez le voisin
 
-29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranches 1 et 2 fusionnées ; tranche 3 (ce que l'on voit) à valider en local ; le reste est proposé**.
+29 décembre 2026. Se rattache au ticket [#94](https://github.com/NazzTazz/Arbestra/issues/94). Statut : **décisions du §1 et découpage du §7 validés par Tristan ; tranches 1 à 3 fusionnées ; règles de la tranche 4 (suivre la fumée) validées le 29 décembre, à valider en local ; la tranche 5 est proposée**.
 
 ## 1. Intention
 
@@ -97,6 +97,18 @@ L'échantillon est petit, mais il va dans le même sens : **les courtes sorties 
 Limites : seuls les bâtiments encore debout sont comptés ; les villages ont des constructions jusqu'à une centaine de cases de leur mairie, donc un camp se place près du bâtiment croisé, pas près de la mairie.
 
 **Proposé pour provoquer la rencontre** : l'Oracle signale une fumée. « On voit de la fumée vers l'est. Quelqu'un fait cuire quelque chose, ou brûle sa maison. » Le joueur peut envoyer un cartographe **« Suivre la fumée »** : il va vers le voisin le plus proche qu'il n'a pas encore rencontré. Le joueur n'en connaît que la direction, jamais les coordonnées. Géographie 2 est nécessaire, comme pour toute reconnaissance aujourd'hui.
+
+**Validé par Tristan le 29 décembre (tranche 4)** :
+
+- une seule fumée à la fois, vers le voisin le plus proche jamais rencontré ; l'Oracle la signale, « Regarder par là » la montre ;
+- la voir est ouvert à tous, la suivre demande Géographie 2 ;
+- avant le départ, le client ne reçoit qu'une direction approximative (un seizième de tour) : ni nom, ni distance, ni lieu. Une fois le cartographe parti, son trajet se voit comme celui de toute expédition ;
+- **la fumée réserve la rencontre, pas le lieu** (décision de Tristan, 30 décembre) : le rapport sur le voisin, son entrée dans les villages connus et la fumée suivante ne s'obtiennent qu'en arrivant à sa porte. Le lieu n'est pas un secret aujourd'hui : la vue Régions montre les villages voisins, et le trajet du cartographe se voit dès son départ, y compris s'il est rappelé aussitôt. Rien n'est donc caché de ce trajet. Le jour où la brume cachera les villages jamais rencontrés, la fin du trajet d'une fumée, son lieu d'arrivée et sa durée devront l'être dans le même chantier (reçu de l'ordre, état scientifique, synchronisation, dessin du cartographe) ;
+- le voisin n'est prévenu de rien avant l'arrivée du voyageur ;
+- au retour, le voisin est connu, même s'il n'a pas pu recevoir le voyageur, et la fumée suivante apparaît. Rappelé en route, le cartographe ne rapporte rien ;
+- si aucun trajet n'est trouvé, la fumée se dissipe et celle du voisin suivant apparaît. Elle peut revenir sept jours plus tard (durée proposée). Une recherche qui manque seulement de temps (serveur chargé) ne dissipe rien, pas plus qu'un village dont la propre sortie est bouchée par ses bâtiments : l'envoi échoue, la fumée reste ;
+- le budget d'une fumée est celui du serveur, le plus long possible, quel que soit celui de la demande. Un cartographe qui a fait demi-tour avant le voisin ne le rencontre pas : le rapport n'est écrit que si le relevé s'est fait à sa porte ;
+- **aucun travail n'est refusé en travers du trajet d'une expédition**, kit de départ et installation d'un village compris (décision de Tristan, 30 décembre) : suivre une fumée l'amène à six cases de l'hôtel de ville du voisin, dont les constructions seraient bloquées pendant tout l'aller-retour. Les convois gardent leur passage.
 
 Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village se découvre.
 

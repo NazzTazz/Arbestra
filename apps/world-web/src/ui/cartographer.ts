@@ -146,6 +146,23 @@ export function cartographerOffer(
   };
 }
 
+/** What the smoke on the horizon offers. The server alone knows where it leads: the village itself
+ * stands for the place, and the time allowed is the longest. */
+export function smokeOffer(state: View, departures: readonly Departure[], now: number): CartographerOffer {
+  const offer = cartographerOffer(
+    state,
+    { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY },
+    true,
+    departures,
+    now,
+  );
+  if (state.science?.smoke?.underway && offer.kind !== 'engaged')
+    return { kind: 'engaged', message: 'Un cartographe suit déjà cette fumée.' };
+  return offer.kind === 'ready'
+    ? { kind: 'ready', command: { ...offer.command, budgetSeconds: 86_400, followSmoke: true } }
+    : offer;
+}
+
 /** « À 52 cases du village · au moins 3 min aller-retour ». */
 export function wayText(state: View, target: Cell): string {
   const hall = { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY },

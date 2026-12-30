@@ -273,7 +273,8 @@ export function planGridRoute(
   };
   const starts = q.starts.flatMap((e) => resolve(e, false) ?? []),
     goals = q.goals.flatMap((e) => resolve(e, true) ?? []);
-  if (!starts.length || !goals.length) return { kind: 'unreachable', reason: 'endpoints', visited: 0 };
+  if (!starts.length || !goals.length)
+    return { kind: 'unreachable', reason: 'endpoints', visited: 0, missing: starts.length ? 'goals' : 'starts' };
 
   // Admissible bound: the octile distance to a goal, less what its fine connection may spare.
   const octile = (cell: number, to: TravelCell) => {

@@ -266,7 +266,42 @@ it('creates only the requested building and debit, without reconciling unrelated
   expect(statements.join('\n')).not.toMatch(/reconcile|science_programs|processing_orders|exploitation_orders/i);
 });
 
-/** A survey in progress: with the convoys, the only trips whose way the server keeps. */
+/** A convoy on its way: the only trip whose persisted path forbids building across it. */
+async function convoy(path: Array<{ cellX: number; cellY: number }>) {
+  const offer = await db
+    .insertInto('tradeOffers')
+    .values({
+      worldId,
+      villageId,
+      requestedResource: 'stone',
+      requestedAmount: 1,
+      offeredResource: 'wood',
+      offeredAmount: 1,
+      maxTravelSeconds: 3600,
+      status: 'accepted',
+      createdAt: new Date(),
+      oracleAt: new Date(Date.now() + 600000),
+      oracleEligible: false,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto('tradeJourneys')
+    .values({
+      worldId,
+      villageId,
+      destinationVillageId: villageId,
+      offerId: offer.id,
+      workerCount: 1,
+      path: sql`${JSON.stringify(path)}::jsonb`,
+      startedAt: new Date(),
+      arrivesAt: new Date(Date.now() + 300000),
+      returnsAt: new Date(Date.now() + 600000),
+    })
+    .execute();
+}
+
+/** An expedition in progress: the server keeps its way, which forbids nothing. */
 async function survey(path: Array<{ cellX: number; cellY: number }>) {
   await db.insertInto('playerScience').values({ worldId, accountId }).execute();
   await db
@@ -287,7 +322,7 @@ async function survey(path: Array<{ cellX: number; cellY: number }>) {
     .execute();
 }
 
-it('protects nearby equipment and the sparse path of a survey, not that of a harvest, without advancing them', async () => {
+it('protects nearby equipment and the sparse path of a convoy, not that of a harvest or of an expedition, without advancing them', async () => {
   const plan = {
     ...emptyInfrastructure(),
     equipment: [{ id: randomUUID(), x: 66 * 8, y: 64 * 8, quarterTurns: 0, version: 1 }],
@@ -317,14 +352,20 @@ it('protects nearby equipment and the sparse path of a survey, not that of a har
       ])}::jsonb`,
     })
     .execute();
-  await survey([
+  await convoy([
     { cellX: 60, cellY: 62 },
     { cellX: 72, cellY: 62 },
+  ]);
+  // An expedition forbids no building across its way (Tristan, 30 December).
+  await survey([
+    { cellX: 60, cellY: 66 },
+    { cellX: 72, cellY: 66 },
   ]);
   const before = await db.selectFrom('gardenHarvests').selectAll().where('worldId', '=', worldId).execute();
   expect((await post(payload(66, 62))).json().code, errors.at(-1)?.stack).toBe('ENGAGED_PASSAGE');
   // Across the recorded path of a harvest that left before 24 December 2026.
   expect((await post(payload(66, 64))).statusCode, errors.at(-1)?.stack).toBe(201);
+  // Across the way of the expedition.
   expect((await post(payload(66, 66))).statusCode, errors.at(-1)?.stack).toBe(201);
   expect(await db.selectFrom('gardenHarvests').selectAll().where('worldId', '=', worldId).execute()).toEqual(before);
   expect(await wood()).toBe(1950);
@@ -333,7 +374,7 @@ it('protects nearby equipment and the sparse path of a survey, not that of a har
 it('protects a sparse engaged path across the torus seam', async () => {
   await db.updateTable('villages').set({ anchorCellX: 0, anchorCellY: 0 }).where('id', '=', villageId).execute();
   await db.updateTable('worldCellOccupancies').set({ cellX: 0, cellY: 0 }).where('buildingId', '=', hallId).execute();
-  await survey([
+  await convoy([
     { cellX: 509, cellY: 0 },
     { cellX: 3, cellY: 0 },
   ]);

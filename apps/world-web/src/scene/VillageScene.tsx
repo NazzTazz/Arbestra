@@ -76,6 +76,8 @@ interface VillageSceneProps {
   onVisitorSelected?: (visitorId: string, anchor: ScreenAnchor) => void;
   /** The visitor whose sheet is open: it comes to its tent. */
   calledVisitorId?: string | null;
+  /** Smoke of a neighbour never met, in sixteenths of a turn. */
+  smokeDirection?: number | null;
   onCameraMoved: () => void;
   onArrivalActive?: (active: boolean) => void;
   onEyesFound?: () => void;
@@ -110,7 +112,7 @@ export interface TerrainHandle {
   roadAnchorPreviewAdd: (vertices: readonly { vertexX: number; vertexY: number }[], refused?: boolean) => void;
   roadAnchorPreviewTone: (tone: 'place' | 'remove' | 'invalid') => void;
   roadAnchorPreviewClear: () => void;
-  focusCell: (cell: Cell, towards?: { x: number; y: number }) => void;
+  focusCell: (cell: Cell, towards?: { x: number; y: number }, horizon?: boolean) => void;
   /** Close and low camera over a cell (the Oracle's « Inspecter »). */
   inspectCell: (cell: Cell) => void;
   /** « Inspecter » on a terraforming refusal: the camera, and three red pulses of the obstacle. */
@@ -202,6 +204,7 @@ export function VillageScene({
   onFeatureSelected,
   onVisitorSelected,
   calledVisitorId = null,
+  smokeDirection = null,
   onViewChanged,
   onArrivalActive,
   onEyesFound,
@@ -341,7 +344,7 @@ export function VillageScene({
       watchCompass: (listener) => sceneRef.current?.watchCompass(listener),
       projectCell: (cell) => sceneRef.current?.projectCell(cell) ?? null,
       projectTree: (featureId, treeIndex) => sceneRef.current?.projectTree(featureId, treeIndex) ?? null,
-      focusCell: (cell, towards) => sceneRef.current?.focusCell(cell, towards),
+      focusCell: (cell, towards, horizon) => sceneRef.current?.focusCell(cell, towards, horizon),
       inspectCell: (cell) => sceneRef.current?.inspectCell(cell),
       inspectObstacle: (cell, obstacle) => sceneRef.current?.inspectObstacle(cell, obstacle),
       predictTerrain: (vertices) => sceneRef.current?.predictTerrain(vertices) ?? [],
@@ -374,6 +377,9 @@ export function VillageScene({
   useEffect(() => {
     sceneRef.current?.callVisitor(calledVisitorId);
   }, [calledVisitorId, state.world.id, BabylonVillageScene]);
+  useEffect(() => {
+    sceneRef.current?.setSmoke(smokeDirection);
+  }, [smokeDirection, state.world.id, BabylonVillageScene]);
   useEffect(() => {
     sceneRef.current?.setNoclip(noclip);
   }, [noclip, state.world.id, BabylonVillageScene]);

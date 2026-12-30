@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -196,6 +198,129 @@ it('moves one translucent brazier ghost, clearer once snapped', () => {
     expect(ghost.shown).toBe(false);
   } finally {
     ghost.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('puts anchor fires to sleep while their ground is unpublished and wakes them without creating any (ticket 35)', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine);
+  Object.assign(engine.getCaps(), {
+    texelFetch: true,
+    colorBufferFloat: true,
+    blendFloat: true,
+    shaderFloatPrecision: 23,
+  });
+  Object.defineProperty(engine, 'version', { value: 2 });
+  const braziers = new RoadAnchorBraziers(scene),
+    space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
+  try {
+    const cells = comb(3);
+    expect(braziers.update(cells, undefined, space, () => 1, undefined, 'g1')).toBe(6);
+    braziers.animate(1000, true, 1);
+    const masonry = scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry'),
+      cluster = scene.lights.find((light) => light instanceof ClusteredLightContainer) as ClusteredLightContainer,
+      lights = [...cluster.lights],
+      stop = vi.spyOn(scene.particleSystems[0]!, 'stop'),
+      start = vi.spyOn(scene.particleSystems[0]!, 'start');
+    expect(masonry).toHaveLength(6);
+
+    expect(braziers.update(cells, undefined, space, () => null, undefined, 'g2')).toBe(0);
+    braziers.animate(2000, true, 1);
+    expect(braziers.fires.stats).toEqual({ created: 6, removed: 0 });
+    expect(masonry.map((mesh) => [mesh.isDisposed(), mesh.isEnabled()])).toEqual(Array(6).fill([false, false]));
+    expect(cluster.lights).toHaveLength(0);
+    expect(lights.map((light) => light.intensity)).toEqual(Array(6).fill(0));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(braziers.fires.meshesOf('anchor:1:11')).toEqual([]);
+
+    // A command removes one of the sleeping fires: that one alone is destroyed.
+    const removed: RoadAnchor[] = [row(1, 11, 'none')];
+    expect(braziers.update(cells, removed, space, () => null, undefined, 'g2')).toBe(1);
+    expect(masonry.filter((mesh) => mesh.isDisposed())).toHaveLength(1);
+    expect(lights.filter((light) => light.isDisposed())).toHaveLength(1);
+
+    // The ground returns, higher: the same five meshes and lights.
+    expect(braziers.update(cells, removed, space, () => 2, undefined, 'g3')).toBe(0);
+    braziers.animate(3000, true, 1);
+    const kept = masonry.filter((mesh) => !mesh.isDisposed());
+    expect(scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry')).toEqual(kept);
+    expect(kept.map((mesh) => [mesh.isEnabled(), mesh.position.y])).toEqual(Array(5).fill([true, 2.03]));
+    expect(new Set(cluster.lights)).toEqual(new Set(lights.filter((light) => !light.isDisposed())));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(braziers.fires.stats).toEqual({ created: 6, removed: 1 });
+    braziers.dispose();
+    expect(masonry.every((mesh) => mesh.isDisposed())).toBe(true);
+  } finally {
+    braziers.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('reads the ground only when it changes and serializes nothing for the same heights', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    braziers = new RoadAnchorBraziers(scene),
+    space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
+  try {
+    const cells = comb(3),
+      ground = vi.fn(() => 1);
+    braziers.update(cells, undefined, space, ground, undefined, 'g1');
+    const serialized = vi.spyOn(JSON, 'stringify');
+    for (let i = 0; i < 40; i++) braziers.update(cells, undefined, space, ground, undefined, 'g1');
+    expect(ground).toHaveBeenCalledTimes(6);
+    // A unit published elsewhere: heights are read again, the same fires are not serialized.
+    expect(braziers.update(cells, undefined, space, ground, undefined, 'g2')).toBe(0);
+    expect(ground).toHaveBeenCalledTimes(12);
+    expect(serialized).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+    braziers.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+/** Full collections, once the turns that hold the objects have ended: a WeakRef keeps its target until then, and
+ * Babylon tells of new meshes and lights in a timer. Two: V8 may keep, at the first, what it was still compiling on. */
+async function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+}
+
+it('lets go of the road cells, anchor rows and legacy fires that later updates replaced', async () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    braziers = new RoadAnchorBraziers(scene),
+    space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
+  try {
+    // Built in a function of its own, so that the test keeps none of what it hands over.
+    const update = (i: number) => {
+      // A manual brazier is placed or removed each time.
+      const cells = comb(3),
+        stored = i % 2 ? [row(0, 10, 'brazier', i)] : [row(20, 20, 'none', i)],
+        legacy = new Set([`${i}:900`]),
+        ground = () => 1;
+      expect(braziers.update(cells, stored, space, ground, legacy, 'ground-' + i)).toBeGreaterThan(0);
+      return {
+        kept: [cells, stored, legacy].map((held) => new WeakRef<object>(held)),
+        dropped: new WeakRef<object>(ground),
+      };
+    };
+    const updates = Array.from({ length: 40 }, (_, i) => update(i));
+    await collectGarbage();
+    // What the next update is compared with: the last ones alone, and never a ground closure.
+    expect(updates.map(({ kept }) => kept.filter((ref) => ref.deref()).length)).toEqual([...Array(39).fill(0), 3]);
+    expect(updates.filter(({ dropped }) => dropped.deref())).toHaveLength(0);
+    expect(scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry')).toHaveLength(7);
+  } finally {
+    braziers.dispose();
     scene.dispose();
     engine.dispose();
   }
