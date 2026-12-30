@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -10,7 +10,14 @@ import {
   REGIONAL_WATER_HEIGHT,
   RegionalOverview,
 } from './terrain-overview-view';
+import { illumination } from './cosmology';
 import { delta, normalize, WorldSpace } from './world-space';
+
+// The light of the sheet, counted.
+vi.mock('./cosmology', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./cosmology')>();
+  return { ...actual, illumination: vi.fn(actual.illumination) };
+});
 
 /** A flat world whose regional means stand at elevation 20 (0.22 units). */
 function fixture(center = 512, size = 1024, { height = size, centerY = 512 } = {}) {
@@ -748,6 +755,254 @@ it('moves no surface stamp at a step, and the chunk of a published unit only (ti
     expect(changed(before)).toEqual([0, 1, 2, 3]);
     expect(f.overview.heightAt(256, 128)).toBeNull();
     expect(f.overview.surfaceAt(256, 128, 3)).toBe(3);
+  } finally {
+    f.dispose();
+  }
+});
+
+/** RC1 dimensions: 32 × 32 vertices 8 cells apart, a lattice of light of 32 × 16 points. */
+const rc1 = (cellX = 256, width = 512) => fixture(cellX, width, { height: 256, centerY: 128 });
+const SIDE = 32;
+
+/** Counts the reads of the regional data: a rock one per colour, a water one per colour and base height. */
+function reading(data: TerrainOverview) {
+  const count = { colours: 0, water: 0 };
+  const spied = <T extends object>(values: T, hit: () => void) =>
+    new Proxy(values, {
+      get: (target, key) => {
+        if (typeof key === 'string' && key !== 'length') hit();
+        return Reflect.get(target, key) as unknown;
+      },
+    });
+  data.rockCoverage = spied(data.rockCoverage, () => count.colours++);
+  data.waterCoverage = spied(data.waterCoverage, () => count.water++);
+  const reset = () => {
+    count.colours = count.water = 0;
+    vi.mocked(illumination).mockClear();
+  };
+  return { count, reset, lit: () => vi.mocked(illumination).mock.calls.length };
+}
+
+it('reads only the vertices and lattice points a step brings in', () => {
+  const f = rc1(),
+    reads = reading(f.data);
+  try {
+    f.overview.fitGround(streamed, 1, 0);
+    f.overview.updateLighting(1, 0);
+    const cell = { cellX: 256, cellY: 128 };
+    // East, south, both, back west, then across both seams.
+    const steps = [
+      [16, 0],
+      [0, 16],
+      [16, 16],
+      [-16, 0],
+      [224, 0],
+      [16, 112],
+    ] as const;
+    for (const [dx, dy] of steps) {
+      // The long ways are walked one step at a time: each is a step of its own.
+      for (let walked = 0; walked < Math.max(Math.abs(dx), Math.abs(dy)); walked += 16) {
+        const sx = walked < Math.abs(dx) ? Math.sign(dx) : 0,
+          sy = walked < Math.abs(dy) ? Math.sign(dy) : 0;
+        cell.cellX = normalize(cell.cellX + 16 * sx, 512);
+        cell.cellY = normalize(cell.cellY + 16 * sy, 256);
+        reads.reset();
+        f.overview.update(f.space, cell);
+        // A step of 16 cells brings in two rows of vertices, or two columns.
+        const entering = SIDE * SIDE - (SIDE - 2 * Math.abs(sx)) * (SIDE - 2 * Math.abs(sy));
+        expect(reads.count.colours).toBeGreaterThan(0);
+        expect(reads.count.colours).toBeLessThanOrEqual(entering);
+        // Once for the colour, once for the base height.
+        expect(reads.count.water).toBeLessThanOrEqual(2 * entering);
+        // One row or column of the lattice, 16 cells apart: at most its 17 points across the sheet.
+        expect(reads.lit()).toBeLessThanOrEqual(17 * (Math.abs(sx) + Math.abs(sy)));
+      }
+    }
+  } finally {
+    f.dispose();
+  }
+});
+
+it('lays everything out again after a jump, a new geography or a step that is not whole, as before', () => {
+  const f = rc1(),
+    odd = rc1(496, 500),
+    fresh = rc1(0, 500);
+  try {
+    const whole = (g: typeof f, move: () => void) => {
+      g.overview.fitGround(streamed, 1, 0);
+      g.overview.updateLighting(1, 0);
+      const reads = reading(g.data);
+      reads.reset();
+      move();
+      expect(reads.count.colours).toBe(SIDE * SIDE);
+      // The whole lattice: 17 columns of the 16 rows of the world, or about.
+      expect(reads.lit()).toBeGreaterThanOrEqual(16 * 16);
+    };
+    // Half the world away: nothing of the sheet is kept.
+    whole(f, () => f.overview.update(f.space, { cellX: 0, cellY: 128 }));
+    // Another geography under the same view.
+    const data = { ...rc1().data };
+    const reads = reading(data);
+    f.overview.set(data);
+    reads.reset();
+    f.overview.update(f.space, { cellX: 0, cellY: 128 });
+    expect(reads.count.colours).toBeGreaterThanOrEqual(SIDE * SIDE);
+    expect(reads.lit()).toBeGreaterThanOrEqual(16 * 16);
+    // 500 cells wide: the step across the seam is 4 cells long, half a block.
+    whole(odd, () => odd.overview.update(odd.space, { cellX: 0, cellY: 128 }));
+    fresh.overview.updateLighting(1, 0);
+    fresh.overview.update(fresh.space, { cellX: 16, cellY: 128 });
+    fresh.overview.update(fresh.space, { cellX: 0, cellY: 128 });
+    expect(odd.heights()).toEqual(fresh.heights());
+  } finally {
+    f.dispose();
+    odd.dispose();
+    fresh.dispose();
+  }
+});
+
+it('sinks a drawn block not read yet, when a step comes before the end of the fit', () => {
+  const f = rc1(),
+    fresh = rc1(272);
+  const ground = (x: number, y: number) => (Math.hypot(x - 264, y - 128) < 80 ? land(-1) : null);
+  const area = { left: 216, top: 88, span: 80, width: 512, height: 256 };
+  try {
+    // Drawn before the first fit, which reads one block a frame: most are still unread at the step.
+    for (const { overview } of [f, fresh]) draw(overview, area);
+    f.overview.fitGround(ground, 1, 0, undefined, 1);
+    f.overview.update(f.space, { cellX: 272, cellY: 128 });
+    fresh.overview.fitGround(ground, 1, 0);
+    expect(f.heights()).toEqual(fresh.heights());
+  } finally {
+    f.dispose();
+    fresh.dispose();
+  }
+});
+
+/** A small deterministic generator: the walk and the units drawn are the same at every run. */
+function random(seed: number) {
+  return (n: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  };
+}
+
+it('after 40 steps any way, stands and is lit as a sheet laid there from scratch', () => {
+  const f = rugged({ cellX: 8, cellY: 8 }),
+    pick = random(20261230);
+  // Uneven ground well under the sheet: every vertex sunk from it shows which blocks it was fitted to.
+  const ground = (x: number, y: number) => land(-1 - ((x * 7 + y * 13) % 31) / 10);
+  const revisions = (x: number, y: number) => Math.floor(x / 32) * 100 + Math.floor(y / 32);
+  const drawn = new Set<number>();
+  const toggle = (x: number, y: number) => {
+    const key = y * 4096 + x,
+      show = !drawn.delete(key);
+    if (show) drawn.add(key);
+    f.overview.groundUnit(x, y, show);
+  };
+  const scattered = (count: number) => {
+    for (let k = 0; k < count; k++) toggle(4 * pick(128), 4 * pick(64));
+  };
+  try {
+    let phase = 1,
+      now = 0;
+    f.overview.updateLighting(phase, now);
+    scattered(1500);
+    f.overview.fitGround(ground, 1, 0, revisions);
+    const cell = { cellX: 8, cellY: 8 };
+    for (let step = 0; step < 40; step++) {
+      // The scene gives a new phase five times a second and relights at most every 400 ms. Every tenth
+      // step, the phase has jumped and no relight has run yet.
+      now += 1000;
+      phase += step % 10 === 9 ? 0.7 : 7.3e-5;
+      if (step % 2) f.overview.updateLighting(phase, now);
+      f.overview.updateLighting(phase, now + 200);
+      scattered(40);
+      let dx = pick(3) - 1;
+      const dy = pick(3) - 1;
+      if (!dx && !dy) dx = 1;
+      cell.cellX = normalize(cell.cellX + 16 * dx, 512);
+      cell.cellY = normalize(cell.cellY + 16 * dy, 256);
+      f.view(cell);
+
+      const fresh = new RegionalOverview(f.scene);
+      fresh.updateLighting(phase, now);
+      fresh.set(f.data());
+      fresh.update(f.space, cell);
+      for (const key of drawn) fresh.groundUnit(key % 4096, Math.floor(key / 4096), true);
+      fresh.fitGround(ground, 1, 0, revisions);
+      const compare = () => {
+        const [a, b] = [f.overview.mesh!, fresh.mesh!];
+        const [p, q] = [a.getVerticesData('position')!, b.getVerticesData('position')!];
+        expect(p.length).toBe(q.length);
+        const offset = [a.position.x - b.position.x, 0, a.position.z - b.position.z];
+        const apart = Array.from(p).flatMap((value, i) =>
+          Math.abs(value + offset[i % 3]! - q[i]!) <= 1e-5 ? [] : [[i, value, q[i]]],
+        );
+        expect([step, apart]).toEqual([step, []]);
+        const [c, d] = [a.getVerticesData('color')!, b.getVerticesData('color')!];
+        const unlike = Array.from(c).flatMap((value, i) =>
+          Math.abs(value - d[i]!) <= 0.01 * d[i]! ? [] : [[i, value, d[i]]],
+        );
+        expect([step, unlike]).toEqual([step, []]);
+      };
+      // At the step itself, before anything more is read: the blocks under drawn ground are.
+      compare();
+      f.overview.fitGround(ground, 1, now, revisions);
+      f.overview.flush();
+      compare();
+      fresh.dispose();
+    }
+  } finally {
+    f.dispose();
+  }
+}, 120_000);
+
+it('holds a lattice of light no larger than the world, released with the sheet', () => {
+  const f = rc1();
+  try {
+    f.overview.fitGround(streamed, 1, 0);
+    for (let step = 1; step <= 40; step++) {
+      f.overview.updateLighting(step / 10, step * 1000);
+      f.overview.update(f.space, { cellX: normalize(256 + 16 * step, 512), cellY: normalize(128 + 16 * step, 256) });
+      expect(f.overview.lightPoints).toBe(32 * 16);
+    }
+    f.overview.clear();
+    expect(f.overview.lightPoints).toBe(0);
+  } finally {
+    f.dispose();
+  }
+});
+
+it('leaves the sheets alone when the vegetation comes back unchanged', () => {
+  const f = rc1();
+  try {
+    const grid = f.data.gridWidth;
+    const vegetation = (cover: number) =>
+      ({
+        world: f.data.world,
+        gridWidth: grid,
+        gridHeight: grid,
+        woodlandCoverage: new Array(grid * grid).fill(cover),
+      }) as unknown as TerrainVegetationOverview;
+    f.overview.set(f.data, vegetation(64));
+    f.overview.updateLighting(1, 0);
+    const reads = reading(f.data);
+    let uploads = 0;
+    for (const mesh of [f.overview.mesh!, f.overview.far.mesh!]) {
+      const send = mesh.updateVerticesData.bind(mesh);
+      mesh.updateVerticesData = (...args) => (uploads++, send(...args));
+    }
+    reads.reset();
+    // The same cover in another answer, thirty seconds later.
+    f.overview.set(f.data, vegetation(64));
+    expect([reads.count.colours, reads.lit(), uploads]).toEqual([0, 0, 0]);
+    // A tree planted: both sheets take their new colours.
+    const planted = vegetation(64);
+    planted.woodlandCoverage[0] = 65;
+    f.overview.set(f.data, planted);
+    expect(reads.count.colours).toBeGreaterThan(SIDE * SIDE);
+    expect(uploads).toBe(2);
   } finally {
     f.dispose();
   }
