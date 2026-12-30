@@ -105,7 +105,9 @@ Limites : seuls les bâtiments encore debout sont comptés ; les villages ont de
 - avant le départ, le client ne reçoit qu'une direction approximative (un seizième de tour) : ni nom, ni distance, ni lieu. Une fois le cartographe parti, son trajet se voit comme celui de toute expédition ;
 - le voisin n'est prévenu de rien avant l'arrivée du voyageur ;
 - au retour, le voisin est connu, même s'il n'a pas pu recevoir le voyageur, et la fumée suivante apparaît. Rappelé en route, le cartographe ne rapporte rien ;
-- si aucun trajet n'est trouvé, la fumée se dissipe et celle du voisin suivant apparaît. Elle peut revenir sept jours plus tard (durée proposée).
+- si aucun trajet n'est trouvé, la fumée se dissipe et celle du voisin suivant apparaît. Elle peut revenir sept jours plus tard (durée proposée). Une recherche qui manque seulement de temps (serveur chargé) ne dissipe rien : l'envoi échoue, la fumée reste ;
+- le budget d'une fumée est celui du serveur, le plus long possible, quel que soit celui de la demande. Un cartographe qui a fait demi-tour avant le voisin ne le rencontre pas : le rapport n'est écrit que si le relevé s'est fait à sa porte ;
+- **aucun travail n'est refusé en travers du trajet d'une expédition** (décision de Tristan, 30 décembre) : suivre une fumée l'amène à six cases de l'hôtel de ville du voisin, dont les constructions seraient bloquées pendant tout l'aller-retour. Les convois gardent leur passage.
 
 Cela garde l'esprit de la brume : l'existence d'un voisin se devine, son village se découvre.
 

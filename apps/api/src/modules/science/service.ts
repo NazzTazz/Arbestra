@@ -46,7 +46,7 @@ import {
   voyageView,
 } from './visits.js';
 import { planFatigue, reachStageAt, sleepsUntil, sleptMs } from './stages.js';
-import { smokeOf, smokeView } from './smoke.js';
+import { reachedSmoke, smokeOf, smokeView } from './smoke.js';
 import { sciencePath, type ScienceWorld } from './navigation.js';
 import { travelDuration } from '@arbestra/contracts';
 import { refineVillagePath } from '../villages/service.js';
@@ -505,8 +505,11 @@ export async function completeScienceAt(tx: Transaction<Database>, economy: Vill
         visited.has(key({ cellX: other.anchorCellX, cellY: other.anchorCellY })) ||
         // The traveller tells who received it.
         (visit?.status === 'arrived' && visit.hostVillageId === other.id) ||
-        // It went to the end of the smoke, received or not; a recalled one has nothing surveyed.
-        (activity.smokeVillageId === other.id && activity.surveyCells.length > 0)
+        // It went to the end of the smoke, received or not; a recalled one has nothing surveyed,
+        // and one that turned back before the neighbour's has not seen it.
+        (activity.smokeVillageId === other.id &&
+          activity.surveyCells.length > 0 &&
+          reachedSmoke(activity.surveyCells[0]!, { cellX: other.anchorCellX, cellY: other.anchorCellY }, village))
       ) {
         const blocks = await readVillageExteriorBlocks(tx, world, [other.id]);
         await tx

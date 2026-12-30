@@ -6,6 +6,19 @@ import type { VillageEconomy } from '../villages/reconcile-economy.js';
 /** No way was found: this neighbour's smoke stays away that long, and the next one shows. */
 export const LOST_SMOKE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** A smoke is followed to its end: the longest budget an expedition may have, whatever the order says. */
+export const SMOKE_BUDGET_SECONDS = 86_400;
+/** How far from a neighbour's hall its follower ends, at most: where its goals are looked for, in cells. */
+export const SMOKE_REACH = 8;
+/** Whether the place a follower surveyed is the neighbour's: a way cut short meets nobody. */
+export const reachedSmoke = (
+  cell: TravelCell,
+  hall: TravelCell,
+  world: { widthCells: number; heightCells: number },
+): boolean =>
+  Math.abs(spawnDelta(cell.cellX, hall.cellX, world.widthCells)) <= SMOKE_REACH &&
+  Math.abs(spawnDelta(cell.cellY, hall.cellY, world.heightCells)) <= SMOKE_REACH;
+
 export interface SmokeSource {
   /** Never sent to the player: only `smokeView` is. */
   villageId: string;

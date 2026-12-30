@@ -16,7 +16,7 @@ import { HttpError } from '../../errors.js';
 import { ownedVillage } from '../villages/service.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
 import { levelsFor, lockScience, scienceCommand } from './service.js';
-import { loseSmoke, smokeOf, type SmokeSource } from './smoke.js';
+import { SMOKE_BUDGET_SECONDS, SMOKE_REACH, loseSmoke, smokeOf, type SmokeSource } from './smoke.js';
 import { luggageOf } from './visits.js';
 import { NavigationCompute, type NavigationExecutor } from '../navigation/compute.js';
 import { loadNavigationContext, navigationRevision, type NavigationData } from '../navigation/context.js';
@@ -67,7 +67,9 @@ export async function receiveExpedition(
     commandId: input.commandId.toLowerCase(),
     action: input.action,
     target: { cellX: input.target.cellX, cellY: input.target.cellY },
-    budgetSeconds: input.budgetSeconds,
+    // A smoke has no budget of the player's: a short one would turn back early, and the place where
+    // the neighbour lives was told all the same (smoke.ts).
+    budgetSeconds: input.followSmoke ? SMOKE_BUDGET_SECONDS : input.budgetSeconds,
     // Only when asked: the stored orders of older clients keep comparing equal.
     ...(input.stopAtNeighbours ? { stopAtNeighbours: true } : {}),
     ...(offering ? { offering } : {}),
@@ -252,8 +254,9 @@ export async function expireExpeditions(db: Kysely<Database>) {
       );
   });
 }
-/** How far from a touched building its nearest free cell is looked for, in cells. */
-const BESIDE_REACH = 8;
+/** How far from a touched building its nearest free cell is looked for, in cells. The follower of a
+ * smoke ends within it: what `reachedSmoke` reads at its return. */
+const BESIDE_REACH = SMOKE_REACH;
 /** Where an exploration may end: the place itself, or the free cells nearest to it when it holds a
  * building (Tristan, 29 December). Several at the same distance: the route takes the handiest.
  * Water and what else cannot be walked is discarded by the route itself. */
@@ -413,8 +416,13 @@ export async function finaliseExpedition(
           .execute();
         return;
       }
-      // Without a way out of the village itself, the neighbour is not to blame.
-      if (prepared.result.kind !== 'found' && prepared.query.starts.length) {
+      // Without a way out of the village itself, the neighbour is not to blame. Nor is it when the
+      // search ran out of time, which a busy server or a cold context does: the smoke stays, and
+      // the order ends below as any search that did not conclude.
+      const noWay =
+        prepared.result.kind === 'unreachable' ||
+        (prepared.result.kind === 'budget-exceeded' && prepared.result.visited >= prepared.query.limits.maxNodes);
+      if (noWay && prepared.query.starts.length) {
         await loseSmoke(tx, economy, accountId, smoke.villageId);
         await store(
           tx,
@@ -471,7 +479,12 @@ export async function finaliseExpedition(
       const activityId = await scienceCommand(
         tx,
         economy,
-        { ...row.request, target: { cellX, cellY } },
+        {
+          ...row.request,
+          target: { cellX, cellY },
+          // Also for an order received before the budget of a smoke was set at its reception.
+          ...(row.request.followSmoke ? { budgetSeconds: SMOKE_BUDGET_SECONDS } : {}),
+        },
         result.path,
         prepared.smoke?.villageId,
       );
