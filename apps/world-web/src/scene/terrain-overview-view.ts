@@ -13,6 +13,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine';
 import type { TerrainOverview, TerrainVegetationOverview, TravelCell } from '@arbestra/contracts';
 import { CELL_UNITS, delta, normalize, type WorldSpace } from './world-space';
 import { CosmologyWorld } from './cosmology-world';
+import { FAR_SHEET, FarSheet } from './far-sheet';
 import { TAU, illumination } from './cosmology';
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation';
 import {
@@ -44,6 +45,8 @@ export const REGIONAL_WATER_HEIGHT = -0.86;
 const SURFACE_RADIUS = 0.48;
 /** Packs a canonical cell in one number; worlds are far narrower. */
 const CELL_KEY = 0x10000;
+/** The far sheet's hole stays this far inside the regional one: they overlap rather than leave a slit. */
+const FAR_HOLE_OVERLAP = 0.05;
 
 function sample(data: TerrainOverview, x: number, y: number): number {
   const bx = Math.floor((normalize(x, data.world.widthCells) * data.gridWidth) / data.world.widthCells);
@@ -145,6 +148,9 @@ export class RegionalOverview {
   #revisionAt: ((x: number, y: number) => number) | null = null;
   /** Heights rewritten and not uploaded yet. */
   #dirty = false;
+  /** The torus beyond this sheet, and the geography it was built for. */
+  readonly #far: FarSheet;
+  #farData: TerrainOverview | null = null;
   constructor(
     private readonly scene: Scene,
     weather: () => WeatherMap | null = () => null,
@@ -161,6 +167,10 @@ export class RegionalOverview {
     this.#material.emissiveColor = Color3.White();
     new WeatherMaterial(this.#material, 'ground', weather, space);
     new WeatherMaterial(this.#massMaterial, 'ground', weather, space);
+    this.#far = new FarSheet(scene, weather, space);
+  }
+  get far(): FarSheet {
+    return this.#far;
   }
   /**
    * The vegetation overview comes back every 30 s for the same geography: it
@@ -174,6 +184,7 @@ export class RegionalOverview {
     this.#vegetation = vegetation;
     if (!recolour) {
       this.#centerX = NaN;
+      this.#farData = null;
       return;
     }
     const cells = this.#vertexCells!,
@@ -186,6 +197,7 @@ export class RegionalOverview {
     }
     this.#shade();
     this.#mesh!.updateVerticesData('color', this.#litColors!);
+    this.#far.recolour((x, y) => color(data, vegetation, sample(data, x, y)));
     this.#buildMasses();
   }
   /**
@@ -235,11 +247,10 @@ export class RegionalOverview {
         const v = j * (n + 1) + i,
           x = cx - extent / 2 + i * step,
           y = cy - extent / 2 + j * step;
-        const index = sample(data, x, y),
-          isWater = data.waterCoverage[index]! > 127;
+        const index = sample(data, x, y);
         cells[v * 2] = x;
         cells[v * 2 + 1] = y;
-        base[v] = isWater ? REGIONAL_WATER_HEIGHT : data.meanElevations[index]! * 0.025 - 0.28;
+        base[v] = this.#base(x, y);
         positions[v * 3] = point.x + (x - cx) * CELL_UNITS;
         positions[v * 3 + 1] = base[v]!;
         positions[v * 3 + 2] = point.z + (y - cy) * CELL_UNITS;
@@ -313,7 +324,34 @@ export class RegionalOverview {
     }
     // An unfitted sheet rises above the detailed ground in hollows: it shows once fitted.
     if (!keep) this.#mesh!.setEnabled(false);
+    this.#layFar(space, target);
     this.#buildMasses();
+  }
+  /** Height of a vertex off any drawn ground: one formula for this sheet and the far one. */
+  #base(x: number, y: number): number {
+    const data = this.#data!,
+      index = sample(data, x, y);
+    return data.waterCoverage[index]! > 127 ? REGIONAL_WATER_HEIGHT : data.meanElevations[index]! * 0.025 - 0.28;
+  }
+  /** The far sheet follows each step: the copy under the view, with its hole where this sheet lies. */
+  #layFar(space: WorldSpace, target: TravelCell): void {
+    const data = this.#data!,
+      half = (this.#extent / 2) * CELL_UNITS;
+    if (this.#farData !== data) {
+      this.#farData = data;
+      // Where this sheet already reaches that far, nothing more is laid.
+      if (half >= FAR_SHEET.nearEnough) this.#far.clear();
+      else
+        this.#far.build(
+          data.world,
+          // The lattice of this sheet: its centres are multiples of 16 cells.
+          normalize(-this.#extent / 2, FAR_SHEET.step),
+          (x, y) => this.#base(x, y),
+          (x, y) => color(data, this.#vegetation, sample(data, x, y)),
+        );
+    }
+    this.#far.place(space, target);
+    this.#far.hole(this.#originX, this.#originZ, half - FAR_HOLE_OVERLAP);
   }
   #buildMasses(): void {
     const data = this.#data!;
@@ -591,6 +629,7 @@ export class RegionalOverview {
         mesh.position.x -= x;
         mesh.position.z -= z;
       }
+    this.#far.shift(x, z);
   }
   detailBlend(blend: number): void {
     if (this.#masses) this.#masses.visibility = blend;
@@ -598,12 +637,14 @@ export class RegionalOverview {
   setPresentationLight(factor: number): void {
     const light = 0.24 + 0.76 * factor;
     this.#material.emissiveColor.copyFromFloats(light, light, light);
+    this.#far.dim(light);
   }
   clear(): void {
     this.#mesh?.dispose();
     this.#masses?.dispose();
     this.#mesh = this.#masses = null;
-    this.#data = this.#vegetation = null;
+    this.#data = this.#vegetation = this.#farData = null;
+    this.#far.clear();
     this.#centerX = NaN;
     this.#positions = this.#blockLows = this.#blockStamps = this.#blockRevisions = this.#pending = null;
     this.#units = null;
@@ -615,6 +656,7 @@ export class RegionalOverview {
   }
   updateLighting(phase: number, now: number): void {
     this.#phase = phase;
+    this.#far.light(phase, now);
     // Lit by a step since the last call: the cadence restarts here.
     if (Number.isNaN(this.#lightAt)) this.#lightAt = now + 400;
     if (
@@ -676,6 +718,7 @@ export class RegionalOverview {
     this.#masses?.dispose();
     this.#massMaterial.dispose();
     this.#material.dispose();
+    this.#far.dispose();
   }
 }
 
