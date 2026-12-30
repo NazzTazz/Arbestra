@@ -99,6 +99,10 @@ interface Job {
   removes?: boolean;
 }
 
+/** Metres along the wall by which a piece waits for the one that carries it, as they come in line. */
+const after = (p: Piece) =>
+  /window-sill/.test(p.name) ? -0.4 : /window-jamb|king-post/.test(p.name) ? 0.5 : /hall-peg/.test(p.name) ? 0.8 : 0;
+
 class HallCrew extends Crew {
   private level: Level = 0;
   /** What stands of the scaffold, by lift. */
@@ -145,7 +149,14 @@ class HallCrew extends Crew {
         .map((piece) => {
           const turn = ranks.indexOf(rank(piece)),
             course = Math.round((piece.low - low) / 0.14) * (removes ? -0.32 : 0.32);
-          return { piece, key: turn * 1000 + (turn % 2 ? 1 : -1) * ends[builder] * where(builder, piece) + course };
+          return {
+            piece,
+            key:
+              turn * 1000 +
+              (turn % 2 ? 1 : -1) * ends[builder] * where(builder, piece) +
+              course +
+              (removes ? -after(piece) : after(piece)),
+          };
         })
         .sort((a, b) => a.key - b.key)
         .map(({ piece }) => piece);
@@ -348,7 +359,7 @@ class HallCrew extends Crew {
   ) {
     const [front, back] = split(covering, roof.middle, (_, p) => {
         const at = row(p);
-        return at * 100 + (at % 2 ? -p.z : p.z) + (/nail/.test(p.name) ? 0.02 : 0);
+        return at * 100 + (at % 2 ? -p.z : p.z) + (/nail/.test(p.name) ? 0.15 : 0);
       }),
       cross = [...gable]
         .map((piece) => ({ piece, key: gableOrder(piece) * 1000 + row(piece) }))

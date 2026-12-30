@@ -68,6 +68,7 @@ async function openWorkshop() {
     ['buildings', 'Bâtiments'],
     ['infrastructure', 'Infrastructure'],
     ['resources', 'Matières'],
+    ['construction', 'Chantiers'],
   ] as const) {
     const link = document.createElement('a');
     link.textContent = label;
@@ -78,6 +79,15 @@ async function openWorkshop() {
   }
   document.querySelector('h2')!.before(domains);
   document.querySelector('aside')!.style.cssText += ';max-height:calc(100vh - 70px);overflow:auto';
+  if (query.get('domain') === 'construction') {
+    const { openConstructionPreview } = await import('./construction-preview'),
+      panel = document.createElement('div');
+    document.querySelector('aside')!.replaceChildren(domains, panel);
+    openConstructionPreview(scene, camera, panel);
+    engine.runRenderLoop(() => scene.render());
+    window.addEventListener('resize', () => engine.resize());
+    return;
+  }
   let resourcePreviewRevision = 0;
   let resourceCapturePending = false;
   const resourceIcon = document.createElement('div');

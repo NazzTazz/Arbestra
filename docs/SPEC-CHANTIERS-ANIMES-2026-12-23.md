@@ -257,7 +257,8 @@ Coût : 0,3 à 2 ms de processeur par image avec un chantier et deux moulins à 
 
 **Preuves** (30 décembre, dev local).
 
-- Compilateur : 2 896 pièces, aucun contact entre un bâtisseur et une pièce présente, aucune pièce en l'air ; débordement 1,660 m et 2,910 m, dans les limites ; 2,46 m/s au plus.
+- Compilateur : 2 896 pièces, aucun contact entre un bâtisseur et une pièce présente ; débordement 1,660 m et 2,910 m, dans les limites ; 2,46 m/s au plus.
+- Aucune pièce en l'air, contrôlé deux fois par seconde (test permanent). Un premier contrôle, plus espacé, avait laissé passer quinze pièces, en l'air environ une demi-seconde : l'ordre de pose a été corrigé.
 - Passages : la géométrie réelle est sondée sur la largeur d'un habitant, à l'entrée et à la sortie, aux deux niveaux ; dix bûcherons sortent pendant que douze jardiniers entrent sans attente à la porte.
 - En jeu, à Bressuire, dans Chrome, à six instants du chantier : l'état « en travaux » était substitué dans la page, sans commande ni changement en base. **Non joués** : la commande réelle et l'achèvement en jeu ; le passage d'habitants à la porte n'a pas été observé à l'écran.
 
@@ -279,6 +280,8 @@ Coût : 0,3 à 2 ms de processeur par image avec un chantier et deux moulins à 
 | Images de plus de 100 ms | 3 et 2 | 2 et 0 |
 
 Les cadences se valent, aux variations près. Le dépassement des 100 ms existait avant ce changement.
+
+**Atelier des chantiers.** `/factory-preview.html?domain=construction` montre tous les chantiers avec le moteur du village, un curseur sur leur durée, la lecture à sept vitesses et un accès direct à chaque étape. L'adresse garde le chantier et l'instant (`works`, `t`).
 
 ## 11. Tailleur de pierre
 

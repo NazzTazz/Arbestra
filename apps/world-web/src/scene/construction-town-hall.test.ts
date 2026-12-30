@@ -1,7 +1,16 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bake, contacts, NEIGHBOUR, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
+import {
+  bake,
+  contacts,
+  floating,
+  NEIGHBOUR,
+  overflow,
+  stubCanvas,
+  type Baked,
+  type BakedPiece,
+} from './construction-checks';
 import { NEVER, PIECE_FLIGHT, type ConstructionMeshData } from './construction-format';
 import { buildCommonHouse } from './town-hall-common-house';
 
@@ -45,6 +54,11 @@ describe('town hall works, level 2', () => {
     expect(z).toBeLessThanOrEqual(NEIGHBOUR_END);
     expect(speed).toBeLessThan(4);
   });
+
+  it('never leaves a piece in the air', () => {
+    const { most, when } = floating(baked, 1200);
+    expect(most, `at ${when} s`).toBe(0);
+  }, 60_000);
 
   it('leaves the way to the door free: the hall stays in use', () => {
     // An inhabitant is 0.75 high and goes through the middle of the front.
