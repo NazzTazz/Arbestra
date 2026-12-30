@@ -43,7 +43,7 @@ Ces choix remplacent des décisions antérieures :
    - Tant que le tronc n'a pas pourri, tout nouveau lot, de n'importe quel village, relance le délai de trois jours, compté depuis la fin de ce lot.
    - Un lot en route protège le tronc ; un ordre encore en file ne le protège pas.
    - Le pourrissement ne s'arrête plus une fois commencé.
-6. **Le retrait est définitif.** Une souche, un plant ou un arbuste détruit ne repousse plus. **Proposé** : le tronc pourri se détruit aussi, avec sa souche, puisqu'il ne contient plus de bois. Coût inchangé : un habitant, une minute, plus le trajet.
+6. **Le retrait est définitif.** Une souche, un plant ou un arbuste détruit ne repousse plus. **Validé par Tristan le 31 décembre** : le tronc pourri se détruit aussi, avec sa souche, puisqu'il ne contient plus de bois. Coût inchangé : un habitant, une minute, plus le trajet.
 7. **Un retrait commencé aboutit toujours.** Dès que l'habitant est parti, l'emplacement n'est plus récoltable, même s'il devient adulte pendant le trajet.
 8. **Droit de retrait** : l'emplacement doit être dans la portée de construction du village (8 cases), hors clairière protégée. La coupe garde sa portée actuelle (16 cases et gisements reconnus par une expédition).
 9. **Construire.** L'occupation d'un bosquet est levée quand tous ses emplacements sont retirés. La case est alors constructible, sauf si un arbre ou une souche d'un bosquet voisin la touche encore. Le refus désigne l'arbre en cause.
@@ -83,7 +83,7 @@ L'outil **Détruire** du mode Construction ([démolition](SPEC-DEMOLITION.md)) d
 ## 4. Rendu
 
 - Un emplacement montre une seule étape à la fois : le plant remplace la souche. Seule exception, un arbre abattu montre son tronc couché, ou le tronc pourri qui le remplace, **et** sa souche.
-- **Tronc pourri** : une flaque brune, plate et irrégulière, à l'endroit et dans l'axe du tronc couché. C'est un modèle à créer, partagé par tous les bosquets et dessiné en instances ; son aspect est à valider en recette. Il n'a ni halo de coupe ni collision.
+- **Tronc pourri** : une flaque brune, plate et irrégulière, à l'endroit et dans l'axe du tronc couché. C'est un modèle à créer, partagé par tous les bosquets et dessiné en instances ; son aspect est validé par Tristan (31 décembre). Il n'a ni halo de coupe ni collision.
 - Modèles déjà présents dans le kit : `souche-a`, `souche-b`, `pousse-plant` (0,36), `pousse-arbuste` (0,96) et les adultes. Le client n'utilise pas encore les deux pousses.
 - L'étape ne se traduit jamais par un adulte réduit. La variation de taille propre à chaque emplacement s'applique à tous les modèles.
 - **Essence et rotation** : la génération 0 garde le calcul actuel (graine du bosquet et ordre dessiné), donc exactement l'apparence d'aujourd'hui. À partir de la génération 1, elles viennent d'un hachage (identifiant du gisement, indice serveur de l'arbre, génération affichée) : même vue pour tous, stable après F5.
@@ -155,7 +155,7 @@ Elle retire le reste des troncs pourris, dès leur pourrissement, diminué de le
 - **Arbre désigné un par un en `clear`** : son étape à la date du geste décide.
   - S'il portait du bois (bascule de la tranche A, ordres déjà en file), il est coupé puis sa souche est retirée ; s'il a pourri entre-temps, il est seulement retiré.
   - **Validé par Tristan le 30 décembre** (tranche A) : si le village n'a pas ou plus le droit de le retirer, l'ordre vaut une coupe. L'arbre coupé quitte la file quand il est de nouveau adulte, sans ligne au Grimoire ; sinon il serait recoupé tous les 28 jours, sans fin.
-  - S'il était tronc pourri, souche, plant ou arbuste et qu'il est devenu adulte, la demande tombe et l'arbre reste. Le Grimoire le dit au joueur, à partir de la table des demandes tombées : il ne garde aujourd'hui qu'un accomplissement par code.
+  - S'il était tronc pourri, souche, plant ou arbuste et qu'il est devenu adulte, la demande tombe et l'arbre reste. **Décidé par Tristan le 31 décembre** : l'Oracle le dit au joueur dans une bulle, à partir de la table des demandes tombées. Une phrase par raison (bois pourri, arbres devenus adultes), quel que soit le nombre de bosquets, puis rien pour ce qui tombe dans les 24 heures. Rien ne va au Grimoire, réservé à l'historique important du village.
 - **Ordre sur la case entière** : il coupe les arbres puis retire leurs souches.
 - **En tranche B**, le serveur refuse tout nouveau `clear` sur un adulte ou un tronc encore en bois à sa réception, et tout `clear` qui ne nomme pas ses arbres. Un arbuste devenu adulte pendant les 10 s n'est donc jamais coupé par « Détruire ».
 - **Coupe en file sur un tronc qui a pourri** : la demande tombe aussi, avec la même ligne.

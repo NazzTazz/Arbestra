@@ -1,67 +1,54 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { WoodDroppedRequest } from '@arbestra/contracts';
-import { OracleJournal } from './OracleJournal';
-import { droppedRequestPages, grownTale, rottedTale } from './dropped-requests';
+import { droppedRequestNews, type SaidStore } from './dropped-requests';
 
-// Local hours: the days are those of the player.
-const at = (day: number, hour: number) => new Date(2027, 0, day, hour).toISOString();
+const HOUR = 3_600_000,
+  start = Date.UTC(2027, 0, 3, 9);
 let ids = 0;
-const request = (over: Partial<WoodDroppedRequest> = {}): WoodDroppedRequest => ({
+const request = (hours: number, over: Partial<WoodDroppedRequest> = {}): WoodDroppedRequest => ({
   id: `request-${ids++}`,
-  featureId: 'grove',
+  featureId: `grove-${ids}`,
   cellX: 12,
   cellY: 7,
   treeIndices: [3],
-  gesture: 'clear',
-  reason: 'grown',
-  droppedAt: at(3, 9),
+  gesture: 'cut',
+  reason: 'rotted',
+  droppedAt: new Date(start + hours * HOUR).toISOString(),
   ...over,
 });
+const memory = (): SaidStore => {
+  const kept = new Map<string, string>();
+  return { get: (key) => kept.get(key) ?? null, set: (key, value) => void kept.set(key, value) };
+};
 
-it('writes one page per grove, reason and day, each tree counted once', () => {
-  const pages = droppedRequestPages([
-    request({ droppedAt: at(3, 18), treeIndices: [3, 5] }),
-    request({ droppedAt: at(3, 9), treeIndices: [3, 4] }),
-    request({ droppedAt: at(4, 1) }),
-    request({ gesture: 'cut', reason: 'rotted' }),
-    request({ featureId: 'other', cellX: 40 }),
+it('says one sentence per reason, however many groves', () => {
+  const requests = [
+    ...Array.from({ length: 10 }, (_, k) => request(-k)),
+    request(-1, { reason: 'grown', gesture: 'clear' }),
+    request(-2, { reason: 'grown', gesture: 'clear' }),
+  ];
+  expect(droppedRequestNews('village', requests, start, memory())).toEqual([
+    'Du bois a pourri avant qu’on vienne le chercher. J’ai goûté. Ne goûtez pas.',
+    'Des arbres à défricher ont grandi avant l’arrivée de vos habitants. Ils restent.',
   ]);
-  expect(pages.map((page) => [page.description, page.at, page.place?.cellX])).toEqual([
-    [grownTale(3), at(3, 18), 12],
-    [grownTale(1), at(4, 1), 12],
-    [rottedTale(1), at(3, 9), 12],
-    [grownTale(1), at(3, 9), 40],
-  ]);
-  expect(new Set(pages.map((page) => page.id)).size).toBe(4);
-  expect(droppedRequestPages([])).toEqual([]);
+  expect(droppedRequestNews('village', [], start, memory())).toEqual([]);
 });
 
-it('counts the trees as one would say it', () => {
-  expect(grownTale(1)).toContain('un arbre a grandi');
-  expect(grownTale(3)).toContain('3 arbres ont grandi');
-  expect(rottedTale(1)).toContain('un tronc à finir de couper');
-  expect(rottedTale(2)).toContain('2 troncs à finir de couper');
+it('says it once: not at the next state, nor at the next visit, nor for what follows within a day', () => {
+  const store = memory(),
+    first = request(-1);
+  expect(droppedRequestNews('village', [first], start, store)).toHaveLength(1);
+  expect(droppedRequestNews('village', [first], start + 1_000, store)).toEqual([]);
+  const soon = request(5);
+  expect(droppedRequestNews('village', [first, soon], start + 5 * HOUR, store)).toEqual([]);
+  // What was kept quiet is not brought up later.
+  expect(droppedRequestNews('village', [first, soon], start + 48 * HOUR, store)).toEqual([]);
+  expect(droppedRequestNews('village', [first, soon, request(49)], start + 49 * HOUR, store)).toHaveLength(1);
 });
 
-it('puts them in the Grimoire among the others, with the way to the place', () => {
-  const journal = (onPlace?: () => void) =>
-    renderToStaticMarkup(
-      createElement(OracleJournal, {
-        accomplishments: [
-          { code: 'first-harvest', completedAt: at(2, 9) },
-          { code: 'first-woodcut', completedAt: at(5, 9) },
-        ],
-        dropped: [request()],
-        onPlace,
-      }),
-    );
-  const html = journal(() => {});
-  const order = ['La première coupe', 'La forêt a gagné la course', 'Première récolte'].map((t) => html.indexOf(t));
-  expect(order).toEqual([...order].sort((a, b) => a - b));
-  expect(order).not.toContain(-1);
-  expect(html.match(/Voir l’endroit/g)).toHaveLength(1);
-  // From the region or the world, there is nothing to show.
-  expect(journal()).not.toContain('Voir l’endroit');
+it('keeps each village and each reason apart', () => {
+  const store = memory();
+  expect(droppedRequestNews('one', [request(-1)], start, store)).toHaveLength(1);
+  expect(droppedRequestNews('two', [request(-1)], start, store)).toHaveLength(1);
+  expect(droppedRequestNews('one', [request(-1, { reason: 'grown' })], start, store)).toHaveLength(1);
 });

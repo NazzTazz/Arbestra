@@ -1,34 +1,59 @@
 import type { WoodDroppedRequest } from '@arbestra/contracts';
-import type { GrimoirePage } from './visitors';
 
-/** The Oracle on young trees to remove, adult before anyone came: they stay. */
-export const grownTale = (trees: number): string =>
-  trees > 1
-    ? `Vous vouliez faire place nette. Vos habitants ont traîné, et ${trees} arbres ont grandi. Ils sont adultes maintenant : ils restent.`
-    : 'Vous vouliez faire place nette. Vos habitants ont traîné, et un arbre a grandi. Il est adulte maintenant : il reste.';
-/** The Oracle on trunks to cut, rotted before anyone came. */
-export const rottedTale = (trees: number): string =>
-  trees > 1
-    ? `Il y avait là ${trees} troncs à finir de couper. Ils ont attendu, et ce ne sont plus que des troncs pourris. Leur bois est perdu. J’ai goûté. Ne goûtez pas.`
-    : 'Il y avait là un tronc à finir de couper. Il a attendu, et ce n’est plus qu’un tronc pourri. Son bois est perdu. J’ai goûté. Ne goûtez pas.';
+const TALES: Record<WoodDroppedRequest['reason'], string> = {
+  rotted: 'Du bois a pourri avant qu’on vienne le chercher. J’ai goûté. Ne goûtez pas.',
+  grown: 'Des arbres à défricher ont grandi avant l’arrivée de vos habitants. Ils restent.',
+};
+const QUIET_MS = 24 * 3_600_000;
 
-/** The wood orders dropped, as pages of the Grimoire: one per case, reason and
- * day, however many gestures named its trees. */
-export function droppedRequestPages(requests: readonly WoodDroppedRequest[]): GrimoirePage[] {
-  const pages = new Map<string, { last: WoodDroppedRequest; trees: Set<number> }>();
-  for (const request of requests) {
-    const id = `${request.featureId}:${request.reason}:${new Date(request.droppedAt).toDateString()}`,
-      page = pages.get(id) ?? { last: request, trees: new Set<number>() };
-    for (const index of request.treeIndices) page.trees.add(index);
-    if (Date.parse(request.droppedAt) > Date.parse(page.last.droppedAt)) page.last = request;
-    pages.set(id, page);
-  }
-  return [...pages].map(([id, { last, trees }]) => ({
-    id,
-    ...(last.reason === 'grown'
-      ? { title: 'La forêt a gagné la course', description: grownTale(trees.size) }
-      : { title: 'Du bois oublié', description: rottedTale(trees.size) }),
-    at: last.droppedAt,
-    place: { cellX: last.cellX, cellY: last.cellY },
-  }));
+/** When the Oracle last spoke of each reason, for one village. */
+export interface SaidStore {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+}
+/** Kept by the browser; without it, for the life of the page. */
+export function browserSaidStore(): SaidStore {
+  const kept = new Map<string, string>();
+  return {
+    get(key) {
+      try {
+        return localStorage.getItem(key) ?? kept.get(key) ?? null;
+      } catch {
+        return kept.get(key) ?? null;
+      }
+    },
+    set(key, value) {
+      kept.set(key, value);
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        /* said again at the next visit */
+      }
+    },
+  };
+}
+
+/**
+ * What the Oracle says of the wood orders dropped: one sentence per reason,
+ * however many groves, then nothing on what drops within a day of it. The
+ * Grimoire keeps none of it: it holds the village's great moments.
+ */
+export function droppedRequestNews(
+  villageId: string,
+  requests: readonly WoodDroppedRequest[],
+  now: number,
+  store: SaidStore,
+): string[] {
+  return (['rotted', 'grown'] as const).flatMap((reason) => {
+    const key = `arbestra:dropped-wood:${villageId}:${reason}`,
+      said = Number(store.get(key) ?? 0);
+    if (
+      !requests.some(
+        (request) => request.reason === reason && (said === 0 || Date.parse(request.droppedAt) > said + QUIET_MS),
+      )
+    )
+      return [];
+    store.set(key, String(now));
+    return [TALES[reason]];
+  });
 }

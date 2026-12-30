@@ -21,7 +21,7 @@ Le plan applique ces choix par défaut ; aucun ne bloque le lot 0.
 | Retirer un tronc pourri | Permis, comme proposé dans la spec |
 | Ordre « défricher » sur un arbre qui portait du bois, a été épuisé puis a repoussé avant son retrait | Il est recoupé, puis retiré (lecture littérale) |
 | Mesure des 8 cases | Depuis la case du bosquet, pas depuis chaque arbre |
-| Demandes tombées dans le Grimoire | 30 jours, 64 lignes ; texte à valider |
+| Demandes tombées, dites par l'Oracle (pas au Grimoire, décision du 31 décembre) | une bulle par raison et par 24 h ; 30 jours, 64 lignes côté serveur |
 | Aspect du tronc pourri | À valider en recette |
 | Onglets restés ouverts à la livraison | Annoncer un rechargement |
 
@@ -449,7 +449,7 @@ Also select `designations` (537). Compute the plan at the lot's deadline `throug
 - `harvest-forecast.ts`: the three reasons and an optional date in `refusalText`. `ForecastLookup.tree` gains `state` and `adultAt`; `feature` uses derived wood; NEW `inBuildReach(cell)`. Forecast and receipt must produce **identical** text, since `reconcileReceipt` compares it: date without time.
 - `use-harvest-tool.ts` and `App.tsx`: feed those lookups; re-render the open sheet on `onWoodStage`.
 - `ExploitationPanel.tsx`: reasons (28); fix « Couper · repousse » (234) and « arrêtera la repousse » (~391, ~435).
-- NEW `W/ui/dropped-requests.ts`: Grimoire pages (`GrimoirePage`, `visitors.ts` 78), one page per case, reason and day, merged in `OracleJournal.tsx`.
+- NEW `W/ui/dropped-requests.ts`: one sentence of the Oracle per reason, as a notification (decided on 31 December: nothing in the Grimoire).
 
 ## 6. Work lots (disjoint files)
 

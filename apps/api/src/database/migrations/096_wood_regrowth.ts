@@ -9,7 +9,7 @@ import { sql, type Kysely } from 'kysely';
  * - `extraction_worksite_targets.designations`: each share now carries the date of its gesture (`at`)
  *   and the trees that bore no wood then (`seen`). Pending wood targets are rewritten, their missing
  *   shares created, all dated now and marked `legacy`: they keep the range they were ordered with.
- * - `wood_dropped_requests`: queued trees whose order lost its object, for the player's Grimoire.
+ * - `wood_dropped_requests`: queued trees whose order lost its object, told to the player by the Oracle.
  *
  * Every existing row is dated now plus 0 to 3 days, from a hash of its place: without it the October
  * stumps would be adult at once and the open trunks already rotten. */

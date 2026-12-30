@@ -64,6 +64,7 @@ import { ExploitationPalette, type ExploitationIntentState, type ExploitationSet
 import { previewExploitation } from './api/client';
 import type { ExploitationRequest, ExploitationPreview } from '@arbestra/contracts';
 import { type GameNotification } from './ui/NotificationStack';
+import { browserSaidStore, droppedRequestNews } from './ui/dropped-requests';
 import { OracleJournal } from './ui/OracleJournal';
 import { SmokeBadge, SmokePanel } from './ui/SmokePanel';
 import { smokeHeading } from './scene/horizon-smoke-heading';
@@ -403,10 +404,6 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     closePanels();
     terrainRef.current?.focusCell(camp, towards);
   };
-  const lookAt = (place: Cell) => {
-    closePanels();
-    terrainRef.current?.focusCell(place);
-  };
   const smoke = state?.science?.smoke;
   const [showSmoke, setShowSmoke] = useState(false);
   const smokeKey = state && smoke ? `arbestra:smoke:${state.village.id}:${smoke.direction}` : null;
@@ -486,6 +483,14 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         .catch(() => greeted.current.delete(visitor.id));
     }
   }, [state, initialReady, arrivalActive, villageV2.villageReady, greetVisitor, pushNotification]);
+  // Wood orders that lost their object: a word of the Oracle, once, never a page of the Grimoire.
+  const [saidDrops] = useState(browserSaidStore);
+  useEffect(() => {
+    const dropped = state?.village.woodDroppedRequests;
+    if (!state || !dropped || !initialReady || arrivalActive || !villageV2.villageReady || document.hidden) return;
+    for (const tale of droppedRequestNews(state.village.id, dropped, Date.now() + offsetRef.current, saidDrops))
+      pushNotification(`Oracle — ${tale}`, 'default', 8_000);
+  }, [state, initialReady, arrivalActive, villageV2.villageReady, saidDrops, pushNotification]);
   // Road cells are V2-native: the tool waits for the V2 village session.
   const roadCellsApi = useMemo(
     () => (villageV2.villageReady ? { command: villageV2.roadCells, preview: villageV2.previewRoadCells } : null),
@@ -2518,7 +2523,6 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           <WorldContextMenu anchor={menuAnchor} onClose={closePanels}>
             <OracleJournal
               onLook={terrainView === 'village' ? lookTowards : undefined}
-              onPlace={terrainView === 'village' ? lookAt : undefined}
               onSmoke={smoke && terrainView === 'village' ? openSmoke : undefined}
               accomplishments={state.village.accomplishments}
               visits={visitPages(
@@ -2527,7 +2531,6 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                 state.village.id,
                 serverNow,
               )}
-              dropped={state.village.woodDroppedRequests ?? []}
             />
           </WorldContextMenu>
         ) : null}
