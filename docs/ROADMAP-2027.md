@@ -1,6 +1,6 @@
 # Feuille de route 2027
 
-24 décembre 2026, revue le 28 décembre. Statut : **ordre des quatre étapes validé par Tristan ; les règles de jeu marquées « proposé » restent à trancher dans la spec de leur tranche.** Rien n'est codé, sauf mention contraire.
+24 décembre 2026, revue le 28 et le 30 décembre. Statut : **ordre des quatre étapes validé par Tristan ; les règles de jeu marquées « proposé » restent à trancher dans la spec de leur tranche.** Rien n'est codé, sauf mention contraire.
 
 Ce document donne le cap et les connexions entre les étapes. L'avancement se suit dans les [jalons GitHub](https://github.com/NazzTazz/Arbestra/milestones), l'état des environnements dans la [reprise](../SESSION-HANDOFF.md). Il remplace l'ordre de la [feuille de route du 4 novembre](ROADMAP.md), dont les dépendances et les questions ouvertes restent utiles.
 
@@ -14,6 +14,10 @@ Décidé par Tristan, après un audit du code, de l'économie et de cette page :
 - **La brume et la carte sortent ensemble** : on ne cache pas les voisins sans donner le moyen de les trouver.
 - **La bêta part sur un monde neuf**, d'au moins 16 fois la taille actuelle, pour 100 joueurs. Les stocks de l'alpha n'y suivent pas.
 
+## Ce qui change le 30 décembre
+
+Décidé par Tristan : **la repousse du bois passe devant.** Sa tranche A ([nᵒ 119](https://github.com/NazzTazz/Arbestra/issues/119), [spec](SPEC-BOIS-REPOUSSE-2026-12-29.md)) part dans une alpha à elle, juste après celle des visiteurs et de la fumée ([nᵒ 94](https://github.com/NazzTazz/Arbestra/issues/94)). La tranche B (« Détruire » enlève les souches) garde sa place dans l'étape 2 : elle n'a pas été rediscutée, pas plus que le reste de l'ordre.
+
 ## Frise
 
 **Les largeurs sont indicatives** : la frise montre l'ordre et ce qui avance en même temps, pas un calendrier. Le numéro devant un chantier est celui de son ticket ; les liens sont dans la liste qui suit. L'avancement, lui, se lit dans les tickets.
@@ -25,6 +29,9 @@ gantt
     axisFormat T%q
     tickInterval 3month
     todayMarker off
+
+    section Après l'alpha des visiteurs
+    ★ 119 · Le bois repousse, tranche A :a0, 2027-01-04, 12d
 
     section 1 · Économie saine
     ★ 103, 93 · Jardins plus beaux :b0, 2027-01-04, 14d
@@ -41,7 +48,7 @@ gantt
 
     section 2 · Découvrir
     ★ 118 · Coûts et niveaux au-delà du 3 :c1, 2027-04-01, 16d
-    ★ 119 · Le bois repousse :c2, after c1, 12d
+    ★ 119 · Détruire les souches, tranche B :c2, after c1, 12d
     ★ 23 · Tableau de bord :c9, after c2, 14d
     ★ 104 · Vue région refaite :c3, 2027-04-01, 28d
     ★ 94, 120, 104 · Brume et carte :c4, after c2, 30d
@@ -72,6 +79,7 @@ gantt
 
 | Étape | Chantier | Ticket |
 |---|---|---|
+| **Après l'alpha des visiteurs** | ★ Le bois repousse (tranche A), dans une alpha à elle | [119](https://github.com/NazzTazz/Arbestra/issues/119) |
 | **1. Une économie saine** | ★ Jardins : couleur, niveau de détail, pente | [103](https://github.com/NazzTazz/Arbestra/issues/103), [93](https://github.com/NazzTazz/Arbestra/issues/93) |
 |  | Devis de trajet entre villages | [64](https://github.com/NazzTazz/Arbestra/issues/64) |
 |  | Ne plus réécrire tous les habitants à chaque commande | [116](https://github.com/NazzTazz/Arbestra/issues/116) |
@@ -83,7 +91,7 @@ gantt
 |  | ★ Places, buissons et fontaines, à intercaler | [37](https://github.com/NazzTazz/Arbestra/issues/37) |
 |  | Refuser la durée de construction forcée en production, à intercaler | [21](https://github.com/NazzTazz/Arbestra/issues/21) |
 | **2. Découvrir** | ★ Coûts et niveaux au-delà du niveau 3 | [118](https://github.com/NazzTazz/Arbestra/issues/118) |
-|  | ★ Le bois repousse lentement, la pierre reste rare | [119](https://github.com/NazzTazz/Arbestra/issues/119) |
+|  | ★ « Détruire » enlève les souches (tranche B) ; la pierre reste rare | [119](https://github.com/NazzTazz/Arbestra/issues/119) |
 |  | ★ Tableau de bord : stocks, débits, autonomie | [23](https://github.com/NazzTazz/Arbestra/issues/23) |
 |  | ★ Vue région refaite | [104](https://github.com/NazzTazz/Arbestra/issues/104) |
 |  | ★ Brume et carte, livrées ensemble, avec le nouvel écran d'arrivée | [94](https://github.com/NazzTazz/Arbestra/issues/94), [104](https://github.com/NazzTazz/Arbestra/issues/104), [120](https://github.com/NazzTazz/Arbestra/issues/120) |
@@ -185,7 +193,7 @@ Précisions :
 
 **Pour le joueur** : des choses à viser au-delà de la première soirée, un monde qu'il ne connaît pas encore, et des récits à attendre.
 
-1. **Donner à faire** : coûts et niveaux au-delà du niveau 3 ([nᵒ 118](https://github.com/NazzTazz/Arbestra/issues/118)), bois qui repousse lentement ([nᵒ 119](https://github.com/NazzTazz/Arbestra/issues/119)), et un **tableau de bord** en lecture : stocks, débits, autonomie ([nᵒ 23](https://github.com/NazzTazz/Arbestra/issues/23)). Proposé : ouvert par Mathématiques 1.
+1. **Donner à faire** : coûts et niveaux au-delà du niveau 3 ([nᵒ 118](https://github.com/NazzTazz/Arbestra/issues/118)), suite de la repousse du bois (tranche B du [nᵒ 119](https://github.com/NazzTazz/Arbestra/issues/119) ; la tranche A est livrée avant l'étape 1), et un **tableau de bord** en lecture : stocks, débits, autonomie ([nᵒ 23](https://github.com/NazzTazz/Arbestra/issues/23)). Proposé : ouvert par Mathématiques 1.
 2. **Brume et carte, livrées ensemble** ([nᵒ 94](https://github.com/NazzTazz/Arbestra/issues/94), [nᵒ 104](https://github.com/NazzTazz/Arbestra/issues/104)) : ce que le joueur ne connaît pas n'est plus envoyé par le serveur, et la carte garde ce qu'il a relevé. L'écran d'arrivée suit la même règle ([nᵒ 120](https://github.com/NazzTazz/Arbestra/issues/120)). La vue région est refaite avant, en parallèle du point 1.
 3. **C4, voyages** ([nᵒ 26](https://github.com/NazzTazz/Arbestra/issues/26)) : une expédition est un voyage.
 4. **Expéditions** ([nᵒ 94](https://github.com/NazzTazz/Arbestra/issues/94)) : vivres, choix en route, messages.
@@ -268,7 +276,7 @@ Pour que les deux pistes ne se gênent pas :
 | Avant | Décision |
 |---|---|
 | Équilibrage | Progression visée ([nᵒ 115](https://github.com/NazzTazz/Arbestra/issues/115)) ; ce que limite le grenier ([nᵒ 117](https://github.com/NazzTazz/Arbestra/issues/117)) |
-| Étape 2 | Bâtiments qui dépassent le niveau 3 ([nᵒ 118](https://github.com/NazzTazz/Arbestra/issues/118)) ; vitesse de repousse du bois ([nᵒ 119](https://github.com/NazzTazz/Arbestra/issues/119)) ; taille exacte du monde ([nᵒ 22](https://github.com/NazzTazz/Arbestra/issues/22)) ; questions ouvertes de la brume ([nᵒ 94](https://github.com/NazzTazz/Arbestra/issues/94)) et de l'humeur ([nᵒ 101](https://github.com/NazzTazz/Arbestra/issues/101)) |
+| Étape 2 | Bâtiments qui dépassent le niveau 3 ([nᵒ 118](https://github.com/NazzTazz/Arbestra/issues/118)) ; taille exacte du monde ([nᵒ 22](https://github.com/NazzTazz/Arbestra/issues/22)) ; questions ouvertes de la brume ([nᵒ 94](https://github.com/NazzTazz/Arbestra/issues/94)) et de l'humeur ([nᵒ 101](https://github.com/NazzTazz/Arbestra/issues/101)) |
 | Étape 3 | Date et contenu de la bêta ; karma initial ; contrepartie de l'hôte |
 | Étape 4 | Taille maximale d'une alliance ; rôles ; droits de retrait ; combat minimal pour les convois |
 
