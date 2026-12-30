@@ -163,7 +163,7 @@ import { ResourceHalos, type ResourceHaloCell } from './resource-halos';
 import { TreeHalos, treeHalos, type TreeHaloGrove } from './tree-halos';
 import { MarketBeacon } from './market-beacon';
 import { DestinationMarker } from './destination-marker';
-import { HorizonSmoke } from './horizon-smoke';
+import { HorizonSmoke, villageReach } from './horizon-smoke';
 import { campCell, VisitorCamps, type CampGround } from './visitor-camps';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 import { WorkerObstacles } from './worker-obstacles';
@@ -292,6 +292,10 @@ export class BabylonVillageScene {
   readonly #marketBeacon: MarketBeacon;
   readonly #visitorCamps: VisitorCamps;
   readonly #smoke: HorizonSmoke;
+  #onSmokeLost: () => void = () => {};
+  /** How far the buildings stand from the anchor, in cells; `#reachCells`: the cells it was read from. */
+  #villageReach = 0;
+  #reachCells: VillageState['cells'] | null = null;
   readonly #destinationMarker: DestinationMarker;
   #destinationPick: ((cell: Cell, anchor: ScreenAnchor) => void) | null = null;
   #destinationDown: { x: number; y: number; pointerId: number } | null = null;
@@ -1989,7 +1993,17 @@ export class BabylonVillageScene {
         }
         this.#destinationMarker.update(this.#camera.radius, this.#space, this.#regionalOverview);
         this.#updateCompass();
-        this.#smoke.update(now, this.#camera.target, this.#mode === 'village' && !this.#arrival, this.#villageNight);
+        if (
+          this.#smoke.update(
+            now,
+            this.#camera.target,
+            this.#mode === 'village' && !this.#arrival,
+            this.#villageNight,
+            this.#smoke.wanted ? this.#space?.project(this.#villageAnchor) : null,
+            this.#villageReach,
+          )
+        )
+          this.#onSmokeLost();
         if (this.#space && this.#store)
           this.#visitorCamps.update(
             this.#groundKey(),
@@ -2286,6 +2300,15 @@ export class BabylonVillageScene {
         };
       }
       this.#villageAnchor = { cellX: state.village.anchorCellX, cellY: state.village.anchorCellY };
+      if (state.cells !== this.#reachCells) {
+        this.#reachCells = state.cells;
+        this.#villageReach = villageReach(
+          state.cells,
+          this.#villageAnchor,
+          state.world.widthCells,
+          state.world.heightCells,
+        );
+      }
       if (
         !this.#space ||
         this.#store?.world.id !== state.world.id ||
@@ -2891,6 +2914,10 @@ export class BabylonVillageScene {
   /** Smoke of a neighbour never met, in sixteenths of a turn; null when there is none. */
   public setSmoke(direction: number | null): void {
     this.#smoke.set(direction);
+  }
+  /** Called once per smoke, when the view loses it by walking towards it. */
+  public setSmokeLostHandler(handler: () => void): void {
+    this.#onSmokeLost = handler;
   }
   /** Its host reads its sheet: the visitor comes to its tent. */
   public callVisitor(id: string | null): void {

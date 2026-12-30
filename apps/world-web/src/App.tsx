@@ -60,7 +60,7 @@ import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { RegionCompass } from './ui/RegionCompass';
-import { departureOptions, fitLuggage, NO_LUGGAGE, type Lookout, visitPages, waits } from './ui/visitors';
+import { departureOptions, fitLuggage, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
 import { HarvestCancelButton, WoodModeBubble, WoodModeIndicator } from './ui/WoodGestureHud';
@@ -231,13 +231,16 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const catRequest = useRef(false);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
-  const pushNotification = useCallback((message: string, tone: GameNotification['tone'] = 'default') => {
-    const id = notificationId.current++;
-    setNotifications((current) => [{ id, message, tone }, ...current].slice(0, 3));
-    notificationTimers.current.push(
-      window.setTimeout(() => setNotifications((current) => current.filter((item) => item.id !== id)), 3_800),
-    );
-  }, []);
+  const pushNotification = useCallback(
+    (message: string, tone: GameNotification['tone'] = 'default', lastsMs = 3_800) => {
+      const id = notificationId.current++;
+      setNotifications((current) => [{ id, message, tone }, ...current].slice(0, 3));
+      notificationTimers.current.push(
+        window.setTimeout(() => setNotifications((current) => current.filter((item) => item.id !== id)), lastsMs),
+      );
+    },
+    [],
+  );
   useEffect(() => () => notificationTimers.current.forEach(window.clearTimeout), []);
   const markOracleProgress = useOracleHint(
     state ? `${state.world.id}:${state.village.id}` : null,
@@ -2197,6 +2200,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             onVisitorSelected={openVisitor}
             calledVisitorId={selectedVisitorId}
             smokeDirection={smoke?.direction ?? null}
+            // Said while the player looks at the horizon, far from this corner: it stays longer.
+            onSmokeLost={() => pushNotification(SMOKE_LOST, 'default', 9_000)}
             onCameraMoved={() => {}}
             onViewChanged={changeView}
           />
