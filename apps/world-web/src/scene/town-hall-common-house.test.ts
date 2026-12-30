@@ -68,6 +68,44 @@ it.each([
   expect(Math.max(-min.z, max.z)).toBeLessThan(2.5 + 0.35);
 });
 
+it.each([1, 2] as const)('opens the main roof of level %i behind its gable', (level) => {
+  kit.lod = 0;
+  const root = buildCommonHouse(new Mesh('hall', scene), kit, level),
+    body = root.getChildMeshes(true).find((mesh) => /^common-house-(body|floor)$/.test(mesh.name))!,
+    boards = body.getChildMeshes(true).find((mesh) => mesh.material?.name === 'hall-painted-boards')!,
+    positions = boards.getVerticesData('position')!,
+    indices = boards.getIndices()!;
+  let front = 0,
+    beside = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const at = (axis: number) => [0, 1, 2].reduce((sum, k) => sum + positions[indices[i + k]! * 3 + axis]! / 3, 0);
+    // The strip that crossed the foot of the gable, and the same strip along the wall.
+    if (at(0) > -0.7) continue;
+    if (Math.abs(at(2)) < 0.5) front++;
+    else if (Math.abs(at(2)) > 1.2) beside++;
+  }
+  expect(front).toBe(0);
+  // And the gable stops at the main roof, short of its ridge.
+  const gable = root.getChildMeshes(true).find((mesh) => mesh.name === 'common-house-gable')!;
+  expect(gable.getHierarchyBoundingVectors(true).max.x).toBeLessThan(body.position.x);
+  expect(beside).toBeGreaterThan(0);
+});
+
+it('rests the floor of level 2 on its ground floor', () => {
+  const root = buildCommonHouse(new Mesh('hall', scene), kit, 2),
+    stones = (name: string) =>
+      root
+        .getChildMeshes(true)
+        .find((mesh) => mesh.name === name)!
+        .getChildMeshes(true)
+        .find((mesh) => mesh.material === kit.stone)!
+        .getBoundingInfo().boundingBox;
+  root.computeWorldMatrix(true);
+  for (const mesh of root.getChildMeshes()) mesh.computeWorldMatrix(true);
+  const gap = stones('common-house-floor').minimumWorld.y - stones('common-house-ground-floor').maximumWorld.y;
+  expect(Math.abs(gap)).toBeLessThan(0.005);
+});
+
 it('stops the clock of level 2 with the building', async () => {
   const observers = async () => {
     // Babylon drops a removed observer on the next turn.

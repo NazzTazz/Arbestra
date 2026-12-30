@@ -7,6 +7,7 @@ import { BuildingGeometry } from './building-geometry';
 import { buildingPlan, HALL_RECIPE, type BuildingRecipe } from './building-plan';
 import { glazeWindows } from './frosted-glass';
 import { paintedKit } from './painted-boards';
+import { cutOpening, type HalfSpace } from './roof-opening';
 import { keepWorldMatrixDynamic } from './static-transforms';
 import { compactTimberBeamGeometry, stoneBlockGeometry, TimberThatch } from './timber-thatch';
 
@@ -75,31 +76,80 @@ function part(root: Mesh, kit: TimberThatch, name: string, recipe: BuildingRecip
   body.position.set(x, y, 0);
   kit.build(body, plan);
   glazeWindows(body, plan);
-  return plan;
+  return { plan, body };
 }
 
-/** A gable to the front, across the main roof: its ridge runs along x from `front`. */
-function crossGable(root: Mesh, kit: TimberThatch, width: number, front: number, eave: number, slope: number) {
-  const plan = buildingPlan({
+/** A gable to the front, across the roof of `main`, which opens to let it through. */
+function crossGable(
+  root: Mesh,
+  kit: TimberThatch,
+  main: ReturnType<typeof part>,
+  gable: { width: number; front: number; closedAt: number },
+  pieces: Pieces,
+) {
+  const slope = main.plan.recipe.roof.slope,
+    tan = Math.tan((slope * Math.PI) / 180),
+    eave = main.body.position.y + main.plan.height,
+    plan = buildingPlan({
       id: 'common-house-gable',
       anchor: { cellX: 0, cellY: 0 },
       cells: [{ cellX: 0, cellY: 0 }],
       world: { widthCells: 32, heightCells: 32 },
       recipe: {
         ...HALL_RECIPE,
-        modules: [width, 5],
+        modules: [gable.width, 5],
         courses: 8,
         entrance: { ...HALL_RECIPE.entrance, enabled: false },
         windows: {},
         roof: { ...HALL_RECIPE.roof, slope, sideOverhang: 0.16, lengthExtraRatio: 0 },
       },
     }),
+    half = plan.width / 2,
+    rise = half * tan,
     roof = new Mesh('common-house-gable', kit.scene);
   roof.parent = root;
-  roof.position.set(front + plan.depth / 2, eave - plan.height, 0);
+  roof.position.set(gable.front + plan.depth / 2, eave - plan.height, 0);
   roof.rotation.y = Math.PI / 2;
   kit.buildRoof(roof, plan);
-  return { half: plan.width / 2, rise: (plan.width / 2) * Math.tan((slope * Math.PI) / 180) };
+  // Boards lie 0.147 off their rafters.
+  const lift = 0.147 / Math.cos((slope * Math.PI) / 180),
+    // The gable stops where it meets the main roof: nobody sees what would run on beneath. Its frame is
+    // turned a quarter, its z along the x of the house.
+    behind = main.body.position.x - roof.position.x,
+    ridge = plan.height + (main.plan.width / 2) * tan + lift;
+  for (const mesh of roof.getChildMeshes(true) as Mesh[]) {
+    cutOpening(mesh, [
+      [0, 0, -1, roof.position.x - gable.closedAt - 0.03],
+      [0, 1, -tan, ridge - behind * tan],
+      [0, 1, tan, ridge + behind * tan],
+    ]);
+    // Nor does its ridge come out on the other slope.
+    cutOpening(mesh, [[0, 0, -1, -behind]]);
+  }
+  // The triangle under the boards of the gable.
+  const top = main.plan.height + rise + lift,
+    wall = -main.plan.width / 2,
+    opening = (x: number): HalfSpace[] => [
+      [1, 0, 0, x],
+      [0, -1, 0, 0.25 - main.plan.height],
+      [0, 1, tan, top],
+      [0, 1, -tan, top],
+      [0, 0, 1, half + 0.12],
+      [0, 0, -1, half + 0.12],
+    ];
+  for (const mesh of main.body.getChildMeshes(true) as Mesh[])
+    if (mesh.material === kit.boards || mesh.material === kit.nails) cutOpening(mesh, opening(0));
+    // The frame inside stays whole behind the weatherboards; only its eaves crossed the gable.
+    else if (mesh.material === kit.wood) cutOpening(mesh, opening(wall - 0.01));
+  // Weatherboards close the opening.
+  const rows = kit.lod === 2 ? 3 : 8,
+    height = (rise + 0.08) / rows;
+  for (let row = 0; row < rows; row++) {
+    const reach = half * (1 - ((row + 1) * height) / rise) + 0.14,
+      y = eave + (row + 0.5) * height;
+    pieces.beam(v(gable.closedAt, y, -reach), v(gable.closedAt, y, reach), 0.05, height - 0.004);
+  }
+  return { rise };
 }
 
 /** A row of posts along the front, braced under the beam they carry. */
@@ -114,7 +164,7 @@ function postRow(pieces: Pieces, x: number, posts: readonly number[], top: numbe
   pieces.beam(v(x, top + 0.07, posts[0]! - 0.1), v(x, top + 0.07, last + 0.1), 0.14);
 }
 
-/** Piers of cut stones, bonded like the walls, under a lintel of oak: they carry a stone floor. */
+/** Piers of cut stones, bonded like the walls. */
 function stonePiers(pieces: Pieces, x: number, piers: readonly number[], top: number) {
   const { height, joint } = HALL_RECIPE.module,
     courses = Math.round(top / height),
@@ -140,7 +190,6 @@ function stonePiers(pieces: Pieces, x: number, piers: readonly number[], top: nu
           else block((half * side) / 4, side, side / 2, 'z');
         }
     }
-  pieces.beam(v(x, top + 0.05, piers[0]! - 0.16), v(x, top + 0.05, piers[piers.length - 1]! + 0.16), 0.12, 0.2);
 }
 
 /** The village clock, on the boards of the gable. */
@@ -208,26 +257,30 @@ function buildClock(root: Mesh, kit: TimberThatch, at: Vector3, diameter: number
   });
 }
 
-/** Level 1: a stone house, and a gabled porch where the village gathers. */
-function buildFirst(root: Mesh, kit: TimberThatch) {
-  const body = part(root, kit, 'common-house-body', { ...HALL_RECIPE, modules: [6, 16] }, 0.3, 0.02),
-    pieces = new Pieces('common-house-porch', kit),
-    front = -1.12,
-    eave = body.height + 0.02;
-  crossGable(root, kit, 5, front - 0.08, eave, HALL_RECIPE.roof.slope);
-  postRow(pieces, front, [-0.63, 0.63], eave - 0.14);
-  for (const z of [-0.63, 0.63]) pieces.beam(v(front, eave - 0.07, z), v(-0.5, eave - 0.07, z), 0.12);
-  // A bench on each side of the door.
+/** A bench against the wall on each side of the door. */
+function benches(pieces: Pieces) {
   for (const side of [-1, 1]) {
-    pieces.beam(v(-0.74, 0.3, side * 0.95), v(-0.74, 0.3, side * 1.95), 0.05, 0.24);
+    pieces.beam(v(-0.74, 0.3, side * 0.95), v(-0.74, 0.3, side * 1.95), 0.24, 0.05);
     for (const z of [1.05, 1.85]) pieces.beam(v(-0.74, 0, side * z), v(-0.74, 0.28, side * z), 0.09);
   }
+}
+
+/** Level 1: a stone house, and a gabled porch where the village gathers. */
+function buildFirst(root: Mesh, kit: TimberThatch) {
+  const main = part(root, kit, 'common-house-body', { ...HALL_RECIPE, modules: [6, 16] }, 0.3, 0.02),
+    pieces = new Pieces('common-house-porch', kit),
+    front = -1.12,
+    eave = main.plan.height + 0.02;
+  crossGable(root, kit, main, { width: 5, front: front - 0.08, closedAt: -0.57 }, pieces);
+  postRow(pieces, front, [-0.63, 0.63], eave - 0.14);
+  for (const z of [-0.63, 0.63]) pieces.beam(v(front, eave - 0.07, z), v(-0.5, eave - 0.07, z), 0.12);
+  benches(pieces);
   pieces.attach(root);
 }
 
-/** Level 2: the house gains a stone floor, carried over a market hall, and the clock in its gable. */
+/** Level 2: the house gains a stone floor, carried over an open hall, and the clock in its gable. */
 function buildSecond(root: Mesh, kit: TimberThatch) {
-  const lower = part(
+  const { plan: lower } = part(
       root,
       kit,
       'common-house-ground-floor',
@@ -241,9 +294,9 @@ function buildSecond(root: Mesh, kit: TimberThatch) {
       0.02,
     ),
     pieces = new Pieces('common-house-hall', kit),
-    slope = 42,
     front = -1.12,
-    floor = lower.height + 0.26,
+    // The floor stands on the last course of the ground floor: its slab, then its rim.
+    floor = lower.height + 0.02 + 0.08 + HALL_RECIPE.module.height - 0.003,
     upper = part(
       root,
       kit,
@@ -254,37 +307,26 @@ function buildSecond(root: Mesh, kit: TimberThatch) {
         courses: 10,
         entrance: { ...HALL_RECIPE.entrance, enabled: false },
         windows: { '-x': [4], '+x': [4], '-z': [1], '+z': [1] },
-        roof: { ...HALL_RECIPE.roof, slope, sideOverhang: 0.24 },
+        roof: { ...HALL_RECIPE.roof, slope: 42, sideOverhang: 0.24 },
       },
       0,
       floor,
     ),
-    eave = floor + upper.height,
-    ends = upper.depth / 2 - 0.07;
+    eave = floor + upper.plan.height,
+    ends = upper.plan.depth / 2 - 0.07;
   // The hall: posts to the front, joists over it, their ends seen under the floor.
-  stonePiers(pieces, front + 0.12, [-ends + 0.05, -0.8, 0.8, ends - 0.05], lower.height + 0.02);
+  stonePiers(pieces, front + 0.12, [-ends + 0.05, -0.8, 0.8, ends - 0.05], floor - 0.22);
   if (kit.lod < 2)
     for (let i = 0; i <= 12; i++) {
       const z = -ends + (i * 2 * ends) / 12;
-      pieces.beam(v(front - 0.06, floor - 0.1, z), v(0.2, floor - 0.1, z), 0.1);
+      pieces.beam(v(front - 0.06, floor - 0.08, z), v(0.2, floor - 0.08, z), 0.1);
     }
-  for (const z of [-ends, ends]) pieces.beam(v(front, floor - 0.1, z), v(-front, floor - 0.1, z), 0.14);
-  pieces.beam(v(-front - 0.07, floor - 0.1, -ends), v(-front - 0.07, floor - 0.1, ends), 0.14);
-  // Two market counters under the floor, clear of the door.
-  for (const side of [-1, 1]) {
-    pieces.beam(v(-0.8, 0.46, side * 1.05), v(-0.8, 0.46, side * 1.95), 0.05, 0.34);
-    for (const z of [1.15, 1.85]) pieces.beam(v(-0.8, 0, side * z), v(-0.8, 0.44, side * z), 0.08);
-  }
-  const { half, rise } = crossGable(root, kit, 7, front - 0.12, eave, slope),
-    rows = kit.lod === 2 ? 3 : 8,
-    height = (rise - 0.05) / rows;
-  // Weatherboards close the gable behind the clock.
-  for (let row = 0; row < rows; row++) {
-    const y = (row + 0.5) * height,
-      reach = half * (1 - (y + height / 2) / rise) + 0.03;
-    if (reach > 0.05)
-      pieces.beam(v(front - 0.06, eave + y, -reach), v(front - 0.06, eave + y, reach), height - 0.008, 0.05);
-  }
+  // The lintel of the piers and a belt of oak, set in the masonry and a little proud of it: no gap under the floor.
+  pieces.beam(v(front + 0.08, floor - 0.11, -ends - 0.08), v(front + 0.08, floor - 0.11, ends + 0.08), 0.18, 0.22);
+  for (const z of [-ends, ends]) pieces.beam(v(front, floor - 0.07, z), v(-front, floor - 0.07, z), 0.16);
+  pieces.beam(v(-front - 0.07, floor - 0.07, -ends - 0.08), v(-front - 0.07, floor - 0.07, ends + 0.08), 0.16);
+  benches(pieces);
+  const { rise } = crossGable(root, kit, upper, { width: 7, front: front - 0.12, closedAt: front - 0.06 }, pieces);
   pieces.attach(root);
   buildClock(root, kit, v(front - 0.13, eave + rise * 0.36, 0), 0.52);
 }
