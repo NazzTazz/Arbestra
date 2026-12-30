@@ -270,6 +270,9 @@ export async function explorationGoals(
   const nearest = Math.min(...free.map((c) => c.distance));
   return free.length ? free.filter((c) => c.distance === nearest).map((c) => c.cell) : [target];
 }
+/** A search that settled fewer cells before running out of ground never left the village it started
+ * from, walled in by its own buildings: 64 cells by 64, far more than a village holds. */
+const LEFT_HOME_CELLS = 4096;
 /** How far from a neighbour's town hall the follower of its smoke stops, in cells. */
 const SMOKE_DISTANCE = 6;
 /** Around the neighbour, one free cell on each side: a wall or a lake must not hide it. */
@@ -416,12 +419,14 @@ export async function finaliseExpedition(
           .execute();
         return;
       }
-      // Without a way out of the village itself, the neighbour is not to blame. Nor is it when the
-      // search ran out of time, which a busy server or a cold context does: the smoke stays, and
-      // the order ends below as any search that did not conclude.
-      const noWay =
-        prepared.result.kind === 'unreachable' ||
-        (prepared.result.kind === 'budget-exceeded' && prepared.result.visited >= prepared.query.limits.maxNodes);
+      // Lost only when the neighbour is the one out of reach. A village whose own doors or yard
+      // are walled in is not: its search ends at once, or within its walls. Nor is a search that
+      // ran out of time or of nodes, which a busy server, a cold context or a larger world does.
+      // The smoke then stays, and the order ends below as any other that found no way.
+      const result = prepared.result,
+        noWay =
+          result.kind === 'unreachable' &&
+          (result.reason === 'endpoints' ? result.missing === 'goals' : result.visited >= LEFT_HOME_CELLS);
       if (noWay && prepared.query.starts.length) {
         await loseSmoke(tx, economy, accountId, smoke.villageId);
         await store(

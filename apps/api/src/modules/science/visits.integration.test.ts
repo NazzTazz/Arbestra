@@ -6,6 +6,7 @@ import {
   type ExpeditionIntent,
   type Offering,
   type RouteQuery,
+  type RouteResult,
   type Visitor,
   type VisitorCommand,
 } from '@arbestra/contracts';
@@ -702,6 +703,13 @@ describe.sequential('an expedition that sleeps on the way', () => {
       [{ cellX: 10, cellY: 8 }],
       null,
     );
+    // The journey goes on as admitted, across the house: camp, then home.
+    await reach(traveller, (await visitOf(id))!.arrivesAt);
+    expect((await visitOf(id))!.status).not.toBe('planned');
+    for (let pass = 0; pass < 4 && (await activityOf(id)).status === 'in-progress'; pass++)
+      await reach(traveller, (await activityOf(id)).completesAt);
+    expect(await activityOf(id)).toMatchObject({ status: 'completed' });
+    expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null, activity: 'idle' });
   });
 });
 
@@ -1284,9 +1292,7 @@ describe.sequential('the smoke of a neighbour never met', () => {
         .executeTakeFirstOrThrow()
     ).receipt;
   /** The real preparation, or one whose route search ends as told. */
-  async function prepare(
-    result?: { kind: 'unreachable'; reason: 'no-path'; visited: number } | { kind: 'budget-exceeded'; visited: number },
-  ) {
+  async function prepare(result?: Extract<RouteResult, { kind: 'unreachable' | 'budget-exceeded' }>) {
     const coordinator = result
       ? new ExpeditionCoordinator(db, {
           available: 1,
@@ -1371,7 +1377,8 @@ describe.sequential('the smoke of a neighbour never met', () => {
 
   it('is lost for a week when no way leads there, and the next one shows', async () => {
     const { commandId } = await ask(traveller);
-    await prepare({ kind: 'unreachable', reason: 'no-path', visited: 1 });
+    // The search went through the land around before it gave up: the village is not the one walled in.
+    await prepare({ kind: 'unreachable', reason: 'no-path', visited: 50_000 });
     expect(await receiptOf(commandId)).toMatchObject({ status: 'failed', code: 'SMOKE_LOST' });
     expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null });
     expect(await smokeAt(traveller)).toMatchObject({ villageId: host.village });
@@ -1444,17 +1451,28 @@ describe.sequential('the smoke of a neighbour never met', () => {
     });
   });
 
-  it('stays when the search for a way only ran out of time, and is lost when it ran out of ground', async () => {
-    const slow = await ask(traveller);
-    await prepare({ kind: 'budget-exceeded', visited: 4096 });
-    expect(await receiptOf(slow.commandId)).toMatchObject({ status: 'failed', code: 'ROUTE_BUDGET_EXCEEDED' });
-    expect(await lostSmokes()).toEqual([{}]);
-    expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null });
-    expect(await smokeAt(traveller)).toMatchObject({ villageId: other.village, underway: false });
-    // Every node the search may visit: no way, as far as it can tell.
-    const exhausted = await ask(traveller);
-    await prepare({ kind: 'budget-exceeded', visited: 262_144 });
-    expect(await receiptOf(exhausted.commandId)).toMatchObject({ status: 'failed', code: 'SMOKE_LOST' });
+  it('stays when the search ran out of time or of nodes, or when the village itself is walled in', async () => {
+    for (const [result, code] of [
+      // A busy server, a cold context.
+      [{ kind: 'budget-exceeded', visited: 4096 }, 'ROUTE_BUDGET_EXCEEDED'],
+      // A larger world: every node the search may visit is no proof either.
+      [{ kind: 'budget-exceeded', visited: 262_144 }, 'ROUTE_BUDGET_EXCEEDED'],
+      // A house before the door of the town hall: no start is practicable.
+      [{ kind: 'unreachable', reason: 'endpoints', visited: 0, missing: 'starts' }, 'DESTINATION_UNREACHABLE'],
+      // A yard closed further: the search ends within its walls.
+      [{ kind: 'unreachable', reason: 'no-path', visited: 40 }, 'DESTINATION_UNREACHABLE'],
+    ] as const) {
+      const { commandId } = await ask(traveller);
+      await prepare(result);
+      expect(await receiptOf(commandId), JSON.stringify(result)).toMatchObject({ code });
+      expect(await lostSmokes(), JSON.stringify(result)).toEqual([{}]);
+      expect(await cohortOf(traveller)).toMatchObject({ scienceActivityId: null });
+      expect(await smokeAt(traveller)).toMatchObject({ villageId: other.village, underway: false });
+    }
+    // No place to stand around the neighbour: that one is out of reach.
+    const walled = await ask(traveller);
+    await prepare({ kind: 'unreachable', reason: 'endpoints', visited: 0, missing: 'goals' });
+    expect(await receiptOf(walled.commandId)).toMatchObject({ status: 'failed', code: 'SMOKE_LOST' });
     expect(await smokeAt(traveller)).toMatchObject({ villageId: host.village });
   });
 

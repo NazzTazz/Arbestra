@@ -145,13 +145,6 @@ export async function planVisit(
   return arrivesAt;
 }
 
-/** Expeditions whose way a new village still keeps clear of (spawn-state.ts). One that stopped at a
- * neighbour lets go of it (Tristan, 29 December); since 30 December no work of a village is
- * forbidden across the way of any expedition (`worldActivePaths`). */
-export const neverStopped = sql<boolean>`not exists (select 1 from science_visits
-  where science_visits.world_id = science_activities.world_id
-    and science_visits.activity_id = science_activities.id and science_visits.status = 'arrived')`;
-
 /** Held until the end of the transaction: the host may be answering. */
 export function visitOf(tx: Transaction<Database>, worldId: string, activityId: string) {
   return tx

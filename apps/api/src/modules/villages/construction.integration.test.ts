@@ -266,7 +266,6 @@ it('creates only the requested building and debit, without reconciling unrelated
   expect(statements.join('\n')).not.toMatch(/reconcile|science_programs|processing_orders|exploitation_orders/i);
 });
 
-/** A survey in progress: with the convoys, the only trips whose way the server keeps. */
 /** A convoy on its way: the only trip whose persisted path forbids building across it. */
 async function convoy(path: Array<{ cellX: number; cellY: number }>) {
   const offer = await db
@@ -302,6 +301,7 @@ async function convoy(path: Array<{ cellX: number; cellY: number }>) {
     .execute();
 }
 
+/** An expedition in progress: the server keeps its way, which forbids nothing. */
 async function survey(path: Array<{ cellX: number; cellY: number }>) {
   await db.insertInto('playerScience').values({ worldId, accountId }).execute();
   await db

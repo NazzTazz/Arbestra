@@ -411,9 +411,11 @@ describe('RC1 read-only map on an isolated test copy', () => {
     expect((await app.inject({ method: 'DELETE', url: territoryUrl, headers })).statusCode).toBe(200);
     expect((await check()).json().reasons).not.toContain('territory');
   });
-  it('preserves engaged mission passages without forbidding shared walking or leaking the itinerary', async () => {
+  it('preserves the passage of a convoy, not that of an expedition, without forbidding shared walking or leaking the itinerary', async () => {
     const id = randomUUID(),
-      foreignId = randomUUID();
+      foreignId = randomUUID(),
+      expeditionId = randomUUID(),
+      offers: string[] = [];
     const ensureVillage = async (world: string) => {
       await db
         .insertInto('worldMemberships')
@@ -443,38 +445,76 @@ describe('RC1 read-only map on an isolated test copy', () => {
     const village = await ensureVillage(worldId),
       foreign = await ensureVillage(otherId);
     try {
-      for (const [activityId, world, ownerVillage, y] of [
+      const way = (y: number) =>
+        JSON.stringify([
+          { cellX: 134, cellY: y },
+          { cellX: 139, cellY: y },
+        ]);
+      for (const [journeyId, world, ownerVillage, y] of [
         [id, worldId, village.id, 20],
         [foreignId, otherId, foreign.id, 40],
-      ] as const)
-        await db
-          .insertInto('scienceActivities')
+      ] as const) {
+        const offer = await db
+          .insertInto('tradeOffers')
           .values({
-            id: activityId,
             worldId: world,
             villageId: ownerVillage,
-            accountId,
-            buildingId: null,
-            programCode: null,
-            kind: 'exploration',
-            status: 'in-progress',
+            requestedResource: 'stone',
+            requestedAmount: 1,
+            offeredResource: 'wood',
+            offeredAmount: 1,
+            maxTravelSeconds: 3600,
+            status: 'accepted',
+            createdAt: new Date(),
+            oracleAt: new Date(Date.now() + 60000),
+            oracleEligible: false,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        offers.push(offer.id);
+        await db
+          .insertInto('tradeJourneys')
+          .values({
+            id: journeyId,
+            worldId: world,
+            villageId: ownerVillage,
+            destinationVillageId: ownerVillage,
+            offerId: offer.id,
             workerCount: 1,
-            workMs: 1000,
+            path: sql`${way(y)}::jsonb`,
             startedAt: new Date(),
-            completesAt: new Date(Date.now() + 60000),
-            completedAt: null,
-            pathCells: sql<TravelCell[]>`${JSON.stringify([
-              { cellX: 134, cellY: y },
-              { cellX: 139, cellY: y },
-            ])}::jsonb`,
-            surveyCells: sql<TravelCell[]>`'[]'::jsonb`,
+            arrivesAt: new Date(Date.now() + 30000),
+            returnsAt: new Date(Date.now() + 60000),
           })
           .execute();
+      }
+      // An expedition in progress of the same world, further down: it forbids nothing (30 December).
+      await db
+        .insertInto('scienceActivities')
+        .values({
+          id: expeditionId,
+          worldId,
+          villageId: village.id,
+          accountId,
+          buildingId: null,
+          programCode: null,
+          kind: 'exploration',
+          status: 'in-progress',
+          workerCount: 1,
+          workMs: 1000,
+          startedAt: new Date(),
+          completesAt: new Date(Date.now() + 60000),
+          completedAt: null,
+          pathCells: sql<TravelCell[]>`${way(30)}::jsonb`,
+          surveyCells: sql<TravelCell[]>`'[]'::jsonb`,
+        })
+        .execute();
       const state = await spawnSpatialState(db, worldId);
       const p = { x: 136, y: 20, halfWidth: 0.125, halfHeight: 0.125 };
       expect(createSpawnSurfaceIndex(state.protectedSurfaces, 512, 256)(p)).toBe(true);
       expect(createSpawnSurfaceIndex(state.walkBlockedSurfaces, 512, 256)(p)).toBe(false);
       expect(createSpawnSurfaceIndex(state.protectedSurfaces, 512, 256)({ ...p, y: 40 })).toBe(false);
+      expect(createSpawnSurfaceIndex(state.protectedSurfaces, 512, 256)({ ...p, y: 30 })).toBe(false);
       const result = await app.inject({
         method: 'POST',
         url: `/api/worlds/${slug}/spawn-map/terrain-check`,
@@ -485,7 +525,8 @@ describe('RC1 read-only map on an isolated test copy', () => {
       expect(result.json().incompatible).toEqual([]);
       expect(JSON.stringify(result.json())).not.toContain(id);
     } finally {
-      await db.deleteFrom('scienceActivities').where('id', 'in', [id, foreignId]).execute();
+      await db.deleteFrom('scienceActivities').where('id', '=', expeditionId).execute();
+      if (offers.length) await db.deleteFrom('tradeOffers').where('id', 'in', offers).execute();
     }
   });
 });

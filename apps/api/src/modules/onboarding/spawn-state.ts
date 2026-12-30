@@ -1,4 +1,3 @@
-import { neverStopped } from '../science/visits.js';
 import { infrastructurePlanSurface, spawnPathSurfaces, type SpawnSurface, type TravelCell } from '@arbestra/contracts';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../../database/schema.js';
@@ -52,15 +51,9 @@ export async function spawnSpatialState(db: Kysely<Database>, worldId: string) {
         ),
       );
   };
-  // Convoys and science keep their route; a village trip has none to protect.
-  const activities = await db
-    .selectFrom('scienceActivities')
-    .select('pathCells')
-    .where('worldId', '=', worldId)
-    .where('status', '=', 'in-progress')
-    .where(neverStopped)
-    .execute();
-  for (const row of activities) protect(row.pathCells);
+  // Convoys keep their route. An expedition forbids nothing across its way (Tristan, 30 December):
+  // this state also judges the starter kit laid in a village already settled. A village trip has
+  // no route to protect.
   const trades = await db
     .selectFrom('tradeJourneys')
     .select('path')
