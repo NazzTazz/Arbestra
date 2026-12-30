@@ -390,7 +390,7 @@ export interface ExtractionWorksiteTargetsTable {
   treeIndices: ColumnType<number[] | null, number[] | null | undefined, number[] | null>;
   /** Trees of a wood target to clear (068); null = none. */
   clearTreeIndices: ColumnType<number[] | null, number[] | null | undefined, number[] | null>;
-  /** Share of each gesture in a wood target (068); null before 068. */
+  /** Share of each gesture in a wood target (068), dated since 096; null on a stone target or an old finished one. */
   designations: ColumnType<
     import('@arbestra/contracts').QueueDesignation[] | null,
     string | null | undefined,
@@ -919,6 +919,23 @@ export interface Database {
     stumpRemovedAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
     revision: ColumnType<string, number | string | undefined, number | string>;
     updatedAt: ColumnType<Date, Date | string | undefined, Date | string>;
+    /** Latest deadline of the lots of the current crop (096); null reads as `updatedAt`. */
+    workedAt: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+    /** Times the tree grew back and was felled again (096). */
+    generation: ColumnType<number, number | undefined, number>;
+  };
+  /** Queued trees whose order lost its object: one row per case, gesture, reason and command of an admission (096). */
+  woodDroppedRequests: {
+    id: Generated<string>;
+    worldId: string;
+    villageId: string;
+    featureId: string;
+    /** Never empty, ascending. */
+    treeIndices: number[];
+    gesture: import('@arbestra/contracts').WoodMode;
+    reason: import('@arbestra/contracts').DropReason;
+    commandId: string | null;
+    droppedAt: Timestamp;
   };
   resourceDeposits: StoneDepositsTable & {
     resourceCode: 'stone' | 'wood';

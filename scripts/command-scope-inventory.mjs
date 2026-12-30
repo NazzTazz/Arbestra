@@ -50,6 +50,7 @@ export const commandScopeInventory = {
     'villageResources',
     'villageStarterInstallations',
     'villages',
+    'woodDroppedRequests',
   ],
   knowledge: ['playerScience', 'sciencePlaces', 'sciencePrograms', 'scienceVillageReports'],
   spatial: [

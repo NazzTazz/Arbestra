@@ -52,6 +52,7 @@ export * from './deposit-range.js';
 
 export * from './woodland-layout.js';
 export * from './woodland-trees.js';
+export * from './wood-dropped-requests.js';
 
 export * from './route-planner.js';
 export * from './hierarchical-route.js';

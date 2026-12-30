@@ -17,6 +17,7 @@ import { ExpeditionReceiptSchema } from './expeditions.js';
 import { MarketExchangeSchema, TradeOfferSchema, MarketJourneySchema } from './market.js';
 import { ScienceStateSchema } from './science.js';
 import { VisitorSchema } from './visitors.js';
+import { WoodDroppedRequestSchema } from './wood-dropped-requests.js';
 import { InfrastructurePlanSchema } from './infrastructure.js';
 import { RoadCellSchema, RoadCellsResultSchema } from './road-cells.js';
 import { DemolitionResultSchema } from './demolition.js';
@@ -95,6 +96,7 @@ export const SYNC_V2_PRIVATE_COMPONENTS = [
   'expeditionReceipts',
   'harvestReceipts',
   'visitors',
+  'woodDroppedRequests',
 ] as const;
 export const SyncV2IdentitySchema = Type.Object(
   { id, name: Type.String(), anchorCellX: Type.Integer(), anchorCellY: Type.Integer() },
@@ -351,6 +353,16 @@ export const SyncV2ChangeSchema = Type.Union([
     {
       component: Type.Literal('visitors'),
       upsert: Type.Array(VisitorSchema, { maxItems: 1024 }),
+      remove: Type.Array(id, { maxItems: 1024 }),
+    },
+    { additionalProperties: false },
+  ),
+  // A delta carries every request dropped since the cursor: the window of the
+  // displayed ones (`recentWoodDroppedRequests`) does not bound it.
+  Type.Object(
+    {
+      component: Type.Literal('woodDroppedRequests'),
+      upsert: Type.Array(WoodDroppedRequestSchema, { maxItems: 1024 }),
       remove: Type.Array(id, { maxItems: 1024 }),
     },
     { additionalProperties: false },

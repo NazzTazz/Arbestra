@@ -6,6 +6,7 @@ import { visibleSyncV2Scope, type SyncV2Change, type SyncV2Scope, type SyncV2Sta
 import { emptyInfrastructure } from './infrastructure.js';
 import type { TravelRoute } from './travel-paths.js';
 import { desireRoutes } from './desire-routes.js';
+import { recentWoodDroppedRequests } from './wood-dropped-requests.js';
 
 const CELL_SIZE = 2.5;
 type Entity<C extends SyncV2Change['component']> = Extract<SyncV2Change, { component: C }>['upsert'][number];
@@ -171,6 +172,8 @@ export function villageStateFromSyncV2(
     20,
   );
   const visitors = list('visitors').sort((a, b) => byTime(a.arrivesAt, b.arrivesAt) || a.id.localeCompare(b.id));
+  // Nothing is written when a request leaves the window: the stream still holds it.
+  const woodDroppedRequests = recentWoodDroppedRequests(list('woodDroppedRequests'), observedAt);
   const townHall = [...buildings.values()].find((row) => row.type === 'town-hall');
   const villageState: Village = {
     id: identity.id,
@@ -205,6 +208,7 @@ export function villageStateFromSyncV2(
       .slice(0, 32),
     processingOrders: processing,
     ...(visitors.length ? { visitors } : {}),
+    ...(woodDroppedRequests.length ? { woodDroppedRequests } : {}),
     market: {
       ...presentation.market,
       exchanges,

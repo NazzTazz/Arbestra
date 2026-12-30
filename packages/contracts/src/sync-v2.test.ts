@@ -65,6 +65,7 @@ function batch(coverage: SyncV2Batch['coverage'], from: string, to: string, amou
                 { component: 'expeditionReceipts' as const, upsert: [], remove: [] },
                 { component: 'harvestReceipts' as const, upsert: [], remove: [] },
                 { component: 'visitors' as const, upsert: [], remove: [] },
+                { component: 'woodDroppedRequests' as const, upsert: [], remove: [] },
               ]
             : []),
         ],
@@ -359,4 +360,39 @@ it('carries the receipts of the player commands keyed by command, and refuses a 
     expect(applySyncV2Batch(based.state, delta([{ component: 'expeditionReceipts', upsert, remove: [] }])).kind).toBe(
       'resync',
     );
+});
+
+it('carries more dropped wood requests than the player is shown, and refuses a malformed one', () => {
+  const request = (index: number, more: object = {}) => ({
+    id: `93333333-3333-4333-8333-${String(index).padStart(12, '0')}`,
+    featureId: '94444444-4444-4444-8444-444444444444',
+    cellX: 12,
+    cellY: 0,
+    treeIndices: [0, 7],
+    gesture: 'clear',
+    reason: 'grown',
+    droppedAt: '2026-12-30T10:00:00.000Z',
+    ...more,
+  });
+  const delta = (upsert: unknown[], remove: string[] = []) => {
+    const value = batch('delta', '40', '41');
+    value.groups[0]!.changes = [{ component: 'woodDroppedRequests', upsert, remove } as never];
+    return value;
+  };
+  const state = initial(),
+    applied = applySyncV2Batch(state, delta(Array.from({ length: 1024 }, (_, index) => request(index))));
+  expect(applied.kind).toBe('applied');
+  const visible = visibleSyncV2Scope(applied.state.scopes.get(key)!);
+  expect([...visible.keys()].filter((entry) => entry.startsWith('woodDroppedRequests:'))).toHaveLength(1024);
+  expect(visible.get(`woodDroppedRequests:${request(3).id}`)).toEqual(request(3));
+  expect(applySyncV2Batch(state, delta([], [request(3).id])).kind).toBe('applied');
+  for (const upsert of [
+    Array.from({ length: 1025 }, (_, index) => request(index)),
+    [request(0, { treeIndices: [] })],
+    [request(0, { cellX: undefined })],
+    [request(0, { reason: 'other' })],
+    [request(0, { gesture: 'burn' })],
+    [request(0, { commandId: villageId })],
+  ])
+    expect(applySyncV2Batch(state, delta(upsert)).kind).toBe('resync');
 });
