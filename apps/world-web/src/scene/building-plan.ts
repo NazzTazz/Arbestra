@@ -15,7 +15,6 @@ export interface Opening {
   bottom: number;
   top: number;
   door: boolean;
-  omitLeftJamb?: boolean;
 }
 export interface Stone {
   x: number;
@@ -46,7 +45,16 @@ export interface BuildingRecipe {
   floorThickness: number;
   rotateOddLevels?: boolean;
   wallMaterial?: 'stone' | 'logs' | 'beams';
-  entrance: { face: Face; centre: number; width: number; courses: number; enabled?: boolean; open?: boolean };
+  entrance: {
+    face: Face;
+    centre: number;
+    width: number;
+    courses: number;
+    enabled?: boolean;
+    open?: boolean;
+    /** How far behind the body's face the door is, under a porch the inhabitants walk through. */
+    recess?: number;
+  };
   accesses?: Array<{ id: string; face: Face; centre: number; width: number; courses: number; principal: boolean }>;
   windows: Partial<Record<Face, number[]>>;
   // Explicit bays: centre in half-modules, width in modules, heights in courses.
@@ -98,8 +106,10 @@ export interface BuildingPlan {
   bounds: { halfX: number; halfZ: number };
 }
 export const CELL_UNITS = 2.5;
-/** The market hall's double door, in masonry modules: two one-way lanes and a pier between them. */
-export const HALL_DOUBLE_DOOR_WIDTH = 6;
+/** The double door of the town hall from level 2 on, in masonry modules: two one-way lanes. */
+export const HALL_DOUBLE_DOOR_WIDTH = 4;
+/** The wall of the town hall's door stands this far behind the front of its body, under a porch. */
+export const HALL_PORCH_DEPTH = 0.56;
 /** Width of one door lane: a single file, no pair forms before the road. */
 export const DOOR_LANE_WIDTH = 0.5;
 export type LanePoint = Point & { lane?: DoorLane; width?: number };
@@ -400,8 +410,8 @@ export function buildingPlan(input: PlanInput): BuildingPlan {
   const edge = available[face.endsWith('x') ? 0 : 1]! / 2 - (face[0] === '-' ? -1 : 1) * (face.endsWith('x') ? ox : oz);
   const entry = {
     normal,
-    inside: facePoint(face, u, 0, distance - 0.08),
-    threshold: facePoint(face, u, 0, distance),
+    inside: facePoint(face, u, 0, distance - (r.entrance.recess ?? 0) - 0.08),
+    threshold: facePoint(face, u, 0, distance - (r.entrance.recess ?? 0)),
     outside: facePoint(face, u, 0, distance + WORKER_CLEARANCE),
     gate: facePoint(face, u, 0, edge),
   };
@@ -409,7 +419,8 @@ export function buildingPlan(input: PlanInput): BuildingPlan {
     r.accesses ?? (r.entrance.enabled !== false ? [{ id: 'main', principal: true, ...r.entrance }] : [])
   ).map((door) => {
     const d = door.face.endsWith('x') ? width / 2 : depth / 2,
-      centre = (door.centre * m.length) / 2;
+      centre = (door.centre * m.length) / 2,
+      sill = d - ((door as BuildingRecipe['entrance']).recess ?? 0);
     const gate =
       available[door.face.endsWith('x') ? 0 : 1]! / 2 -
       (door.face[0] === '-' ? -1 : 1) * (door.face.endsWith('x') ? ox : oz);
@@ -419,8 +430,8 @@ export function buildingPlan(input: PlanInput): BuildingPlan {
       width: door.width * m.length,
       entry: {
         normal: facePoint(door.face, 0, 0, 1),
-        inside: facePoint(door.face, centre, 0, d - 0.08),
-        threshold: facePoint(door.face, centre, 0, d),
+        inside: facePoint(door.face, centre, 0, sill - 0.08),
+        threshold: facePoint(door.face, centre, 0, sill),
         outside: facePoint(door.face, centre, 0, d + WORKER_CLEARANCE),
         gate: facePoint(door.face, centre, 0, gate),
       },
@@ -566,10 +577,20 @@ export function recipeFor(
   const level = building.status === 'under-construction' ? (building.targetLevel ?? building.level) : building.level;
   // Explicit recipes, rather than a universal level-to-floor mapping.
   const levels = base.id !== 'town-hall' && level === 2 ? 2 : 1;
-  // The market hall (level 2 and up) opens a double door; the baked level-1 hall keeps its single door.
-  const doorWidth = base.id === 'town-hall' && level >= 2 ? HALL_DOUBLE_DOOR_WIDTH : base.entrance.width;
+  const hall = base.id === 'town-hall',
+    // Its works widen the door last: until they are over, one goes through the old one.
+    doorWidth = hall && building.level >= 2 ? HALL_DOUBLE_DOOR_WIDTH : base.entrance.width;
   return {
-    recipe: { ...base, levels, entrance: { ...base.entrance, face: layout.entranceFace, width: doorWidth } },
+    recipe: {
+      ...base,
+      levels,
+      entrance: {
+        ...base.entrance,
+        face: layout.entranceFace,
+        width: doorWidth,
+        ...(hall && { recess: HALL_PORCH_DEPTH }),
+      },
+    },
     phase: building.status === 'under-construction' ? 'works' : 'finished',
     sourceLevels: building.targetLevel !== null ? (base.id !== 'town-hall' && building.level === 2 ? 2 : 1) : 0,
   };

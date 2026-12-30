@@ -81,7 +81,9 @@ const LADDER_HALF = 0.13;
 /** Posts and ladders standing on the ground go this far below it: a neighbour's ground may be lower. */
 const SUNK = 0.5;
 
-export function category(name: string): Category {
+export function category(piece: string): Category {
+  // The roof of a gable set across another one.
+  const name = piece.replace(/^gable-/, '');
   if (/tree/.test(name)) return 'tree';
   if (/^hall-(tie|rafter|king-post|strut|peg|ridge-purlin)/.test(name)) return 'frame';
   if (/parquet/.test(name)) return 'floor';
