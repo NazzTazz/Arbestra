@@ -162,7 +162,7 @@ En Vue libre, touchez l'université : l'**Arbre des connaissances** s'ouvre. Cho
 - **Former un cartographe** : 10 minutes, avec Géographie 1.
 - **L'envoyer n'importe où** (Géographie 2) : à l'université, « Envoyer un cartographe » ouvre la carte. Touchez l'endroit voulu : la fiche donne la distance et la durée minimale, puis vous confirmez.
 - **L'envoyer vers une ressource** : en Exploitation, avec Bois brut ou Pierre brute choisi, touchez une ressource inconnue ou trop lointaine, puis « Envoyer un cartographe ». Il lui faut une seconde par case (moins sur une route) et 60 secondes de relevé. Les nouvelles arrivent avec lui, à son retour. S'il est rappelé, il ne rapporte que ce qu'il a vu.
-- **Son sac** : 200 unités d'offrande au plus, et 50 carottes de route. Fatigué, il en mange, puis il dort cinq heures sous sa tente avant de repartir. Il rapporte ce qui reste.
+- **Son sac** : une offrande de 200 unités d'une seule ressource, ou rien, et 20 carottes de route (moins si le stock est plus bas). Fatigué, il en mange, puis il dort cinq heures sous sa tente avant de repartir. Il rapporte ce qui reste.
 - **S'arrêter chez les voisins** (coché d'avance) : s'il passe à 16 cases ou moins d'un village, il y campe jusqu'à 48 heures et rentre d'autant plus tard. Son hôte peut l'héberger, le nourrir ou le laisser repartir ; il reçoit l'offrande dans les deux premiers cas. Le Grimoire raconte l'accueil à son retour.
 - **Recevoir un visiteur** : une étiquette en haut de l'écran l'annonce ; touchez-la, ou touchez la tente. Un repas coûte 2 carottes et peut vous apprendre où se trouve un gisement. Vous ne saurez jamais d'où il vient.
 

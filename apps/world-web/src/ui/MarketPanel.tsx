@@ -14,6 +14,7 @@ import {
 import { randomUUID } from '../random-uuid';
 import { browseMarket, previewTrade } from '../api/client';
 import { BuildingThumbnail } from './BuildingThumbnail';
+import { inMarketOrder } from './resource-order';
 import { watchOfferIndex } from './market-offers';
 
 const number = (n: number) => n.toLocaleString('fr-FR');
@@ -244,16 +245,10 @@ export function MarketPanel({
     }
   }
   function resourceCards(current: string, choose: (code: string) => void, excluded?: string) {
-    const order = ['wood', 'timber', 'stone', 'cut-stone', 'carrot'];
     return (
       <div className="market-resources">
-        {[...market.resources]
+        {inMarketOrder(market.resources)
           .filter((r) => r.code !== excluded)
-          .sort(
-            (a, b) =>
-              (order.indexOf(a.code) < 0 ? 99 : order.indexOf(a.code)) -
-              (order.indexOf(b.code) < 0 ? 99 : order.indexOf(b.code)),
-          )
           .map((r) => (
             <button
               className="market-resource"

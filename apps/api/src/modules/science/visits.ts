@@ -360,6 +360,26 @@ export function luggageOf(input: {
   return offering;
 }
 
+/** The carrots asked for the way, or those the stock holds once the offering is taken: a village without
+ * any still explores (Tristan, 30 December). */
+export async function packedCarrots(
+  tx: Transaction<Database>,
+  economy: VillageEconomy,
+  asked: number | undefined,
+  offering: Offering | null,
+): Promise<number> {
+  if (!asked) return 0;
+  const row = await tx
+      .selectFrom('villageResources')
+      .select('amount')
+      .where('worldId', '=', economy.worldId)
+      .where('villageId', '=', economy.villageId)
+      .where('resourceCode', '=', 'carrot')
+      .executeTakeFirst(),
+    offered = offering?.find((o) => o.resourceCode === 'carrot')?.amount ?? 0;
+  return Math.max(0, Math.min(asked, Math.floor(Number(row?.amount ?? 0)) - offered));
+}
+
 /** Leaves the stock with the cartographer. */
 export async function takeOffering(tx: Transaction<Database>, economy: VillageEconomy, offering: Offering) {
   const known = await tx

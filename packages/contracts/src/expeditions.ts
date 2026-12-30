@@ -5,6 +5,9 @@ import { CARRIED_PER_WORKER } from './market.js';
  * and carrots for the way (Tristan, 29 December). */
 export const OFFERING_MAX_AMOUNT = 200;
 export const PROVISIONS_MAX_AMOUNT = CARRIED_PER_WORKER - OFFERING_MAX_AMOUNT;
+/** What the game packs (Tristan, 30 December): one resource or nothing as an offering, always in the full
+ * amount, and these carrots, or what the stock holds when it holds less. */
+export const PACKED_CARROTS = 20;
 export const OfferingSchema = Type.Array(
   Type.Object({
     resourceCode: Type.String({ minLength: 1, maxLength: 64 }),

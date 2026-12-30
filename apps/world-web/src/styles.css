@@ -3096,29 +3096,52 @@ button {
   display: block;
   opacity: 0.75;
 }
-.travel-options,
-.travel-fields,
-.travel-fields fieldset {
+.travel-options {
   display: grid;
   gap: 0.4rem;
-}
-.travel-options {
   margin: 0.5rem 0;
 }
-.travel-fields fieldset {
+.travel-gifts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem;
+  min-width: 0;
   margin: 0;
   padding: 0.5rem;
   border: 1px solid #ffffff23;
   border-radius: 0.3rem;
 }
-.travel-fields label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
+.travel-gifts legend {
+  font-size: 0.85rem;
 }
-.travel-fields input {
-  width: 5rem;
+.travel-options .travel-gift {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.15rem;
+  font-size: 0.72rem;
+}
+.travel-gift[aria-pressed='true'] {
+  outline: 2px solid #f0c674;
+  outline-offset: -2px;
+}
+.travel-gift:disabled {
+  opacity: 0.35;
+}
+.travel-gift .building-thumbnail {
+  width: 100%;
+  height: 64px;
+}
+.travel-nothing {
+  width: 36px;
+  height: 64px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.7;
 }
 .travel-options .travel-stop {
   display: flex;

@@ -1,6 +1,6 @@
 import {
   OFFERING_MAX_AMOUNT,
-  PROVISIONS_MAX_AMOUNT,
+  PACKED_CARROTS,
   type Offering,
   type Rumour,
   type VillageState,
@@ -123,37 +123,31 @@ export function visitPages(
   return pages;
 }
 
-/** What a cartographer takes along, as the player prepares it. */
+/** What a cartographer takes along, as the player prepares it: `gift` is a resource code. */
 export interface Luggage {
   stop: boolean;
-  gifts: Readonly<Record<string, number>>;
-  carrots: number;
+  gift: string | null;
 }
-export const NO_LUGGAGE: Luggage = { stop: true, gifts: {}, carrots: 0 };
-const whole = (value: number, max: number) => Math.max(0, Math.min(max, Math.floor(value) || 0));
+export const NO_LUGGAGE: Luggage = { stop: true, gift: null };
 
-/** The same luggage, within what one cartographer carries and what the stock holds. */
-export function fitLuggage(luggage: Luggage, resources: readonly Stock[]): Luggage {
-  const stockOf = (code: string) => Math.floor(resources.find((r) => r.code === code)?.amount ?? 0),
-    carrots = whole(luggage.carrots, Math.min(PROVISIONS_MAX_AMOUNT, stockOf('carrot'))),
-    gifts: Record<string, number> = {};
-  let room = OFFERING_MAX_AMOUNT;
-  for (const [code, wanted] of Object.entries(luggage.gifts)) {
-    const amount = whole(wanted, Math.min(room, stockOf(code) - (code === 'carrot' ? carrots : 0)));
-    if (!amount) continue;
-    gifts[code] = amount;
-    room -= amount;
-  }
-  return { stop: luggage.stop, gifts, carrots };
+/** An offering is given whole or not at all. The carrots of the way are packed first. */
+export function canOffer(code: string, resources: readonly Stock[]): boolean {
+  const amount = resources.find((r) => r.code === code)?.amount ?? 0;
+  return amount >= OFFERING_MAX_AMOUNT + (code === 'carrot' ? PACKED_CARROTS : 0);
 }
 
-/** The options of a departure. A tired cartographer sleeps on its way, always. */
-export function departureOptions(luggage: Luggage) {
-  const offering = Object.entries(luggage.gifts).map(([resourceCode, amount]) => ({ resourceCode, amount }));
+/** The options of a departure. A tired cartographer sleeps on its way, always. The server packs the
+ * carrots the stock holds when it holds fewer. */
+export function departureOptions({ stop, gift }: Luggage) {
   return {
     restOnTheWay: true,
-    ...(luggage.carrots ? { provisions: luggage.carrots } : {}),
-    ...(luggage.stop ? { stopAtNeighbours: true, ...(offering.length ? { offering } : {}) } : {}),
+    provisions: PACKED_CARROTS,
+    ...(stop
+      ? {
+          stopAtNeighbours: true,
+          ...(gift ? { offering: [{ resourceCode: gift, amount: OFFERING_MAX_AMOUNT }] } : {}),
+        }
+      : {}),
   };
 }
 

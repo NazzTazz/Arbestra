@@ -60,7 +60,7 @@ import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { RegionCompass } from './ui/RegionCompass';
-import { departureOptions, fitLuggage, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
+import { departureOptions, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
 import { HarvestCancelButton, WoodModeBubble, WoodModeIndicator } from './ui/WoodGestureHud';
@@ -376,9 +376,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   }, [expeditions.entries, pushNotification]);
   const [luggage, setLuggage] = useState(NO_LUGGAGE);
   function sendCartographer(command: Parameters<typeof expeditions.submit>[0]) {
-    // The stock may have moved since the bag was packed.
-    const packed = fitLuggage(luggage, state?.village.resources ?? []);
-    if (!expeditions.submit({ ...command, ...departureOptions(packed) }))
+    // The stock may have moved since the offering was chosen: the server then refuses, and it is said.
+    if (!expeditions.submit({ ...command, ...departureOptions(luggage) }))
       pushNotification('Quatre départs se préparent déjà. Réessayez dans un instant.', 'warning');
     // An offering is chosen for one departure, the stop remains.
     else setLuggage({ ...NO_LUGGAGE, stop: luggage.stop });
