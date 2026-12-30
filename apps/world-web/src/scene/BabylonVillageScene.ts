@@ -149,6 +149,7 @@ import { siteSignature } from './site-signature';
 import { VillageCellIndex } from './village-cell-index';
 import { buildingUnderRay } from './building-pointer';
 import { easeIncidence, skyLight } from './sky-light';
+import { displayedColor, hazeRange } from './horizon-haze';
 import { fetchGardenKit, gardenHarvestState, GardenKitRenderer, type GardenPlotView } from './garden-kit';
 import { freezeStaticHierarchy, refreshStaticHierarchy } from './static-transforms';
 import { RenderDiagnostics } from '../dev/render-diagnostics';
@@ -5224,8 +5225,10 @@ export class BabylonVillageScene {
     this.#baseAmbient = sky.ambient;
     this.#ambientLight.diffuse.copyFromFloats(...sky.ambientColor);
     this.#ambientLight.groundColor.copyFromFloats(...sky.groundColor);
-    this.#scene.clearColor = new Color4(...sky.sky, 1);
     this.#scene.fogColor.copyFromFloats(...sky.sky);
+    // The clear colour skips the image processing the fogged ground goes through: given it here.
+    const { exposure, contrast } = this.#scene.imageProcessingConfiguration;
+    this.#scene.clearColor = new Color4(...displayedColor(sky.sky, exposure, contrast), 1);
     const phases = cyclePhases(phase);
     this.#cosmologyMetrics = {
       phase,
@@ -5449,9 +5452,9 @@ export class BabylonVillageScene {
     }
     if (this.#worldFromWheel) this.#requestedWorld = this.#worldFromWheel = false;
     this.#setMode(next);
-    const fogEnd = Math.hypot(radius, 800) + 40;
-    this.#scene.fogStart = Math.max(radius + 40, fogEnd - 140);
-    this.#scene.fogEnd = fogEnd;
+    const haze = hazeRange(radius);
+    this.#scene.fogStart = haze.start;
+    this.#scene.fogEnd = haze.end;
   }
   #changeProjection(swap: () => void): void {
     if (this.#transition.active) return;
