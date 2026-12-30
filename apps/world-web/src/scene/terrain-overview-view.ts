@@ -11,8 +11,10 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { Scene } from '@babylonjs/core/scene';
 import type { Engine } from '@babylonjs/core/Engines/engine';
 import type { TerrainOverview, TerrainVegetationOverview, TravelCell } from '@arbestra/contracts';
-import { CELL_UNITS, normalize, type WorldSpace } from './world-space';
+import { CELL_UNITS, delta, normalize, type WorldSpace } from './world-space';
 import { CosmologyWorld } from './cosmology-world';
+import { FAR_SHEET, FarSheet } from './far-sheet';
+import { TERRAIN_STREAMING } from './terrain-settings';
 import { TAU, illumination } from './cosmology';
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation';
 import {
@@ -39,9 +41,21 @@ export const REGIONAL_GROUND_REFIT_MS = 1000;
  * (1.7 to 2.9 µs each by the ground lookups): about 7 to 12 ms per frame.
  */
 export const REGIONAL_GROUND_SAMPLE_BUDGET = 4_000;
+/**
+ * The same budget once the sheet shows. Reading ahead of the ground being drawn is no longer what
+ * keeps the sheet under it (a unit published reads its own block at once, groundUnit): 4 000 samples
+ * in a frame were 15 to 30 ms on the slowest machine, at each step of a view that travels.
+ */
+export const REGIONAL_GROUND_SHOWN_BUDGET = 1_000;
 /** Height of the sheet's water where no detailed terrain is streamed. */
 export const REGIONAL_WATER_HEIGHT = -0.86;
 const SURFACE_RADIUS = 0.48;
+/** Packs a canonical cell in one number; worlds are far narrower. */
+const CELL_KEY = 0x10000;
+/** The far sheet's hole stays this far inside the regional one: they overlap rather than leave a slit. */
+const FAR_HOLE_OVERLAP = 0.05;
+/** How far the phase may leave the one the light was read at before a step reads it all again (7 s of a day). */
+const STEP_LIGHT_DRIFT = 5e-4;
 
 function sample(data: TerrainOverview, x: number, y: number): number {
   const bx = Math.floor((normalize(x, data.world.widthCells) * data.gridWidth) / data.world.widthCells);
@@ -68,6 +82,37 @@ export function torusCell(point: Vector3, world: TerrainOverview['world']): Trav
   };
 }
 
+/** The woodland a geography is coloured with: none from a vegetation of another world or grid. */
+function woodland(data: TerrainOverview, vegetation: TerrainVegetationOverview | null): ArrayLike<number> | null {
+  return vegetation &&
+    vegetation.world.id === data.world.id &&
+    vegetation.world.generationVersion === data.world.generationVersion &&
+    vegetation.gridWidth === data.gridWidth &&
+    vegetation.gridHeight === data.gridHeight
+    ? vegetation.woodlandCoverage
+    : null;
+}
+
+function sameCover(a: ArrayLike<number> | null, b: ArrayLike<number> | null): boolean {
+  if (!a || !b || a.length !== b.length) return a === b;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Moves a square grid of `side` points a side, `size` numbers each, `di` columns and `dj` rows back:
+ * point (i, j) takes what (i + di, j + dj) held. The points entering keep stale values.
+ */
+function slide(values: Float32Array, side: number, size: number, di: number, dj: number): void {
+  const length = (side - Math.abs(di)) * size;
+  for (let k = 0; k < side - Math.abs(dj); k++) {
+    // Rows in the order that never writes over one still to be read.
+    const j = dj >= 0 ? k : side - 1 - k,
+      from = ((j + dj) * side + Math.max(0, di)) * size;
+    values.copyWithin((j * side + Math.max(0, -di)) * size, from, from + length);
+  }
+}
+
 function color(
   data: TerrainOverview,
   vegetation: TerrainVegetationOverview | null,
@@ -75,14 +120,8 @@ function color(
 ): [number, number, number] {
   const water = data.waterCoverage[index]! / 255,
     rock = data.rockCoverage[index]! / 255;
-  const wood =
-    vegetation &&
-    vegetation.world.id === data.world.id &&
-    vegetation.world.generationVersion === data.world.generationVersion &&
-    vegetation.gridWidth === data.gridWidth &&
-    vegetation.gridHeight === data.gridHeight
-      ? vegetation.woodlandCoverage[index]! / 255
-      : 0;
+  const cover = woodland(data, vegetation),
+    wood = cover ? cover[index]! / 255 : 0;
   const elevation = Math.min(1, Math.max(0, data.meanElevations[index]! / 25));
   const grass: [number, number, number] = [
     91 + elevation * 20 - wood * 25,
@@ -115,6 +154,14 @@ export class RegionalOverview {
   #subdivisions = 0;
   #lightAt = 0;
   #lastLightPhase = NaN;
+  /**
+   * Light on a lattice of the world (NaN: not read), all at #fieldPhase: one point per 16 cells each
+   * way at most (512 on 512 × 256), freed with the sheet.
+   */
+  #field: Float32Array | null = null;
+  #fieldPhase = NaN;
+  /** The phase of the scene's last updateLighting call, kept across sheets (NaN: none yet). */
+  #phase = NaN;
   /** Canonical cell of each vertex, and its height from the regional means. */
   #vertexCells: Float64Array | null = null;
   #baseHeights: Float32Array | null = null;
@@ -131,6 +178,27 @@ export class RegionalOverview {
   #queueHead = 0;
   /** Detailed-ground samples read by the last fitGround call, for diagnostics and tests. */
   groundSamples = 0;
+  /** Ground units the renderer draws, by their lowest canonical cell, and how many each block holds. */
+  #drawn = new Set<number>();
+  #units: Uint8Array | null = null;
+  /** The ground revision each block was last read at (NaN: never read). */
+  #blockStamps: Float64Array | null = null;
+  /** What the last fitGround read the ground with: a unit drawn between two refits reads with it. */
+  #ground: ((x: number, y: number) => { code: number; height: number } | null) | null = null;
+  #revisionAt: ((x: number, y: number) => number) | null = null;
+  /** Heights rewritten and not uploaded yet. */
+  #dirty = false;
+  /** The torus beyond this sheet, and the geography it was built for. */
+  readonly #far: FarSheet;
+  #farData: TerrainOverview | null = null;
+  /**
+   * What stands on screen, ground or sheet, for who stands on it (far villages, markers): a counter
+   * advanced at each change, its value at the last change of each 32-cell chunk (one entry per chunk
+   * of the world at most, 128 for 512 × 256), and at the last change of everything.
+   */
+  #surfaceStamp = 0;
+  #surfaceEpoch = 0;
+  readonly #stamps = new Map<number, number>();
   constructor(
     private readonly scene: Scene,
     weather: () => WeatherMap | null = () => null,
@@ -147,21 +215,29 @@ export class RegionalOverview {
     this.#material.emissiveColor = Color3.White();
     new WeatherMaterial(this.#material, 'ground', weather, space);
     new WeatherMaterial(this.#massMaterial, 'ground', weather, space);
+    this.#far = new FarSheet(scene, weather, space);
+  }
+  get far(): FarSheet {
+    return this.#far;
   }
   /**
    * The vegetation overview comes back every 30 s for the same geography: it
    * recolours the sheet in place and keeps its fit. Rebuilding the sheet and
    * refitting it under all the streamed ground cost a 67 to 78 ms frame twice
-   * a minute on staging (docs/SPEC-TERRAFORMATION-OUTIL.md §7.14).
+   * a minute on staging (docs/SPEC-TERRAFORMATION-OUTIL.md §7.14). The forests
+   * seldom change between two answers: the same cover leaves the sheets alone.
    */
   set(data: TerrainOverview, vegetation: TerrainVegetationOverview | null = null): void {
     const recolour = data === this.#data && this.#mesh !== null && !Number.isNaN(this.#centerX);
+    const same = recolour && sameCover(woodland(data, vegetation), woodland(data, this.#vegetation));
     this.#data = data;
     this.#vegetation = vegetation;
     if (!recolour) {
       this.#centerX = NaN;
+      this.#farData = null;
       return;
     }
+    if (same) return;
     const cells = this.#vertexCells!,
       colors = this.#baseColors!;
     for (let v = 0; v < cells.length / 2; v++) {
@@ -170,16 +246,17 @@ export class RegionalOverview {
       colors[v * 4 + 1] = g / 255;
       colors[v * 4 + 2] = b / 255;
     }
-    this.#litColors!.set(colors);
+    this.#shade(STEP_LIGHT_DRIFT);
     this.#mesh!.updateVerticesData('color', this.#litColors!);
-    this.#lightAt = 0;
-    this.#lastLightPhase = NaN;
+    this.#far.recolour((x, y) => color(data, vegetation, sample(data, x, y)));
     this.#buildMasses();
   }
   /**
    * Follows the camera by steps of 16 cells. The mesh is kept and rewritten in
    * place, and the blocks already fitted move with it: the next fitGround
-   * reads only the blocks entering the region.
+   * reads only the blocks entering the region. So do the vertices: only the two
+   * rows or columns entering are read from the regional data (a whole sheet read
+   * again took 18 to 42 ms of a frame on a 15 W laptop, once a second).
    */
   update(space: WorldSpace, target: TravelCell): void {
     if (!this.#data) return;
@@ -194,8 +271,10 @@ export class RegionalOverview {
       step = extent / n,
       count = (n + 1) * (n + 1);
     // A shift by whole blocks keeps the fit (NaN after set(): a new geography or a first sheet).
-    const di = (cx - this.#centerX) / step,
-      dj = (cy - this.#centerY) / step;
+    // It then keeps every canonical height too: no surface stamp moves.
+    // Measured the short way round: across a seam the sheet moves by a few blocks, not by the world.
+    const di = delta(cx, this.#centerX, data.world.widthCells) / step,
+      dj = delta(cy, this.#centerY, data.world.heightCells) / step;
     const keep =
       extent === this.#extent &&
       n === this.#subdivisions &&
@@ -205,13 +284,12 @@ export class RegionalOverview {
       Math.abs(dj) < n &&
       this.#blockLows !== null &&
       this.#pending !== null;
+    // True of any sheet kept: its mesh and arrays are.
     const reuse = this.#mesh !== null && this.#positions?.length === count * 3;
     this.#centerX = cx;
     this.#centerY = cy;
     this.#extent = extent;
     this.#subdivisions = n;
-    this.#lightAt = 0;
-    this.#lastLightPhase = NaN;
     const positions = reuse ? this.#positions! : new Float32Array(count * 3),
       colors = reuse ? this.#baseColors! : new Float32Array(count * 4),
       cells = reuse ? this.#vertexCells! : new Float64Array(count * 2),
@@ -219,19 +297,26 @@ export class RegionalOverview {
     const point = space.project({ cellX: cx, cellY: cy });
     this.#originX = point.x;
     this.#originZ = point.z;
+    // What a vertex holds of its canonical cell (fitted height, base height, colour) moves with it.
+    if (keep) {
+      slide(positions, n + 1, 3, di, dj);
+      slide(base, n + 1, 1, di, dj);
+      slide(colors, n + 1, 4, di, dj);
+    }
+    const held = (i: number) => i >= 0 && i <= n;
     for (let j = 0; j <= n; j++)
       for (let i = 0; i <= n; i++) {
         const v = j * (n + 1) + i,
           x = cx - extent / 2 + i * step,
           y = cy - extent / 2 + j * step;
-        const index = sample(data, x, y),
-          isWater = data.waterCoverage[index]! > 127;
         cells[v * 2] = x;
         cells[v * 2 + 1] = y;
-        base[v] = isWater ? REGIONAL_WATER_HEIGHT : data.meanElevations[index]! * 0.025 - 0.28;
         positions[v * 3] = point.x + (x - cx) * CELL_UNITS;
-        positions[v * 3 + 1] = base[v]!;
         positions[v * 3 + 2] = point.z + (y - cy) * CELL_UNITS;
+        if (keep && held(i + di) && held(j + dj)) continue;
+        const index = sample(data, x, y);
+        base[v] = this.#baseAt(index);
+        positions[v * 3 + 1] = base[v]!;
         const [r, g, b] = color(data, this.#vegetation, index);
         colors[v * 4] = r / 255;
         colors[v * 4 + 1] = g / 255;
@@ -254,18 +339,32 @@ export class RegionalOverview {
         return to;
       };
       this.#blockLows = moved(this.#blockLows!, n, NaN);
+      this.#blockStamps = moved(this.#blockStamps!, n, NaN);
       if (this.#blockRevisions) this.#blockRevisions = moved(this.#blockRevisions, n + 1, NaN);
       this.#pending = moved(this.#pending!, n, 0);
       this.#enqueue();
-      for (let v = 0; v < count; v++) positions[v * 3 + 1] = this.#fitted(v);
     } else {
-      this.#blockLows = this.#blockRevisions = this.#pending = null;
+      this.#blockLows = this.#blockStamps = this.#blockRevisions = this.#pending = null;
       this.#queue = [];
       this.#queueHead = 0;
     }
+    const read = this.#countUnits();
+    if (keep) {
+      // A moved vertex keeps its height, but on the new edge, where a block may have left it, and
+      // around the blocks just read (those entering under drawn ground, or not read yet).
+      for (let k = 0; k <= n; k++)
+        for (const v of [k, n * (n + 1) + k, k * (n + 1), k * (n + 1) + n]) positions[v * 3 + 1] = this.#fitted(v);
+      for (const b of read) this.#refit(b);
+    } else {
+      this.#restamp();
+      this.#fieldPhase = NaN; // a sheet laid out anew reads its light anew
+    }
+    this.#dirty = false; // the whole sheet is uploaded below
     this.#groundRevision = NaN; // a moved sheet is fitted at once, not throttled
-    if (reuse) this.#litColors!.set(colors);
-    else this.#litColors = new Float32Array(colors);
+    if (!reuse) this.#litColors = new Float32Array(colors); // alpha included
+    this.#shade(STEP_LIGHT_DRIFT);
+    // A step has just lit the sheet: the scene's cadence restarts from its next call.
+    if (!Number.isNaN(this.#phase)) this.#lightAt = NaN;
     if (reuse) {
       const mesh = this.#mesh!;
       mesh.position.set(0, 0, 0);
@@ -297,7 +396,111 @@ export class RegionalOverview {
     }
     // An unfitted sheet rises above the detailed ground in hollows: it shows once fitted.
     if (!keep) this.#mesh!.setEnabled(false);
+    this.#layFar(space, target);
     this.#buildMasses();
+  }
+  /** Height of a vertex off any drawn ground: one formula for this sheet and the far one. */
+  #base(x: number, y: number): number {
+    return this.#baseAt(sample(this.#data!, x, y));
+  }
+  #baseAt(index: number): number {
+    const data = this.#data!;
+    return data.waterCoverage[index]! > 127 ? REGIONAL_WATER_HEIGHT : data.meanElevations[index]! * 0.025 - 0.28;
+  }
+  get surfaceStamp(): number {
+    return this.#surfaceStamp;
+  }
+  /** The surface stamp of the last change over the 32-cell chunk of this cell. O(1). */
+  surfaceStampAt(cellX: number, cellY: number): number {
+    return (this.#data && this.#stamps.get(this.#chunkOf(cellX, cellY))) || this.#surfaceEpoch;
+  }
+  /** Whether the renderer draws the ground unit of this cell: the units groundUnit was told. O(1). */
+  drawnAt(cellX: number, cellY: number): boolean {
+    const data = this.#data;
+    if (!data) return false;
+    const x = normalize(Math.round(cellX), data.world.widthCells),
+      y = normalize(Math.round(cellY), data.world.heightCells),
+      unit = TERRAIN_STREAMING.renderUnitCells;
+    return this.#drawn.has((y - (y % unit)) * CELL_KEY + x - (x % unit));
+  }
+  /**
+   * Height of the sheet on screen at this cell, on the triangle drawn there: the fitted vertices of
+   * this sheet, the lattice of the far one beyond it. Null without a sheet, or past both. O(1).
+   */
+  heightAt(cellX: number, cellY: number): number | null {
+    const data = this.#data,
+      positions = this.#positions;
+    if (!data || !positions || Number.isNaN(this.#centerX)) return null;
+    const n = this.#subdivisions,
+      step = this.#extent / n,
+      u0 = normalize(cellX - this.#centerX + this.#extent / 2, data.world.widthCells) / step,
+      v0 = normalize(cellY - this.#centerY + this.#extent / 2, data.world.heightCells) / step,
+      i = Math.floor(u0),
+      j = Math.floor(v0),
+      u = u0 - i,
+      v = v0 - j;
+    let a: number, b: number, c: number, d: number;
+    if (i < n && j < n) {
+      const at = j * (n + 1) + i;
+      a = positions[at * 3 + 1]!;
+      b = positions[(at + 1) * 3 + 1]!;
+      c = positions[(at + n + 1) * 3 + 1]!;
+      d = positions[(at + n + 2) * 3 + 1]!;
+    } else if (this.#far.mesh) {
+      const x = this.#centerX - this.#extent / 2 + i * step,
+        y = this.#centerY - this.#extent / 2 + j * step;
+      a = this.#base(x, y);
+      b = this.#base(x + step, y);
+      c = this.#base(x, y + step);
+      d = this.#base(x + step, y + step);
+    } else return null;
+    // The two triangles of a square share its b–c diagonal.
+    return u + v <= 1 ? a + u * (b - a) + v * (c - a) : d + (1 - u) * (c - d) + (1 - v) * (b - d);
+  }
+  /**
+   * What stands at this cell on screen: the detailed ground given by the store where it is drawn, else
+   * the sheet, else that ground; null with none of them.
+   */
+  surfaceAt(cellX: number, cellY: number, ground: number | undefined): number | null {
+    if (ground !== undefined && this.drawnAt(cellX, cellY)) return ground;
+    return this.heightAt(cellX, cellY) ?? ground ?? null;
+  }
+  /** The chunk of a cell, in one number. */
+  #chunkOf(cellX: number, cellY: number): number {
+    const { widthCells: w, heightCells: h, chunkSize } = this.#data!.world;
+    return (
+      Math.floor(normalize(Math.round(cellY), h) / chunkSize) * CELL_KEY +
+      Math.floor(normalize(Math.round(cellX), w) / chunkSize)
+    );
+  }
+  /** The surface changed around this cell. */
+  #stamp(cellX: number, cellY: number): void {
+    if (this.#data) this.#stamps.set(this.#chunkOf(cellX, cellY), ++this.#surfaceStamp);
+  }
+  /** It may have changed everywhere: another sheet, or none. */
+  #restamp(): void {
+    this.#stamps.clear();
+    this.#surfaceEpoch = ++this.#surfaceStamp;
+  }
+  /** The far sheet follows each step: the copy under the view, with its hole where this sheet lies. */
+  #layFar(space: WorldSpace, target: TravelCell): void {
+    const data = this.#data!,
+      half = (this.#extent / 2) * CELL_UNITS;
+    if (this.#farData !== data) {
+      this.#farData = data;
+      // Where this sheet already reaches that far, nothing more is laid.
+      if (half >= FAR_SHEET.nearEnough) this.#far.clear();
+      else
+        this.#far.build(
+          data.world,
+          // The lattice of this sheet: its centres are multiples of 16 cells.
+          normalize(-this.#extent / 2, FAR_SHEET.step),
+          (x, y) => this.#base(x, y),
+          (x, y) => color(data, this.#vegetation, sample(data, x, y)),
+        );
+    }
+    this.#far.place(space, target);
+    this.#far.hole(this.#originX, this.#originZ, half - FAR_HOLE_OVERLAP);
   }
   #buildMasses(): void {
     const data = this.#data!;
@@ -367,19 +570,141 @@ export class RegionalOverview {
       [i - 1, j],
       [i, j],
     ] as const)
-      if (bi >= 0 && bj >= 0 && bi < n && bj < n) {
+      if (bi >= 0 && bj >= 0 && bi < n && bj < n && this.#units![bj * n + bi]) {
         const value = blocks[bj * n + bi]!;
         if (!Number.isNaN(value) && value < low) low = value;
       }
     return Math.min(this.#baseHeights![v]!, low - REGIONAL_GROUND_MARGIN);
   }
+  /** Block of the sheet holding this canonical cell, -1 outside it. */
+  #blockOf(cellX: number, cellY: number): number {
+    const data = this.#data;
+    if (!data || Number.isNaN(this.#centerX)) return -1;
+    const n = this.#subdivisions,
+      step = this.#extent / n,
+      i = Math.floor(normalize(cellX - this.#centerX + this.#extent / 2, data.world.widthCells) / step),
+      j = Math.floor(normalize(cellY - this.#centerY + this.#extent / 2, data.world.heightCells) / step);
+    return i < n && j < n ? j * n + i : -1;
+  }
+  /**
+   * Drawn units per block of a sheet just laid out; a block entering under one is read at once.
+   * Returns the blocks read.
+   */
+  #countUnits(): number[] {
+    const units = (this.#units = new Uint8Array(this.#subdivisions ** 2)),
+      read: number[] = [];
+    for (const key of this.#drawn) {
+      const b = this.#blockOf(key % CELL_KEY, Math.floor(key / CELL_KEY));
+      if (b < 0) continue;
+      units[b]!++;
+      if (this.#blockStamps && Number.isNaN(this.#blockStamps[b]!)) {
+        this.#read(b);
+        read.push(b);
+      }
+    }
+    return read;
+  }
+  /** The newest ground revision at the corners of block b: it moves when a chunk under it changes. */
+  #revisionOf(b: number): number {
+    const n = this.#subdivisions,
+      v = Math.floor(b / n) * (n + 1) + (b % n),
+      cells = this.#vertexCells!,
+      world = this.#data!.world;
+    let newest = -Infinity;
+    for (const corner of [v, v + 1, v + n + 1, v + n + 2]) {
+      const x = normalize(Math.round(cells[corner * 2]!), world.widthCells),
+        y = normalize(Math.round(cells[corner * 2 + 1]!), world.heightCells);
+      newest = Math.max(newest, this.#revisionAt!(x, y));
+    }
+    return newest;
+  }
+  /** Reads the lowest detailed sample of block b; returns the samples read (at most 5 + 9 × 9). */
+  #read(b: number): number {
+    const n = this.#subdivisions,
+      step = this.#extent / n,
+      v = Math.floor(b / n) * (n + 1) + (b % n),
+      x0 = this.#vertexCells![v * 2]!,
+      y0 = this.#vertexCells![v * 2 + 1]!,
+      world = this.#data!.world;
+    let samples = 0;
+    const at = (x: number, y: number) => {
+      samples++;
+      const cellX = normalize(Math.round(x), world.widthCells),
+        cellY = normalize(Math.round(y), world.heightCells);
+      return this.#ground!(cellX, cellY)?.height ?? null;
+    };
+    this.#pending![b] = 0;
+    this.#blockStamps![b] = this.#revisionAt ? this.#revisionOf(b) : 0;
+    this.#blockLows![b] = NaN;
+    // Most of the region has no detailed ground: five probes rule a block out.
+    const probes = [
+      [x0, y0],
+      [x0 + step, y0],
+      [x0, y0 + step],
+      [x0 + step, y0 + step],
+      [x0 + step / 2, y0 + step / 2],
+    ] as const;
+    if (probes.every(([x, y]) => at(x, y) === null)) return samples;
+    let low = Infinity;
+    for (let dy = 0; dy <= step; dy++)
+      for (let dx = 0; dx <= step; dx++) {
+        const height = at(x0 + dx, y0 + dy);
+        if (height !== null && height < low) low = height;
+      }
+    if (low !== Infinity) this.#blockLows![b] = low;
+    return samples;
+  }
+  /** Rewrites the four vertices of block b. */
+  #refit(b: number): void {
+    if (!this.#blockLows || !this.#positions) return;
+    const n = this.#subdivisions,
+      v = Math.floor(b / n) * (n + 1) + (b % n);
+    for (const corner of [v, v + 1, v + n + 1, v + n + 2]) this.#positions[corner * 3 + 1] = this.#fitted(corner);
+    this.#dirty = true;
+  }
+  /**
+   * The renderer starts or stops drawing a ground unit, by its lowest canonical
+   * cell. Only a block with a drawn unit sinks: the store holds the data seconds
+   * before the meshes, and the sheet sank into a trench with nothing above it.
+   * A unit drawn sinks its block in this call, read again if its data changed,
+   * so the sheet never cuts through new ground. O(1): one block, four vertices,
+   * uploaded by flush().
+   */
+  groundUnit(cellX: number, cellY: number, drawn: boolean): void {
+    const key = cellY * CELL_KEY + cellX,
+      had = this.#drawn.has(key);
+    if (drawn) this.#drawn.add(key);
+    else if (!this.#drawn.delete(key)) return;
+    // Its ground appears, changes or leaves, and the sheet may move up to a block around it.
+    this.#stamp(cellX, cellY);
+    const b = this.#blockOf(cellX, cellY);
+    if (b < 0 || !this.#units) return;
+    let changed = false;
+    if (!drawn) changed = --this.#units[b]! === 0;
+    else {
+      if (!had) changed = this.#units[b]!++ === 0;
+      // Null before the first refit: a sheet not fitted yet is hidden.
+      if (this.#blockStamps && (!this.#revisionAt || this.#blockStamps[b] !== this.#revisionOf(b))) {
+        this.#read(b);
+        changed = true;
+      }
+    }
+    if (changed) this.#refit(b);
+  }
+  /** Uploads the heights rewritten since the last upload: once a frame, however many units changed. */
+  flush(): void {
+    if (!this.#dirty || !this.#mesh || !this.#positions) return;
+    this.#dirty = false;
+    this.#mesh.updateVerticesData('position', this.#positions);
+  }
   /**
    * The sheet is a backdrop for terrain not streamed yet. Its vertices follow
    * regional means, so in a hollow they rose above the detailed ground and
    * shimmered through it (an « oil slick », Tristan, 28 October). Where detailed
-   * ground exists, each vertex sinks below the lowest sample of the blocks around
-   * it, so every triangle stays under the real surface, river beds included:
-   * the real bed is what shows through the water.
+   * ground is drawn (groundUnit), each vertex sinks below the lowest sample of
+   * the blocks around it, so the sheet stays under the real surface, river beds
+   * included: the real bed is what shows through the water. The samples are read
+   * ahead, from the data, before the ground is drawn.
    *
    * Incremental with `revisionAt` (TerrainStore.groundSourceRevision): a block
    * (8 cells, within 2 × 2 chunks) is queued again only when the revision at
@@ -400,6 +725,8 @@ export class RegionalOverview {
       cells = this.#vertexCells,
       data = this.#data,
       positions = this.#positions;
+    this.#ground = ground;
+    this.#revisionAt = revisionAt ?? null;
     this.groundSamples = 0;
     if (!mesh || !cells || !data || !positions) return;
     const n = this.#subdivisions,
@@ -414,6 +741,7 @@ export class RegionalOverview {
       const fresh = this.#blockLows?.length !== n * n || !this.#pending;
       if (fresh) {
         this.#blockLows = new Float64Array(n * n).fill(NaN);
+        this.#blockStamps = new Float64Array(n * n).fill(NaN);
         this.#pending = new Uint8Array(n * n);
         this.#blockRevisions = null;
       }
@@ -437,46 +765,25 @@ export class RegionalOverview {
       this.#enqueue();
     }
     if (this.#queueHead >= this.#queue.length) return;
-    const step = this.#extent / n,
-      blocks = this.#blockLows!,
-      pending = this.#pending!;
+    const pending = this.#pending!;
     let samples = 0;
-    const at = (x: number, y: number) => {
-      samples++;
-      return ground(normalize(Math.round(x), w), normalize(Math.round(y), h))?.height ?? null;
-    };
     const touched: number[] = [];
     while (this.#queueHead < this.#queue.length && (samples === 0 || samples < budget)) {
       const b = this.#queue[this.#queueHead++]!;
       if (!pending[b]) continue;
-      pending[b] = 0;
-      const i = b % n,
-        j = Math.floor(b / n),
-        v = j * (n + 1) + i;
+      const v = Math.floor(b / n) * (n + 1) + (b % n);
       touched.push(v, v + 1, v + n + 1, v + n + 2);
-      const x0 = cells[v * 2]!,
-        y0 = cells[v * 2 + 1]!;
-      blocks[b] = NaN;
-      // Most of the region has no detailed ground: five probes rule a block out.
-      const probes = [
-        [x0, y0],
-        [x0 + step, y0],
-        [x0, y0 + step],
-        [x0 + step, y0 + step],
-        [x0 + step / 2, y0 + step / 2],
-      ] as const;
-      if (probes.every(([x, y]) => at(x, y) === null)) continue;
-      let low = Infinity;
-      for (let dy = 0; dy <= step; dy++)
-        for (let dx = 0; dx <= step; dx++) {
-          const height = at(x0 + dx, y0 + dy);
-          if (height !== null && height < low) low = height;
-        }
-      if (low !== Infinity) blocks[b] = low;
+      samples += this.#read(b);
     }
     this.groundSamples = samples;
-    for (const v of touched) positions[v * 3 + 1] = this.#fitted(v);
-    mesh.updateVerticesData('position', positions);
+    for (const v of touched) {
+      const height = Math.fround(this.#fitted(v));
+      if (height === positions[v * 3 + 1]) continue;
+      positions[v * 3 + 1] = height;
+      this.#stamp(cells[v * 2]!, cells[v * 2 + 1]!);
+    }
+    this.#dirty = true;
+    this.flush();
     // A new sheet shows once all its blocks are read.
     if (this.#queueHead >= this.#queue.length && !mesh.isEnabled()) mesh.setEnabled(true);
   }
@@ -486,6 +793,7 @@ export class RegionalOverview {
         mesh.position.x -= x;
         mesh.position.z -= z;
       }
+    this.#far.shift(x, z);
   }
   detailBlend(blend: number): void {
     if (this.#masses) this.#masses.visibility = blend;
@@ -493,18 +801,31 @@ export class RegionalOverview {
   setPresentationLight(factor: number): void {
     const light = 0.24 + 0.76 * factor;
     this.#material.emissiveColor.copyFromFloats(light, light, light);
+    this.#far.dim(light);
   }
   clear(): void {
     this.#mesh?.dispose();
     this.#masses?.dispose();
     this.#mesh = this.#masses = null;
-    this.#data = this.#vegetation = null;
+    this.#data = this.#vegetation = this.#farData = null;
+    this.#far.clear();
+    this.#restamp();
     this.#centerX = NaN;
-    this.#positions = this.#blockLows = this.#blockRevisions = this.#pending = null;
+    this.#positions = this.#blockLows = this.#blockStamps = this.#blockRevisions = this.#pending = null;
+    this.#units = null;
+    this.#field = null;
+    this.#fieldPhase = NaN;
+    this.#drawn.clear();
+    this.#ground = this.#revisionAt = null;
+    this.#dirty = false;
     this.#queue = [];
     this.#queueHead = 0;
   }
   updateLighting(phase: number, now: number): void {
+    this.#phase = phase;
+    this.#far.light(phase, now);
+    // Lit by a step since the last call: the cadence restarts here.
+    if (Number.isNaN(this.#lightAt)) this.#lightAt = now + 400;
     if (
       !this.#mesh ||
       !this.#data ||
@@ -514,46 +835,79 @@ export class RegionalOverview {
       phase === this.#lastLightPhase
     )
       return;
+    this.#shade();
     this.#lightAt = now + 400;
-    this.#lastLightPhase = phase;
-    // A bounded canonical lattice, independent of which detailed chunks are resident.
-    const size = 16,
-      field = new Float32Array((size + 1) ** 2);
-    for (let j = 0; j <= size; j++)
-      for (let i = 0; i <= size; i++) {
-        const x = this.#centerX - this.#extent / 2 + (this.#extent * i) / size;
-        const y = this.#centerY - this.#extent / 2 + (this.#extent * j) / size;
-        field[j * (size + 1) + i] =
-          0.34 +
-          0.66 *
-            illumination(
-              (x / this.#data.world.widthCells) * TAU,
-              (y / this.#data.world.heightCells) * TAU + Math.PI,
-              phase,
-            ).direct;
-      }
-    for (let j = 0; j <= this.#subdivisions; j++)
-      for (let i = 0; i <= this.#subdivisions; i++) {
-        const x = (i / this.#subdivisions) * size,
-          y = (j / this.#subdivisions) * size;
-        const ix = Math.min(size - 1, Math.floor(x)),
-          iy = Math.min(size - 1, Math.floor(y)),
-          fx = x - ix,
-          fy = y - iy;
-        const a = iy * (size + 1) + ix;
-        const top = field[a]! * (1 - fx) + field[a + 1]! * fx;
-        const bottom = field[a + size + 1]! * (1 - fx) + field[a + size + 2]! * fx;
-        const light = top * (1 - fy) + bottom * fy,
-          index = (j * (this.#subdivisions + 1) + i) * 4;
-        for (let c = 0; c < 3; c++) this.#litColors[index + c] = this.#baseColors[index + c]! * light;
-      }
     this.#mesh.updateVerticesData('color', this.#litColors);
   }
+  /** Lattice points of light held, read or not: for diagnostics and tests. */
+  get lightPoints(): number {
+    return this.#field?.length ?? 0;
+  }
+  /**
+   * Writes the lit colours from the base ones, at the last phase the scene gave
+   * (the base ones until it gave one). A sheet moved or recoloured is uploaded
+   * lit: unlit, it flashed two to three times brighter until the next call.
+   * The light is read on a lattice of the world, not of the sheet: while the
+   * phase stays within `drift` of the one it was read at, only the points not
+   * read yet are (about 8 µs each, 289 at every step before).
+   */
+  #shade(drift = 0): void {
+    const data = this.#data!,
+      baseColors = this.#baseColors!,
+      litColors = this.#litColors!,
+      phase = this.#phase;
+    if (Number.isNaN(phase)) return litColors.set(baseColors);
+    const { widthCells: width, heightCells: height } = data.world;
+    // Closing on itself, and 16 cells apart on 512 × 256 as the far sheet's: wider under a wider sheet.
+    const spacing = Math.max(16, this.#extent / 16),
+      columns = Math.max(1, Math.round(width / spacing)),
+      rows = Math.max(1, Math.round(height / spacing));
+    if (this.#field?.length !== columns * rows) {
+      this.#field = new Float32Array(columns * rows);
+      this.#fieldPhase = NaN;
+    }
+    // Never within it from NaN: nothing read, or a sheet laid out anew.
+    const apart = Math.atan2(Math.sin(phase - this.#fieldPhase), Math.cos(phase - this.#fieldPhase));
+    if (!(Math.abs(apart) <= drift)) {
+      this.#field.fill(NaN);
+      this.#fieldPhase = phase;
+    }
+    this.#lastLightPhase = this.#fieldPhase;
+    const field = this.#field,
+      at = (column: number, row: number) => {
+        const p = row * columns + column;
+        if (Number.isNaN(field[p]!))
+          field[p] =
+            0.34 + 0.66 * illumination((column / columns) * TAU, (row / rows) * TAU + Math.PI, this.#fieldPhase).direct;
+        return field[p]!;
+      };
+    const n = this.#subdivisions,
+      cells = this.#vertexCells!;
+    for (let j = 0; j <= n; j++) {
+      const v = (normalize(cells[j * (n + 1) * 2 + 1]!, height) * rows) / height,
+        top = Math.floor(v),
+        bottom = (top + 1) % rows,
+        fy = v - top;
+      for (let i = 0; i <= n; i++) {
+        const u = (normalize(cells[i * 2]!, width) * columns) / width,
+          left = Math.floor(u),
+          right = (left + 1) % columns,
+          fx = u - left;
+        const light =
+            (at(left, top) * (1 - fx) + at(right, top) * fx) * (1 - fy) +
+            (at(left, bottom) * (1 - fx) + at(right, bottom) * fx) * fy,
+          index = (j * (n + 1) + i) * 4;
+        for (let c = 0; c < 3; c++) litColors[index + c] = baseColors[index + c]! * light;
+      }
+    }
+  }
   dispose(): void {
+    this.#drawn.clear(); // a renderer disposed after this one tells it about nothing
     this.#mesh?.dispose(false, false);
     this.#masses?.dispose();
     this.#massMaterial.dispose();
     this.#material.dispose();
+    this.#far.dispose();
   }
 }
 

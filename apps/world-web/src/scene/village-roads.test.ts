@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { desireRoutes, type TravelRoute } from '@arbestra/contracts';
 import { roadEdges, VillageRoads } from './village-roads';
 import { roadCellSpurs } from './road-cell-links';
@@ -215,6 +217,49 @@ it('draws the diagonal desire paths (R2b), across the seam, and the spur of a di
     }
     expect(roadCellSpurs(cardinal, world)).toEqual([]);
   } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('lets go of the route lists and ground closures that later updates replaced', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    paths = new VillageRoads(scene),
+    space = new WorldSpace(64, 64, { cellX: 10, cellY: 10 });
+  try {
+    // Built in a function of its own, so that the test keeps none of what it hands over.
+    const update = (i: number) => {
+      // The paths change one time in two: the other time, the same cells come in new arrays.
+      const end = { cellX: 12 + (Math.floor(i / 2) % 5), cellY: 10 },
+        cells = [{ cellX: 10, cellY: 10 }, end],
+        route = (id: string): TravelRoute => ({ id, kind: 'building', cells, destination: end }),
+        routes = [route('path')],
+        stubs: TravelRoute[] = [
+          {
+            ...route('stub'),
+            cells: [
+              { cellX: 10, cellY: 10 },
+              { cellX: 11, cellY: 11 },
+            ],
+          },
+        ],
+        ground = () => ({ code: 1, height: 0 });
+      paths.update('earth', routes, space, ground, true, 'publication-' + i, undefined, stubs);
+      return [routes, routes[0]!, cells, stubs, ground].map((held) => new WeakRef<object>(held));
+    };
+    const replaced = Array.from({ length: 40 }, (_, i) => update(i));
+    // References made in the current turn of the event loop are kept until it ends.
+    await new Promise((resolve) => setImmediate(resolve));
+    collect();
+    expect(scene.meshes.length).toBeGreaterThan(0);
+    expect(replaced.slice(0, -1).flatMap((refs) => refs.filter((ref) => ref.deref()))).toHaveLength(0);
+    // The last list is the one the paths are drawn from: kept.
+    expect(replaced.at(-1)![0]!.deref()).toBeDefined();
+  } finally {
+    paths.dispose();
     scene.dispose();
     engine.dispose();
   }

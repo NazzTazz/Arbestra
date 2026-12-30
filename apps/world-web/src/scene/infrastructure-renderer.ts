@@ -25,15 +25,105 @@ interface GroundCell {
   y: number;
   identity: string | number;
 }
-interface RenderLayer {
+/** What was read of the ground: the heights by position, and the identity of the cells they lie in. */
+interface GroundReads {
+  probes: Map<string, number | null>;
+  cells: Map<string, GroundCell>;
+}
+interface RenderLayer extends GroundReads {
   key: string;
-  probes: ReadonlyMap<string, number | null>;
-  cells: ReadonlyMap<string, GroundCell>;
   meshes: Mesh[];
+  /** Ground it read is gone: it holds nothing until it is laid again. */
+  lost: boolean;
+  /** It has ground to lie on, its meshes wait for a slice. */
+  waiting: boolean;
 }
 interface LayerDefinition {
   key: string;
   generate: (read: (x: number, y: number) => number | null) => Mesh[];
+}
+interface GroundSource {
+  ground: (x: number, y: number) => number | null;
+  groundCellIdentity: ((x: number, y: number) => string | number) | undefined;
+}
+/** The work of one update, or of one slice, on layers getting their ground back (ms); one layer at least. */
+export const RETURN_SLICE_MS = 4;
+/**
+ * One pass over the ground: each position and each cell identity is read once, and a height that `prior` already read is
+ * kept while its cell, or the whole ground, is unchanged.
+ */
+function groundReading(space: WorldSpace, { ground, groundCellIdentity }: GroundSource, sameGround: boolean) {
+  const heights = new Map<string, number | null>(),
+    cells = new Map<string, GroundCell>();
+  const cellAt = groundCellIdentity
+    ? (x: number, y: number) => {
+        x = ((Math.round(x) % space.width) + space.width) % space.width;
+        y = ((Math.round(y) % space.height) + space.height) % space.height;
+        const key = x + ':' + y;
+        let value = cells.get(key);
+        if (!value) {
+          value = { key, x, y, identity: groundCellIdentity(x, y) };
+          cells.set(key, value);
+        }
+        return value;
+      }
+    : undefined;
+  const sample = (x: number, y: number, prior?: GroundReads) => {
+    const key = `${x}:${y}`;
+    let value = heights.get(key);
+    if (value === undefined) {
+      const c = cellAt?.(x, y),
+        retained = sameGround || (c !== undefined && prior?.cells.get(c.key)?.identity === c.identity);
+      value = retained && prior?.probes.has(key) ? prior.probes.get(key)! : ground(x, y);
+      heights.set(key, value);
+    }
+    return value;
+  };
+  return { sample, cellAt, heights, cells };
+}
+type Reading = ReturnType<typeof groundReading>;
+const position = (point: string) => point.split(':').map(Number) as [number, number];
+function cellsCurrent(reads: GroundReads, cellAt: NonNullable<Reading['cellAt']>): boolean {
+  for (const c of reads.cells.values()) if (cellAt(c.x, c.y).identity !== c.identity) return false;
+  return true;
+}
+/** What moved under what was read: nothing, only ground that left, or a height where ground still is. */
+function movedHeights(reads: GroundReads, sample: Reading['sample']): 'none' | 'lost' | 'changed' {
+  let moved: 'none' | 'lost' = 'none';
+  for (const [point, height] of reads.probes) {
+    const now = sample(...position(point), reads);
+    if (now === height) continue;
+    if (now !== null) return 'changed';
+    moved = 'lost';
+  }
+  return moved;
+}
+const heightsCurrent = (reads: GroundReads, sample: Reading['sample']) => movedHeights(reads, sample) === 'none';
+// update() makes no closure over its reading: the layer generators outlive the call, and in V8 they keep with them every
+// variable that a closure of that scope captures, ground closures of the scene included (and the snapshot they hold).
+/** Whether the ground under all these reads is still there, unmoved. */
+function allCurrent(all: Iterable<GroundReads>, { sample, cellAt }: Reading): boolean {
+  return [...all].every((reads) => (cellAt ? cellsCurrent(reads, cellAt) : heightsCurrent(reads, sample)));
+}
+/** The heights of this pass, keeping those `prior` already read. */
+const readingFrom =
+  ({ sample }: Reading, prior: GroundReads) =>
+  (x: number, y: number) =>
+    sample(x, y, prior);
+/** The cells keep the identities just seen, written over in place: the probes stay as they are. */
+function seeCells(reads: GroundReads, cellAt: Reading['cellAt']): void {
+  if (cellAt) for (const [key, c] of reads.cells) reads.cells.set(key, cellAt(c.x, c.y));
+}
+/** Whether nothing the layer read has ground any more: its cells when they are known, its positions otherwise. */
+function groundless(layer: RenderLayer, { sample, cellAt }: Reading): boolean {
+  // A waiting layer still holds what it read when its ground was gone.
+  const prior = layer.waiting ? undefined : layer;
+  if (cellAt && layer.cells.size) {
+    for (const c of layer.cells.values()) if (sample(c.x, c.y, prior) !== null) return false;
+    return true;
+  }
+  for (const point of layer.probes.keys()) if (sample(...position(point), prior) !== null) return false;
+  return layer.probes.size > 0;
 }
 /** The ground cell a vertex reads: continuous on RC1, the nearest cell centre otherwise. */
 function groundCell(v: number, size: number, followTerrain: boolean): number {
@@ -175,9 +265,13 @@ export class InfrastructureRenderer {
   readonly materials: Record<string, StandardMaterial> = {};
   #requestSignature = '';
   #groundIdentity: string | undefined;
-  #groundProbes = new Map<string, number | null>();
-  #groundCells = new Map<string, GroundCell>();
-  #surfaceKey = '';
+  /** What the flat editing preview read; the confirmed layers each keep their own. */
+  #previewReads: GroundReads = { probes: new Map(), cells: new Map() };
+  /** The arrays of the last plan serialized, and the version of its content. */
+  #planInputs: readonly unknown[] = [];
+  #planKey = '';
+  #planVersion = 0;
+  #surfaceVersion = 0;
   #surface: ReadonlyMap<string, RoadPixel> = new Map();
   #layers = new Map<string, RenderLayer>();
   #definitions = new Map<string, LayerDefinition>();
@@ -185,6 +279,15 @@ export class InfrastructureRenderer {
   // that supply a new WorldSpace instance on their next update.
   #space: WorldSpace | null = null;
   #preview = false;
+  /** Counters for tests and measurements. */
+  readonly stats = { planSerializations: 0, generations: 0 };
+  /** The layers waiting for a slice, their ground back or partly gone, and where that slice reads the ground. */
+  readonly #waiting = new Set<string>();
+  #source: GroundSource | null = null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
+  #visible = true;
+  /** Called when a slice has laid waiting layers: their meshes are new. */
+  onSlice: (() => void) | null = null;
   #sidewalkKey = '';
   #sidewalkReads = new Map<string, boolean>();
   #sidewalks = new Map<string, { x: number; y: number }>();
@@ -227,16 +330,37 @@ export class InfrastructureRenderer {
     void accesses; // Sidewalk shape is independent of building entrances.
     const reprojected = this.#moveOrigin(space, preview);
     space = this.#space!;
-    const planKey = JSON.stringify([
-      surfaceOverride ? [...surfaceOverride] : [plan.roads, plan.inheritedRoads, plan.inheritedCells, plan.roadCells],
+    // The scene replaces its snapshots and never mutates them: the same arrays are the same plan. Serializing it grows
+    // with the village, and it ran at every published unit of ground and at every origin shift (ticket 35).
+    const inputs = [
+      surfaceOverride,
+      plan.revision,
+      plan.roads,
+      plan.inheritedRoads,
+      plan.inheritedCells,
+      plan.roadCells,
       space.width,
       space.height,
-    ]);
+    ];
+    if (inputs.some((input, i) => input !== this.#planInputs[i])) {
+      this.#planInputs = inputs;
+      this.stats.planSerializations++;
+      const planKey = JSON.stringify([
+        surfaceOverride ? [...surfaceOverride] : [plan.roads, plan.inheritedRoads, plan.inheritedCells, plan.roadCells],
+        space.width,
+        space.height,
+      ]);
+      // The same content in new arrays keeps its version, and so its meshes.
+      if (planKey !== this.#planKey) {
+        this.#planKey = planKey;
+        this.#planVersion++;
+      }
+    }
     // The caller identity covers ground values and availability, independently of mesh admission.
     const { groundIdentity, groundCellIdentity, ...shape } = dimensions,
       sameGround = groundIdentity !== undefined && groundIdentity === this.#groundIdentity;
     const signature = JSON.stringify([
-      planKey,
+      this.#planVersion,
       preview ? space.origin : null,
       preview,
       bordersOnly,
@@ -249,54 +373,23 @@ export class InfrastructureRenderer {
     this.#requestSignature = requestSignature;
     this.#groundIdentity = groundIdentity;
     const sameShape = signature === this.#signature;
-    const priorGrounds = this.#groundProbes,
-      grounds = new Map<string, number | null>();
-    const cellStates = new Map<string, GroundCell>(),
-      priorCells = this.#groundCells;
-    const groundCell = groundCellIdentity
-      ? (x: number, y: number) => {
-          x = ((Math.round(x) % space.width) + space.width) % space.width;
-          y = ((Math.round(y) % space.height) + space.height) % space.height;
-          const key = x + ':' + y;
-          let value = cellStates.get(key);
-          if (!value) {
-            value = { key, x, y, identity: groundCellIdentity(x, y) };
-            cellStates.set(key, value);
-          }
-          return value;
-        }
-      : undefined;
-    const sample = (x: number, y: number) => {
-      const key = `${x}:${y}`;
-      if (!grounds.has(key)) {
-        const c = groundCell?.(x, y),
-          retained = sameGround || (c !== undefined && priorCells.get(c.key)?.identity === c.identity);
-        grounds.set(key, retained && priorGrounds.has(key) ? priorGrounds.get(key)! : ground(x, y));
-      }
-      return grounds.get(key)!;
-    };
+    const source: GroundSource = { ground, groundCellIdentity },
+      reading = groundReading(space, source, sameGround);
     if (
       !reprojected &&
       sameShape &&
-      (sameGround ||
-        (groundCell
-          ? [...priorCells.values()].every((c) => groundCell(c.x, c.y).identity === c.identity)
-          : [...priorGrounds].every(([key, height]) => {
-              const [x, y] = key.split(':').map(Number);
-              return sample(x!, y!) === height;
-            })))
+      (sameGround || allCurrent(preview ? [this.#previewReads] : this.#layers.values(), reading))
     )
       return;
     this.#signature = signature;
-    this.#groundProbes = grounds;
     // Ground publications do not change road clipping, masonry groups or layer keys.
     // Retain only the current shape, and still validate every layer's actual ground probes.
     if (sameShape && !preview) {
-      this.#projectLayers(sameGround, sample, grounds, groundCell);
+      this.#projectLayers(sameGround, reading, source);
       return;
     }
-    if (planKey !== this.#surfaceKey) {
-      this.#surfaceKey = planKey;
+    if (this.#planVersion !== this.#surfaceVersion) {
+      this.#surfaceVersion = this.#planVersion;
       this.#surface =
         surfaceOverride ?? infrastructurePlanSurface(plan, { widthCells: space.width, heightCells: space.height });
     }
@@ -305,6 +398,7 @@ export class InfrastructureRenderer {
       this.#meshes.forEach((m) => m.dispose(false, false));
       this.#meshes = [];
       this.#layers.clear();
+      this.#stopWaiting();
       this.#preview = preview;
     }
     const world = { widthCells: space.width, heightCells: space.height };
@@ -347,12 +441,15 @@ export class InfrastructureRenderer {
       const pixels = new Map<string, { x: number; y: number }>();
       if (!bordersOnly) for (const [key, p] of surface) if (p.manual) pixels.set(key, p);
       for (const [key, p] of sidewalks) pixels.set(key, p);
-      const data = flatRoadGeometry(pixels, space, sample, dimensions.followTerrain ?? false, 0.04);
+      const read = readingFrom(reading, this.#previewReads),
+        data = flatRoadGeometry(pixels, space, read, dimensions.followTerrain ?? false, 0.04);
       if (data.indices?.length) this.#meshes.push(this.#mesh('preview', data));
-      this.#groundCells = cellStates;
+      this.#previewReads = { probes: reading.heights, cells: reading.cells };
       return;
     }
-    const baseKey = JSON.stringify([space.width, space.height, dimensions.followTerrain ?? false]);
+    // Not `dimensions` in the generators: it holds the scene's cell identity closure.
+    const followTerrain = dimensions.followTerrain ?? false;
+    const baseKey = JSON.stringify([space.width, space.height, followTerrain]);
     const definitions = new Map<string, LayerDefinition>();
     const layer = (
       code: string,
@@ -392,7 +489,7 @@ export class InfrastructureRenderer {
               if (!group.has(point)) halo.push([point, pixels.has(point)]);
             }
           layer(code + ':' + sector, [[...group.values()].map((p) => [p.x, p.y]), halo], (read) => {
-            const data = flatRoadGeometry(group, space, read, dimensions.followTerrain ?? false, 0.015, 0.025, pixels);
+            const data = flatRoadGeometry(group, space, read, followTerrain, 0.015, 0.025, pixels);
             return data.indices?.length ? [this.#mesh(code, data)] : [];
           });
         }
@@ -421,10 +518,7 @@ export class InfrastructureRenderer {
         }
         for (const [sector, group] of sectors)
           layer(code + ':' + sector, [pavementHeight, group.map((p) => [p.x, p.y])], (read) =>
-            this.#merge(
-              code,
-              masonryPieces(code, group, pixels, space, read, dimensions.followTerrain ?? false, pavementHeight),
-            ),
+            this.#merge(code, masonryPieces(code, group, pixels, space, read, followTerrain, pavementHeight)),
           );
       }
     const borderSectors = new Map<string, SidewalkStone[]>();
@@ -444,13 +538,13 @@ export class InfrastructureRenderer {
       layer('border:' + sector, [curbHeight, stones], (read) => {
         const pieces: BuildingGeometry[] = [];
         for (const stone of stones) {
-          const piece = curbStonePiece(stone, space, read, dimensions.followTerrain ?? false, curbHeight);
+          const piece = curbStonePiece(stone, space, read, followTerrain, curbHeight);
           if (piece) pieces.push(piece);
         }
         return this.#merge('border', pieces);
       });
     this.#definitions = definitions;
-    this.#projectLayers(sameGround, sample, grounds, groundCell);
+    this.#projectLayers(sameGround, reading, source);
   }
   /** Moving the local origin does not change masonry, heights, or UVs. Only
    * layers crossing the opposite toric cut need their vertices projected again. */
@@ -500,55 +594,125 @@ export class InfrastructureRenderer {
     prior.version = next.version;
     return invalid;
   }
-  #projectLayers(
-    sameGround: boolean,
-    sample: (x: number, y: number) => number | null,
-    grounds: Map<string, number | null>,
-    groundCell?: (x: number, y: number) => GroundCell,
-  ) {
-    const nextLayers = new Map<string, RenderLayer>();
-    for (const [code, { key, generate }] of this.#definitions) {
+  #projectLayers(sameGround: boolean, reading: Reading, source: GroundSource) {
+    const { sample, cellAt } = reading,
+      nextLayers = new Map<string, RenderLayer>();
+    let returning: number | null = null;
+    this.#waiting.clear();
+    for (const [code, definition] of this.#definitions) {
       const prior = this.#layers.get(code);
-      if (
-        prior &&
-        prior.key === key &&
-        (sameGround ||
-          (groundCell && [...prior.cells.values()].every((c) => groundCell(c.x, c.y).identity === c.identity)) ||
-          [...prior.probes].every(([point, height]) => {
-            const [x, y] = point.split(':').map(Number);
-            return sample(x!, y!) === height;
-          }))
-      ) {
-        if (groundCell && !sameGround)
-          prior.cells = new Map(
-            [...prior.cells.values()].map((c) => {
-              const current = groundCell(c.x, c.y);
-              return [current.key, current];
-            }),
-          );
-        for (const [point, height] of prior.probes) grounds.set(point, height);
-        nextLayers.set(code, prior);
-        continue;
+      if (prior && prior.key === definition.key) {
+        if (!prior.waiting && (sameGround || (cellAt && cellsCurrent(prior, cellAt)))) {
+          nextLayers.set(code, prior);
+          continue;
+        }
+        const moved = groundless(prior, reading) ? 'gone' : prior.waiting ? 'waiting' : movedHeights(prior, sample);
+        if (moved !== 'changed') {
+          // Where ground only left, nothing is generated here (ticket 35): the meshes go, and a layer that keeps some
+          // ground is laid on it by a slice.
+          if (moved === 'gone' || moved === 'lost') this.#abandon(prior);
+          if (moved === 'lost') prior.waiting = true;
+          if (prior.waiting) this.#waiting.add(code);
+          seeCells(prior, cellAt);
+          nextLayers.set(code, prior);
+          continue;
+        }
       }
-      const probes = new Map<string, number | null>(),
-        cells = new Map<string, GroundCell>();
-      const read = (x: number, y: number) => {
-        const c = groundCell?.(x, y);
-        if (c) cells.set(c.key, c);
-        const value = sample(x, y);
-        probes.set(x + ':' + y, value);
-        return value;
-      };
-      const meshes = generate(read);
-      if (this.staticTransforms) for (const mesh of meshes) freezeStaticHierarchy(mesh);
-      prior?.meshes.forEach((m) => m.dispose(false, false));
-      nextLayers.set(code, { key, probes, cells, meshes });
+      // Ground returning under the whole village at once would lay every layer in one frame.
+      if (prior?.lost) {
+        if (returning === null) returning = performance.now();
+        else if (performance.now() - returning >= RETURN_SLICE_MS) {
+          prior.waiting = true;
+          this.#waiting.add(code);
+          nextLayers.set(code, prior);
+          continue;
+        }
+      }
+      nextLayers.set(code, this.#generate(definition, prior, reading));
     }
     for (const [code, prior] of this.#layers)
       if (!nextLayers.has(code)) prior.meshes.forEach((m) => m.dispose(false, false));
     this.#layers = nextLayers;
-    this.#meshes = [...nextLayers.values()].flatMap((value) => value.meshes);
-    this.#groundCells = new Map([...nextLayers.values()].flatMap((value) => [...value.cells]));
+    this.#collect();
+    this.#source = this.#waiting.size ? source : null;
+    this.#schedule();
+  }
+  #generate(
+    { key, generate }: LayerDefinition,
+    prior: RenderLayer | undefined,
+    { sample, cellAt }: Reading,
+  ): RenderLayer {
+    const probes = new Map<string, number | null>(),
+      cells = new Map<string, GroundCell>(),
+      // What a lost layer read says nothing of the ground that came back.
+      reuse = prior?.lost ? undefined : prior;
+    const read = (x: number, y: number) => {
+      const c = cellAt?.(x, y);
+      if (c) cells.set(c.key, c);
+      const value = sample(x, y, reuse);
+      probes.set(x + ':' + y, value);
+      return value;
+    };
+    this.stats.generations++;
+    const meshes = generate(read);
+    if (this.staticTransforms) for (const mesh of meshes) freezeStaticHierarchy(mesh);
+    prior?.meshes.forEach((m) => m.dispose(false, false));
+    return { key, probes, cells, meshes, lost: false, waiting: false };
+  }
+  /** Its meshes go; it keeps what it read, without heights, to notice the ground coming back. */
+  #abandon(layer: RenderLayer) {
+    layer.waiting = false;
+    if (layer.lost) return;
+    layer.meshes.forEach((m) => m.dispose(false, false));
+    layer.meshes = [];
+    layer.lost = true;
+    for (const point of layer.probes.keys()) layer.probes.set(point, null);
+  }
+  #collect() {
+    this.#meshes = [...this.#layers.values()].flatMap((layer) => layer.meshes);
+  }
+  #schedule() {
+    if (this.#timer !== null || !this.#waiting.size) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      this.#slice(RETURN_SLICE_MS);
+      this.#schedule();
+    }, 0);
+  }
+  /** Lays waiting layers for `budget` ms, one at least. */
+  #slice(budget: number) {
+    if (!this.#waiting.size) return;
+    const reading = groundReading(this.#space!, this.#source!, false),
+      started = performance.now();
+    for (const code of this.#waiting) {
+      this.#waiting.delete(code);
+      const layer = this.#layers.get(code)!;
+      // Gone again before its turn: it stays empty, and remembers that it saw no ground.
+      const gone = groundless(layer, reading);
+      layer.waiting = false;
+      if (gone) {
+        seeCells(layer, reading.cellAt);
+        continue;
+      }
+      const next = this.#generate(this.#definitions.get(code)!, layer, reading);
+      for (const mesh of next.meshes) mesh.setEnabled(this.#visible);
+      this.#layers.set(code, next);
+      if (performance.now() - started >= budget) break;
+    }
+    this.#collect();
+    if (!this.#waiting.size) this.#source = null;
+    this.onSlice?.();
+  }
+  /** One slice of the waiting layers, now; true when none is left. */
+  advance(budget = RETURN_SLICE_MS): boolean {
+    this.#slice(budget);
+    return !this.#waiting.size;
+  }
+  #stopWaiting() {
+    if (this.#timer !== null) clearTimeout(this.#timer);
+    this.#timer = null;
+    this.#waiting.clear();
+    this.#source = null;
   }
   #mesh(code: string, data: VertexData): Mesh {
     const mesh = new Mesh('infrastructure-' + code, this.scene);
@@ -573,19 +737,21 @@ export class InfrastructureRenderer {
     this.materials.preview!.alpha = 0.65;
   }
   visible(value: boolean) {
+    this.#visible = value;
     this.#meshes.forEach((m) => m.setEnabled(value));
   }
   get meshes() {
     return this.#meshes;
   }
   clear() {
+    this.#stopWaiting();
     this.#meshes.forEach((m) => m.dispose(false, false));
     this.#meshes = [];
     this.#signature = '';
     this.#requestSignature = '';
     this.#groundIdentity = undefined;
-    this.#groundProbes.clear();
-    this.#groundCells.clear();
+    this.#previewReads = { probes: new Map(), cells: new Map() };
+    this.#planInputs = [];
     this.#layers.clear();
     this.#definitions.clear();
     this.#space = null;

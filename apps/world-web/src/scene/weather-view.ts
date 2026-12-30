@@ -172,7 +172,15 @@ export class WeatherMaterial extends MaterialPluginBase {
       color.rgb += vec3(.2,.28,.3) * ring * weatherSample.b;
       color.a = max(color.a, ring * weatherSample.b * .45);
     `
-        : 'color.rgb *= (1. - weatherSample.r * .22) * (1. - weatherSample.g * .18);';
+        : // Clouds and wet ground darken what is seen, not the haze: `fog`, the clear share of the pixel,
+          // is mixed in before this point. Darkened too, the far ground drew a dark line under the sky.
+          `
+      float weatherClear = 1.;
+      #ifdef FOG
+      weatherClear = fog;
+      #endif
+      color.rgb *= mix(1., (1. - weatherSample.r * .22) * (1. - weatherSample.g * .18), weatherClear);
+    `;
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec3 weatherLocalPosition; uniform sampler2D weatherMap;',
       CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: `${coordinates}

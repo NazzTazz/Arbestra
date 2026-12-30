@@ -16,6 +16,9 @@ export const WORKER_GAP = 0.08;
 export const WORKER_CLEARANCE = WORKER_RADIUS * 2 + WORKER_GAP;
 export const WORKER_STEP = 1 / 30;
 export const WORKER_REBUILD_MS = 8_000;
+/** Two places closer than this, in scene units, are the same: projected again after an origin shift, a
+ * point differs from the translated one in its last digits, (a + d) - s being not always (a - s) + d. */
+export const SAME_PLACE = 1e-6;
 
 export function workerAppearance(key: string, index: number) {
   let seed = 2166136261;
@@ -340,15 +343,19 @@ export class WorkerTraffic {
   /** Walking factor of the ground (roads), set by the owner before each step. */
   factor: WalkFactor = flatWalk;
   #waitOrder = new Map<string, number>();
-  #built: string | null = null;
+  /** The ways the plan was made for: what they say of each point, and apart from it their places,
+   * which an origin shift carries (see shift). */
+  #built: { ways: string; places: number[] } | null = null;
   /** Same ways as last time: nothing to do. Every piece of ground streamed in while the view travels
    * asks for the plan again, and it reads the ways alone. */
   rebuild(paths: readonly WorkerPoint[][]) {
-    const built = paths
-      .map((path) => path.map((p) => `${p.x},${p.z},${p.key ?? ''},${p.width ?? ''},${p.lane ?? ''}`).join(';'))
-      .join('|');
-    if (built === this.#built) return;
-    this.#built = built;
+    const ways = paths
+        .map((path) => path.map((p) => `${p.key ?? ''},${p.width ?? ''},${p.lane ?? ''}`).join(';'))
+        .join('|'),
+      places = paths.flatMap((path) => path.flatMap((p) => [p.x, p.z]));
+    const built = this.#built;
+    if (built?.ways === ways && built.places.every((v, i) => Math.abs(v - places[i]!) <= SAME_PLACE)) return;
+    this.#built = { ways, places };
     const nodes = new Map<string, { point: WorkerPoint; links: Set<string>; turn: boolean }>();
     // A door lane carries one direction only: bodies keep their distance there,
     // and no walker ever holds it against the opposite flow.
@@ -357,7 +364,12 @@ export class WorkerTraffic {
         const p = path[i]!,
           key = p.key ?? `${p.x.toFixed(3)}:${p.z.toFixed(3)}`;
         if (p.lane) continue;
-        const node = nodes.get(key) ?? { point: p, links: new Set<string>(), turn: i === 0 || i === path.length - 1 };
+        // A copy: the plan moves its points itself (see shift), the caller its ways.
+        const node = nodes.get(key) ?? {
+          point: { x: p.x, z: p.z, width: p.width ?? 0.8 },
+          links: new Set<string>(),
+          turn: i === 0 || i === path.length - 1,
+        };
         for (const n of [path[i - 1], path[i + 1]])
           if (n && !n.lane) node.links.add(n.key ?? `${n.x.toFixed(3)}:${n.z.toFixed(3)}`);
         if (i > 0 && i < path.length - 1) node.turn ||= bendsAt(path[i - 1]!, p, path[i + 1]!);
@@ -442,8 +454,14 @@ export class WorkerTraffic {
     this.passages.clear();
     for (const [id, p] of next) this.passages.set(id, p);
   }
+  /** The origin moved by (x, z): the plan moves with it, and remembers its ways where the caller now
+   * has them, so that the next rebuild finds them unchanged. */
   shift(x: number, z: number) {
-    this.#built = null;
+    const places = this.#built?.places ?? [];
+    for (let i = 0; i < places.length; i += 2) {
+      places[i]! -= x;
+      places[i + 1]! -= z;
+    }
     for (const passage of this.passages.values())
       for (const p of passage.points) {
         p.x -= x;

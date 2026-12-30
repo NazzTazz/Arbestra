@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { triangleHeight, type RoadCellSurface } from '@arbestra/contracts';
 import { ROAD_EAST, ROAD_WEST } from './road-cell-links';
-import { RoadCellSurfaces, STONE_CLEARANCE } from './road-cell-surfaces';
+import { GROUND_QUIET_MS, RoadCellSurfaces, STONE_CLEARANCE } from './road-cell-surfaces';
 import { roadTileGeometry } from './road-cell-tiles';
 import { VillageRoads } from './village-roads';
 import { WorldSpace } from './world-space';
@@ -863,5 +865,427 @@ describe('road cells that touch only by a corner', () => {
         surfaces.dispose();
       });
     });
+  });
+});
+
+/** A ground published by units of 4 × 4 cells, as the terrain is (terrain-renderer.ts), with the identity per cell that
+ * the scene passes; `perCell: false` leaves the heights alone to tell a change. */
+function streamedGround(perCell = true) {
+  const units = new Set<string>(),
+    raised = new Set<string>();
+  let publication = 0;
+  const unit = (x: number, y: number) => Math.floor(Math.round(x) / 4) + ':' + Math.floor(Math.round(y) / 4);
+  const has = (x: number, y: number) => units.has(unit(x, y));
+  return {
+    ground: (x: number, y: number) => (has(x, y) ? relief(x, y) + (raised.has(unit(x, y)) ? 1 : 0) : null),
+    publish(...keys: string[]) {
+      for (const key of keys) units.add(key);
+      publication++;
+    },
+    /** These units, or all of them. */
+    retire(...keys: string[]) {
+      if (keys.length) for (const key of keys) units.delete(key);
+      else units.clear();
+      publication++;
+    },
+    /** A terraforming: the ground of these units stays, one higher. */
+    raise(...keys: string[]) {
+      for (const key of keys) raised.add(key);
+      publication++;
+    },
+    options: () => ({
+      followTerrain: true,
+      groundIdentity: 'publication-' + publication,
+      ...(perCell
+        ? {
+            groundCellIdentity: (x: number, y: number) =>
+              has(x, y) ? (raised.has(unit(x, y)) ? 'raised' : 'in') : 'out',
+          }
+        : {}),
+    }),
+  };
+}
+/** Three sectors in a row (cells 8..31 × 8..15): earth with curbs, a joint, stone, rubble. */
+const village = [
+  ...Array.from({ length: 6 }, (_, i) => cell(10 + i, 10, 'earth', true)),
+  cell(12, 12),
+  cell(13, 13),
+  ...Array.from({ length: 8 }, (_, i) => cell(16 + i, 10, 'stone-1', true)),
+  ...Array.from({ length: 6 }, (_, i) => cell(24 + i, 10, 'rubble')),
+];
+/** The units under those sectors and the cells around them, row by row. */
+const villageUnits = Array.from({ length: 32 }, (_, i) => `${1 + (i % 8)}:${1 + Math.floor(i / 8)}`);
+/** Every mesh as its name and world vertices: the same drawing, whatever the order and the slicing. */
+const drawing = (meshes: readonly Mesh[]) =>
+  meshes
+    .map(
+      (m) =>
+        m.name +
+        ':' +
+        Array.from(m.getVerticesData('position')!)
+          .map((v, i) => (v + (i % 3 === 0 ? m.position.x : i % 3 === 2 ? m.position.z : 0)).toFixed(4))
+          .join(),
+    )
+    .sort();
+/** A village drawn, then its ground retired; the clock and the timers are the test's. */
+function withRetiredVillage(
+  perCell: boolean,
+  run: (context: {
+    scene: Scene;
+    world: ReturnType<typeof streamedGround>;
+    surfaces: RoadCellSurfaces;
+    update: () => void;
+    fresh: () => string[];
+    wait: (ms: number) => void;
+  }) => void,
+) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let clock = 1000;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  try {
+    withScene((scene) => {
+      const space = new WorldSpace(64, 64, { cellX: 20, cellY: 12 }),
+        world = streamedGround(perCell),
+        surfaces = new RoadCellSurfaces(scene);
+      const update = () => surfaces.update(village, space, world.ground, world.options());
+      const fresh = () => {
+        const whole = new RoadCellSurfaces(scene);
+        whole.update(village, space, world.ground, world.options());
+        whole.settle();
+        const found = drawing(whole.meshes);
+        whole.dispose();
+        return found;
+      };
+      const wait = (ms: number) => {
+        clock += ms;
+        vi.advanceTimersByTime(ms);
+      };
+      world.publish(...villageUnits);
+      update();
+      surfaces.settle();
+      run({ scene, world, surfaces, update, fresh, wait });
+      surfaces.dispose();
+    });
+  } finally {
+    now.mockRestore();
+    vi.useRealTimers();
+  }
+}
+
+describe('road cells whose ground leaves and comes back', () => {
+  it('lays no sector where the ground left the whole village', () => {
+    withRetiredVillage(true, ({ world, surfaces, update }) => {
+      const drawn = surfaces.meshes,
+        { sectorsBuilt, signatures, groundReads } = surfaces.stats;
+      expect(drawn.length).toBeGreaterThan(3);
+      world.retire();
+      update();
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt);
+      // The signature reads no ground: a publication never computes it again.
+      expect(surfaces.stats.signatures).toBe(signatures);
+      // At most the cells of each sector's block and of one around it, once.
+      expect(surfaces.stats.groundReads - groundReads).toBeLessThanOrEqual(3 * 100);
+      expect(surfaces.meshes).toHaveLength(0);
+      expect(drawn.every((m) => m.isDisposed())).toBe(true);
+      expect(surfaces.sectorsLeft).toBe(0);
+      world.publish('15:15');
+      update();
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt);
+      expect(surfaces.sectorsLeft).toBe(0);
+    });
+  });
+
+  it.each([
+    ['an identity per cell', true],
+    ['the heights alone', false],
+  ])('lays each sector once, from the deferred queue, as the ground returns unit by unit (%s)', (_, perCell) => {
+    withRetiredVillage(perCell, ({ world, surfaces, update, fresh, wait }) => {
+      world.retire();
+      update();
+      const { sectorsBuilt, signatures } = surfaces.stats;
+      for (const unit of villageUnits) {
+        world.publish(unit);
+        const before = surfaces.stats.sectorsBuilt;
+        update();
+        // Never within the frame of a publication.
+        expect(surfaces.stats.sectorsBuilt).toBe(before);
+        wait(16);
+      }
+      wait(1000);
+      expect(surfaces.stats.sectorsBuilt - sectorsBuilt).toBe(3);
+      expect(surfaces.stats.signatures - signatures).toBe(3);
+      expect(surfaces.sectorsLeft).toBe(0);
+      expect(drawing(surfaces.meshes)).toEqual(fresh());
+    });
+  });
+
+  it('lays what has ground once it stops arriving, or at once behind the loading cover', () => {
+    withRetiredVillage(true, ({ world, surfaces, update, fresh, wait }) => {
+      world.retire();
+      update();
+      const { sectorsBuilt } = surfaces.stats;
+      // One unit of the first sector, and nothing more for a while.
+      world.publish('2:2');
+      update();
+      wait(GROUND_QUIET_MS - 1);
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt);
+      expect(surfaces.sectorsLeft).toBe(1);
+      wait(1);
+      wait(100);
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt + 1);
+      expect(surfaces.sectorsLeft).toBe(0);
+      expect(drawing(surfaces.meshes)).toEqual(fresh());
+      // A sector of the second one: the cover does not wait for more.
+      world.publish('4:2');
+      update();
+      expect(surfaces.sectorsLeft).toBe(1);
+      expect(surfaces.advance()).toBe(true);
+      expect(drawing(surfaces.meshes)).toEqual(fresh());
+      // A waiting sector whose ground leaves again is dropped, not laid empty.
+      world.publish('6:2');
+      update();
+      expect(surfaces.sectorsLeft).toBe(1);
+      world.retire();
+      update();
+      const built = surfaces.stats.sectorsBuilt;
+      wait(1000);
+      expect(surfaces.stats.sectorsBuilt).toBe(built);
+      expect(surfaces.sectorsLeft).toBe(0);
+      expect(surfaces.meshes).toHaveLength(0);
+    });
+  });
+  /** Cells 16..19 and 28..35: ground that each of the three sectors reads, never all of it. */
+  const holes = villageUnits.filter((key) => ['4', '7', '8'].includes(key.split(':')[0]!));
+
+  it.each([
+    ['an identity per cell', true],
+    ['the heights alone', false],
+  ])('builds nothing where part of the ground leaves, then lays what is left once (%s)', (_, perCell) => {
+    withRetiredVillage(perCell, ({ world, surfaces, update, fresh, wait }) => {
+      const drawn = surfaces.meshes,
+        { sectorsBuilt, signatures, groundReads } = surfaces.stats;
+      world.retire(...holes);
+      update();
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt);
+      expect(surfaces.stats.signatures).toBe(signatures);
+      // Each cell of the three blocks once at most (8 × 8 and one around). Without identities, the heights read by the
+      // drawing are all there is to compare.
+      if (perCell) expect(surfaces.stats.groundReads - groundReads).toBeLessThanOrEqual(3 * 100);
+      expect(surfaces.meshes).toHaveLength(0);
+      expect(drawn.every((m) => m.isDisposed())).toBe(true);
+      expect(surfaces.sectorsLeft).toBe(3);
+      wait(GROUND_QUIET_MS - 1);
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt);
+      wait(1);
+      wait(100);
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt + 3);
+      expect(surfaces.sectorsLeft).toBe(0);
+      expect(surfaces.meshes.length).toBeGreaterThan(0);
+      expect(drawing(surfaces.meshes)).toEqual(fresh());
+    });
+  });
+
+  it.each([
+    ['an identity per cell', true],
+    ['the heights alone', false],
+  ])('replaces at once a sector whose ground changed height, even when part of it left (%s)', (_, perCell) => {
+    withRetiredVillage(perCell, ({ world, surfaces, update, fresh }) => {
+      let { sectorsBuilt } = surfaces.stats;
+      // Cells 12..15, under the first sector only: it is replaced in the same update, the others are kept.
+      const others = surfaces.meshes.filter((m) => !m.name.endsWith(':1:1'));
+      world.raise('3:2');
+      update();
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt + 1);
+      // Its curbs are still queued: the old drawing stays until the new one is whole.
+      expect(surfaces.pendingSectors).toBe(0);
+      expect(surfaces.meshes.some((m) => m.name.endsWith(':1:1'))).toBe(true);
+      expect(others.every((m) => surfaces.meshes.includes(m))).toBe(true);
+      surfaces.settle();
+      expect(drawing(surfaces.meshes)).toEqual(fresh());
+      // Ground leaving and ground moving under the same sector: still no hole.
+      sectorsBuilt = surfaces.stats.sectorsBuilt;
+      world.retire('4:2');
+      world.raise('2:2');
+      update();
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt + 1);
+      expect(surfaces.meshes.some((m) => m.name.endsWith(':1:1'))).toBe(true);
+    });
+  });
+
+  it('lays nothing when the rest of the ground leaves before the part that stayed is laid', () => {
+    withRetiredVillage(true, ({ world, surfaces, update, wait }) => {
+      const { sectorsBuilt } = surfaces.stats;
+      world.retire(...holes);
+      update();
+      wait(GROUND_QUIET_MS - 1);
+      world.retire();
+      update();
+      wait(1000);
+      expect(surfaces.stats.sectorsBuilt).toBe(sectorsBuilt);
+      expect(surfaces.sectorsLeft).toBe(0);
+      expect(surfaces.meshes).toHaveLength(0);
+    });
+  });
+
+  // The scene rebases its space in place; a slice can run before the update that follows.
+  it('lays a waiting sector in the frame of the other meshes when the space is rebased before the next update', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      withScene((scene) => {
+        const space = new WorldSpace(64, 64, { cellX: 20, cellY: 12 }),
+          world = streamedGround(true),
+          surfaces = new RoadCellSurfaces(scene);
+        const update = () => surfaces.update(village, space, world.ground, world.options());
+        update();
+        world.publish('2:2');
+        update();
+        expect(surfaces.sectorsLeft).toBe(1);
+        space.rebase({ cellX: 32, cellY: 0 }, 32);
+        // What its timer does, without the wait for more ground.
+        surfaces.settle();
+        update();
+        const whole = new RoadCellSurfaces(scene);
+        whole.update(village, space, world.ground, world.options());
+        whole.settle();
+        expect(drawing(surfaces.meshes)).toEqual(drawing(whole.meshes));
+        whole.dispose();
+        surfaces.dispose();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/** Full collections, once the turns that hold the objects have ended: a WeakRef keeps its target until then, and
+ * Babylon tells of new meshes in a timer. Two: V8 may keep, at the first, what it was still compiling on. */
+async function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+}
+
+describe('road cells edited again and again', () => {
+  it('keeps neither the queue nor the meshes growing over forty edits of cells and ground', () => {
+    // Every call to the clock takes 5 ms: new sectors are deferred, and edits find work still waiting.
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 5));
+    try {
+      withScene((scene) => {
+        const space = new WorldSpace(64, 64, { cellX: 20, cellY: 12 }),
+          world = streamedGround(),
+          surfaces = new RoadCellSurfaces(scene);
+        // Under the village and under the three sectors east of it, where the added cells go.
+        const units = [
+          ...villageUnits,
+          ...Array.from({ length: 28 }, (_, i) => `${9 + (i % 7)}:${1 + Math.floor(i / 7)}`),
+        ];
+        const update = (cells = village) => surfaces.update(cells, space, world.ground, world.options());
+        world.publish(...units);
+        update();
+        surfaces.settle();
+        const meshes = surfaces.meshes.length;
+        // Ground that each of the three sectors reads, never all of it.
+        const holes = villageUnits.filter((key) => ['4', '7', '8'].includes(key.split(':')[0]!));
+        const edits = [
+          () => world.retire(...holes),
+          () => world.publish(...holes),
+          () => world.retire(),
+          () => world.publish(...units),
+          () => world.raise('3:2'),
+        ];
+        let waited = 0;
+        for (let i = 0; i < 40; i++) {
+          edits[i % edits.length]!();
+          // A cell added in one of three sectors of its own, one time in two, and gone the next.
+          update(i % 2 ? [...village, cell(40 + 8 * (i % 3), 10, 'stone-1')] : village);
+          // The three sectors of the village and at most one of the added cell, whatever came before.
+          expect(surfaces.sectorsLeft).toBeLessThanOrEqual(4);
+          waited = Math.max(waited, surfaces.sectorsLeft);
+          if (i % 7 === 6) surfaces.advance(10);
+          if (i % 8 === 7) {
+            surfaces.settle();
+            // Nothing in the scene but what is shown: no mesh of a replaced or abandoned sector.
+            expect(scene.meshes).toHaveLength(surfaces.meshes.length);
+            expect(scene.geometries).toHaveLength(surfaces.meshes.length);
+          }
+          // At most what is shown and, for each sector, its replacement in the making.
+          expect(scene.meshes.length).toBeLessThanOrEqual(2 * (meshes + 2));
+        }
+        expect(waited).toBeGreaterThan(0);
+        world.publish(...units);
+        update([...village]);
+        surfaces.settle();
+        expect(surfaces.sectorsLeft).toBe(0);
+        expect(surfaces.meshes).toHaveLength(meshes);
+        expect(scene.meshes).toHaveLength(meshes);
+        expect(scene.geometries).toHaveLength(meshes);
+        // One per surface and one for the curbs, made once.
+        expect(scene.materials.length).toBeLessThanOrEqual(5);
+        surfaces.dispose();
+        expect(scene.meshes).toHaveLength(0);
+        expect(scene.geometries).toHaveLength(0);
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('lets go of the replaced sectors, their ground identities and the ground closures of earlier updates', async () => {
+    const engine = new NullEngine(),
+      scene = new Scene(engine),
+      surfaces = new RoadCellSurfaces(scene),
+      space = new WorldSpace(64, 64, { cellX: 20, cellY: 12 });
+    try {
+      const meshes: WeakRef<object>[] = [],
+        seen = new Set<number>();
+      // Built in a function of its own, so that the test keeps none of what it hands over.
+      const update = (i: number) => {
+        // A new identity object per cell: only a sector that read it, and the identity closure, keep it.
+        const identities = new Map<number, object>(),
+          given: WeakRef<object>[] = [],
+          identity = (x: number, y: number) => {
+            let found = identities.get(y * 64 + x);
+            if (!found) {
+              identities.set(y * 64 + x, (found = {}));
+              given.push(new WeakRef(found));
+            }
+            return found as unknown as string;
+          },
+          ground = (x: number, y: number) => relief(x, y) + (i % 2),
+          // A cell added east of the village, in a sector of its own, comes and goes.
+          cells = i % 3 ? [...village, cell(40, 10, 'stone-1')] : [...village];
+        surfaces.update(cells, space, ground, {
+          followTerrain: true,
+          groundIdentity: 'publication-' + i,
+          groundCellIdentity: identity,
+        });
+        // One time in two, the replacement is still in the making when the next one comes.
+        if (i % 2) surfaces.settle();
+        for (const mesh of scene.meshes)
+          if (!seen.has(mesh.uniqueId)) {
+            seen.add(mesh.uniqueId);
+            meshes.push(new WeakRef(mesh));
+          }
+        return { given, closures: [ground, identity].map((held) => new WeakRef<object>(held)) };
+      };
+      const updates = Array.from({ length: 40 }, (_, i) => update(i));
+      await collectGarbage();
+      const alive = (refs: WeakRef<object>[]) => refs.filter((ref) => ref.deref()).length;
+      expect(meshes.length).toBeGreaterThan(100);
+      expect(alive(meshes)).toBe(surfaces.meshes.length);
+      // The slices to come read the ground with the closures of the last update, and no other.
+      expect(updates.map(({ closures }) => alive(closures))).toEqual([...Array(39).fill(0), 2]);
+      // The sectors drawn know the identities of the last update; those of the others went with their sectors.
+      expect(updates.slice(0, -1).map(({ given }) => alive(given))).toEqual(Array(39).fill(0));
+      expect(alive(updates.at(-1)!.given)).toBeGreaterThan(0);
+    } finally {
+      surfaces.dispose();
+      scene.dispose();
+      engine.dispose();
+    }
   });
 });
