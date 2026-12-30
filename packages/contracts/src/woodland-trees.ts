@@ -449,12 +449,16 @@ function sharedTree(
   before: { crop: number; wood: boolean },
   record: TreeRecord | undefined,
   at: number,
+  barred: boolean,
 ): 'cut' | 'clear' | 'remove' | 'stay' | 'prune' | DropReason {
   const { state, remaining, trunk } = treeWood(record, at),
     crop = treeCrop(record, at);
   if (state === 'removed') return 'stay';
   if (mode === 'clear') {
-    if (before.wood || whole) return remaining > 0 ? 'clear' : 'remove';
+    if (before.wood || whole) {
+      if (barred && crop > before.crop) return 'prune';
+      return remaining > 0 ? 'clear' : 'remove';
+    }
     return crop > before.crop ? 'grown' : 'remove';
   }
   if (!before.wood) return 'prune';
@@ -469,12 +473,15 @@ function sharedTree(
  * gesture found them (docs/SPEC-BOIS-REPOUSSE-2026-12-29.md §5): a cut does not
  * take the next crop of a tree, nor a removal a young tree become adult; a
  * clearing of trees with wood, or of the whole case, goes to its end. A tree is
- * cut or removed as soon as one share says so. */
+ * cut or removed as soon as one share says so. `barred`: the trees the village
+ * has no right to remove. A clearing is worth a cut there: it does not take their
+ * next crop, or it would cut them at each regrowth without ever ending. */
 export function planQueue(
   shares: readonly QueueDesignation[],
   all: readonly number[],
   records: ReadonlyMap<number, TreeRecord>,
   at: number,
+  barred?: ReadonlySet<number>,
 ): QueuePlan {
   const members = new Set(all),
     designations: QueueDesignation[] = [],
@@ -491,7 +498,7 @@ export function planQueue(
     for (const treeIndex of new Set(share.treeIndices ?? all)) {
       if (!members.has(treeIndex)) continue;
       const before = seen.get(treeIndex) ?? { crop: 0, wood: true },
-        fate = sharedTree(share.mode, whole, before, records.get(treeIndex), at);
+        fate = sharedTree(share.mode, whole, before, records.get(treeIndex), at, barred?.has(treeIndex) ?? false);
       if (fate === 'cut' || fate === 'clear') cut.add(treeIndex);
       if (fate === 'clear' || fate === 'remove') {
         remove.add(treeIndex);

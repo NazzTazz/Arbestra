@@ -779,6 +779,25 @@ it('clears a whole case to its end, stumps found at the gesture included', () =>
   }
 });
 
+it('does not take the next crop of a tree to clear that the village may not remove', () => {
+  const clear = dated('a', 'clear', [1]),
+    kept = { ...nothing, designations: [clear] },
+    barred = (queued: QueueDesignation, stored: TreeRecord | undefined, at: number, trees = [1]) =>
+      planQueue([queued], [1], stored ? byIndex(stored) : new Map(), at, new Set(trees));
+  // Its wood is cut and its stump waits for a right, until it is adult again.
+  expect(barred(clear, undefined, NOW)).toEqual({ ...kept, cut: [1], remove: [1] });
+  for (const days of [0, 2, 8, 28 - 1e-6])
+    expect(barred(clear, record(1, 0), day(days)), String(days)).toEqual({ ...kept, remove: [1] });
+  const left = { ...nothing, designations: [], changed: true };
+  expect(barred(clear, record(1, 0), day(28))).toEqual(left);
+  expect(barred({ ...clear, whole: true }, record(1, 0), day(28))).toEqual(left);
+  // With the right, it is cut again, then removed.
+  expect(barred(clear, record(1, 0), day(28), [])).toEqual({ ...kept, cut: [1], remove: [1] });
+  // A young tree become adult is told, right or not.
+  const young = dated('a', 'clear', [1], { seen: [{ treeIndex: 1, crop: 0, wood: false }] });
+  expect(barred(young, record(1, 0), day(28)).dropped).toMatchObject([{ treeIndex: 1, reason: 'grown' }]);
+});
+
 it('lists the trees of a whole cut once one of them leaves it, and then stays as it is', () => {
   const records = byIndex(record(1, 0), record(2, 200), record(3, 0, 0, true)),
     all = [3, 2, 1, 0],

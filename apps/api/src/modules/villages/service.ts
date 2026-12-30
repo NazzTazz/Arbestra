@@ -30,8 +30,11 @@ import type {
 } from '@arbestra/contracts';
 import {
   canonicalWoodTrees,
+  designatedQueue,
   designatedTrees,
+  planQueue,
   queueContribution,
+  targetDesignations,
   exploitationAdmissionCap,
   planVillageRoute,
 } from '@arbestra/contracts';
@@ -2391,13 +2394,14 @@ export async function prepareExploitation(
         key: i.featureId,
         reason: i.reason,
         ...(i.treeIndex !== undefined ? { treeIndex: i.treeIndex } : {}),
+        ...(i.adultAt !== undefined ? { adultAt: i.adultAt } : {}),
       })),
     );
     for (const id of preview[family]) {
       const deposit = await depositFor(id);
       // No threshold any more: every tree is cut to nothing (docs/SPEC-BOIS-ARBRE-UNITE.md).
       preview.estimates[family] += designated.has(id)
-        ? await designatedWood(tx, village.worldId, id, designated.get(id)!)
+        ? await designatedWood(tx, village.worldId, id, designated.get(id)!, economy.through)
         : Math.max(0, deposit.remainingAmount);
     }
   }
@@ -2414,17 +2418,12 @@ export async function prepareExploitation(
     for (const id of preview[family]) {
       const deposit = await depositFor(id);
       // A wood lot takes one tree: its size is that tree's free wood.
-      const work =
+      const trees =
         family === 'wood' && deposit.availableAmount >= 1
-          ? await nextWoodWork(
-              tx,
-              village.worldId,
-              id,
-              'cut',
-              await readWoodlandTrees(tx, village.worldId, id, designated.get(id)),
-              deposit.availableAmount,
-            )
+          ? await readWoodlandTrees(tx, village.worldId, id, designated.get(id), economy.through)
           : null;
+      const work =
+        trees && nextWoodWork(trees, { cut: trees.designated, remove: [] }, economy.through, deposit.availableAmount);
       const amount =
         family === 'wood'
           ? work?.kind === 'lot'
@@ -2649,10 +2648,13 @@ export async function startVillageExploitation(
 
 /** Selects the targets of a worksite or of a queue. A wood case may designate
  * some of its trees (docs/SPEC-BOIS-ARBRE-UNITE.md, slice 2c): a tree the case
- * does not have is refused (`tree-not-found`), a tree with nothing left to do
- * in the mode is left out, and a case left without any tree is `depleted`.
- * With `mergeWoodQueue`, a case already in the village's wood queue is not
- * `already-assigned` while the designation adds trees to it. */
+ * does not have is refused (`tree-not-found`), and a tree with nothing left to
+ * do in the mode is left out. When none is left, each one is refused with its
+ * reason (docs/SPEC-BOIS-REPOUSSE-2026-12-29.md §2.4): `tree-growing`, with the
+ * date it will be adult if known, `tree-rotten` or `depleted`; a gesture on the
+ * whole case gets one answer. A clearing beyond the building reach is refused
+ * (`beyond-build-reach`). With `mergeWoodQueue`, a case already in the village's
+ * wood queue is not `already-assigned` while the designation adds trees to it. */
 export async function prepareWorksiteSelection(
   tx: Transaction<Database>,
   village: OwnedVillage,
@@ -2687,36 +2689,60 @@ export async function prepareWorksiteSelection(
       excluded.push({ featureId, reason: 'resource-mismatch' });
       continue;
     }
-    // A clearing still removes the stumps of a case without wood.
-    if (details.deposit.cleared || (request.mode !== 'clear' && details.deposit.remainingAmount === 0)) {
+    // A case without wood is still to clear, or growing back: its trees say so.
+    const wood = details.deposit.resourceCode === 'wood',
+      mode = request.mode === 'clear' ? 'clear' : 'cut';
+    if (details.deposit.cleared || (!wood && details.deposit.remainingAmount === 0)) {
       excluded.push({ featureId, reason: 'depleted' });
       continue;
     }
-    // Designated trees: in the player's order, never sorted.
-    let treeIndices: number[] | null = null;
-    const designation = details.deposit.resourceCode === 'wood' ? designations.get(featureId) : undefined;
-    let trees: Awaited<ReturnType<typeof readWoodlandTrees>> | undefined;
-    if (designation) {
-      trees = await readWoodlandTrees(tx, village.worldId, featureId);
-      const { kept, unknown } = designatedTrees(
-        designation,
+    const designation = wood ? designations.get(featureId) : undefined;
+    const trees = wood ? await readWoodlandTrees(tx, village.worldId, featureId, null, economy.through) : null;
+    // The trees this gesture would take now, in the player's order, never sorted.
+    let candidates: number[] = [];
+    if (trees) {
+      const { kept, unknown, refused } = designatedTrees(
+        designation ?? trees.all,
         trees.all,
         trees.records,
-        request.mode === 'clear' ? 'clear' : 'cut',
+        mode,
+        economy.through.getTime(),
       );
       excluded.push(...unknown.map((treeIndex) => ({ featureId, reason: 'tree-not-found', treeIndex })));
       if (!kept.length) {
-        // Only stumps when cutting, only removed stumps when clearing.
-        if (unknown.length < designation.length) excluded.push({ featureId, reason: 'depleted' });
+        if (designation) excluded.push(...refused.map((refusal) => ({ featureId, ...refusal })));
+        else {
+          const growing = refused.filter((refusal) => refusal.reason === 'tree-growing'),
+            [adultAt] = growing.flatMap((refusal) => refusal.adultAt ?? []).sort();
+          excluded.push({
+            featureId,
+            reason: growing.length
+              ? 'tree-growing'
+              : refused.some((refusal) => refusal.reason === 'tree-rotten')
+                ? 'tree-rotten'
+                : 'depleted',
+            ...(adultAt ? { adultAt } : {}),
+          });
+        }
         continue;
       }
-      treeIndices = kept;
+      candidates = kept;
     }
-    const eligibility = details.eligibility;
-    if (!eligibility.inRange || eligibility.protected || !eligibility.onBoundary) {
+    const treeIndices = designation ? candidates : null;
+    const eligibility = details.eligibility,
+      clearing = wood && mode === 'clear',
+      reached = clearing ? eligibility.inBuildReach : eligibility.inRange;
+    if (!reached || eligibility.protected || !eligibility.onBoundary) {
       excluded.push({
         featureId,
-        reason: !eligibility.inRange ? 'out-of-range' : eligibility.protected ? 'protected' : 'interior',
+        // Not `out-of-range`: that one offers a cartographer, who gives no right to clear.
+        reason: !reached
+          ? clearing
+            ? 'beyond-build-reach'
+            : 'out-of-range'
+          : eligibility.protected
+            ? 'protected'
+            : 'interior',
       });
       continue;
     }
@@ -2725,7 +2751,7 @@ export async function prepareWorksiteSelection(
       .innerJoin('extractionWorksites as s', (join) =>
         join.onRef('s.worldId', '=', 't.worldId').onRef('s.id', '=', 't.worksiteId'),
       )
-      .select(['t.treeIndices', 't.clearTreeIndices', 's.poolResource'])
+      .select(['t.treeIndices', 't.clearTreeIndices', 't.designations', 's.poolResource'])
       .where('t.worldId', '=', economy.worldId)
       .where('t.villageId', '=', economy.villageId)
       .where('t.featureId', '=', featureId)
@@ -2733,20 +2759,20 @@ export async function prepareWorksiteSelection(
       .executeTakeFirst();
     if (existing) {
       // A case already in the wood queue gains the trees it does not hold yet;
-      // a clearing, those it does not clear yet (slice 2e).
-      const mode = request.mode === 'clear' ? 'clear' : 'cut';
-      const candidates =
-        mode === 'clear' && treeIndices === null
-          ? designatedTrees(
-              (trees ??= await readWoodlandTrees(tx, village.worldId, featureId)).all,
-              trees.all,
-              trees.records,
-              'clear',
-            ).kept
-          : [];
+      // a clearing, those it does not clear yet (slice 2e). A tree that rotted
+      // or grew since it was queued is no longer held.
       const added =
-        mergeWoodQueue && details.deposit.resourceCode === 'wood' && existing.poolResource === 'wood'
-          ? queueContribution(existing, mode, treeIndices, candidates)
+        mergeWoodQueue && trees && existing.poolResource === 'wood'
+          ? queueContribution(
+              designatedQueue(
+                planQueue(targetDesignations(existing), trees.all, trees.records, economy.through.getTime())
+                  .designations,
+                trees.all,
+              ),
+              mode,
+              treeIndices,
+              candidates,
+            )
           : [];
       if (added !== null && !added.length) {
         excluded.push({ featureId, reason: 'already-assigned' });

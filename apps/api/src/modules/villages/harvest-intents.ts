@@ -10,6 +10,7 @@ import { ownedVillage, prepareExploitation, prepareWorksiteSelection } from './s
 import { beginVillageEconomy } from './reconcile-economy.js';
 import { WAKE_EXTRACTION_WORKSITE_TASK } from '../deposits/worksites.js';
 import { appendPoolTargets } from '../deposits/extraction-pools.js';
+import { dropOutgrown, type QueueGesture } from '../deposits/wood-queue.js';
 import { readStoneDeposit } from '../deposits/stone-extractions.js';
 import { designatedWood, woodDesignations } from '../deposits/woodland.js';
 import { materializeCohorts } from '../population/work.js';
@@ -46,6 +47,7 @@ export function canonicalHarvestIntent(raw: HarvestIntent, village: { widthCells
 
 /** A receipt confirms durable targets, not delivered stock or an immediate departure.
  * Existing admission/worker code chooses teams, routes and lots after commit.
+ * `gestureAt`: when the player made the gesture, if it waited to be processed.
  */
 export async function acceptHarvestIntent(
   db: Kysely<Database>,
@@ -53,6 +55,7 @@ export async function acceptHarvestIntent(
   worldSlug: string,
   villageId: string,
   raw: HarvestIntent,
+  gestureAt?: Date,
 ): Promise<HarvestReceipt> {
   return spatialTransaction(db, async (tx) => {
     const village = await ownedVillage(tx, accountId, worldSlug, villageId);
@@ -128,10 +131,17 @@ export async function acceptHarvestIntent(
         });
       }
     }
-    const queued: Record<'wood' | 'stone', Array<{ featureId: string; treeIndices?: number[] | null }>> = {
-      wood: [],
-      stone: [],
+    const queued: Record<
+      'wood' | 'stone',
+      Array<{ featureId: string; treeIndices?: number[] | null; whole?: boolean }>
+    > = { wood: [], stone: [] };
+    // Each wood target records this gesture's share: a cancellation withdraws it.
+    const gesture: QueueGesture = {
+      commandId: request.commandId,
+      mode: woodMode,
+      at: gestureAt ?? economy.through,
     };
+    const named = new Set(request.woodTrees?.map((entry) => entry.featureId));
     for (const family of ['wood', 'stone'] as const) {
       if (family === 'wood' && cancelled) {
         receipt.refused.push(...request.wood.map((key) => ({ key, reason: 'cancelled' })));
@@ -153,16 +163,27 @@ export async function acceptHarvestIntent(
         },
         family === 'wood',
       );
-      queued[family] = selection.included;
-      command[family] = selection.included.map((i) => i.featureId);
+      const included: typeof selection.included = [];
+      for (const target of selection.included) {
+        const whole = !named.has(target.featureId);
+        let treeIndices = target.treeIndices ?? null;
+        if (family === 'wood') {
+          treeIndices = await dropOutgrown(tx, economy, target.featureId, gesture, { treeIndices, whole });
+          if (treeIndices && !treeIndices.length) continue;
+        }
+        queued[family].push({ featureId: target.featureId, treeIndices, whole });
+        included.push(treeIndices ? { ...target, treeIndices } : target);
+      }
+      command[family] = included.map((i) => i.featureId);
       receipt.refused.push(
         ...selection.excluded.map((i) => ({
           key: i.featureId,
           reason: i.reason,
           ...(i.treeIndex !== undefined ? { treeIndex: i.treeIndex } : {}),
+          ...(i.adultAt !== undefined ? { adultAt: i.adultAt } : {}),
         })),
       );
-      for (const target of selection.included) {
+      for (const target of included) {
         const deposit = await readStoneDeposit(tx, village.worldId, target.featureId);
         receipt.accepted.push({
           key: target.featureId,
@@ -171,7 +192,13 @@ export async function acceptHarvestIntent(
           resource: family,
           ...(target.treeIndices
             ? {
-                amount: await designatedWood(tx, village.worldId, target.featureId, target.treeIndices),
+                amount: await designatedWood(
+                  tx,
+                  village.worldId,
+                  target.featureId,
+                  target.treeIndices,
+                  economy.through,
+                ),
                 treeIndices: target.treeIndices,
               }
             : { amount: Math.max(0, deposit.remainingAmount) }),
@@ -202,16 +229,9 @@ export async function acceptHarvestIntent(
           .executeTakeFirstOrThrow();
         orderId = order.id;
       }
-      // Each wood target records this gesture's share: a cancellation withdraws it.
       for (const family of ['wood', 'stone'] as const)
         if (queued[family].length) {
-          await appendPoolTargets(
-            tx,
-            economy,
-            family,
-            queued[family],
-            family === 'wood' ? { commandId: request.commandId, mode: woodMode } : undefined,
-          );
+          await appendPoolTargets(tx, economy, family, queued[family], family === 'wood' ? gesture : undefined);
         }
       if (gardenPlan)
         await tx

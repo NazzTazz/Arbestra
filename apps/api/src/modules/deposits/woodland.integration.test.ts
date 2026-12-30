@@ -1,4 +1,4 @@
-import { SyncV2ChangeSchema, villageTripMs, type HarvestCancelReceipt } from '@arbestra/contracts';
+import { ADULT_AGE_MS, SyncV2ChangeSchema, villageTripMs, type HarvestCancelReceipt } from '@arbestra/contracts';
 import { Value } from '@sinclair/typebox/value';
 import { randomUUID } from 'node:crypto';
 import { sql, type Transaction } from 'kysely';
@@ -9,7 +9,7 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { migrateToLatest } from '../../database/migrate.js';
 import { resetE2eState } from '../../database/reset-e2e.js';
 import { DEVELOPMENT_IDS } from '../../database/seed.js';
-import { clearWoodland } from './woodland.js';
+import { clearWoodland, readWoodlandTreeStates } from './woodland.js';
 import {
   completeStoneExtractionAt,
   readStoneDeposit,
@@ -41,7 +41,8 @@ import { readTerrainProjection } from '../worlds/terrain.js';
 
 /** The tree as the wood harvest unit (docs/SPEC-BOIS-ARBRE-UNITE.md): 500 per
  * tree, lots of 100 on one tree, felled at its first lot, a stump at its last;
- * no regrowth, no threshold; stumps removed one by one before a case clears. */
+ * no threshold; stumps removed one by one before a case clears. Its rot and its
+ * regrowth are in regrowth.integration.test.ts. */
 const url = testDatabaseUrl(),
   db = createDatabase(url),
   worldId = DEVELOPMENT_IDS.world,
@@ -779,6 +780,7 @@ async function cut(tx: Transaction<Database>, id: string, t: Date, trees: number
         treeIndex: Number(i),
         remainingAmount,
         felledAt: t,
+        workedAt: t,
       })),
     )
     .execute();
@@ -895,7 +897,12 @@ it('refuses a tree the case does not have, and a cut designation of stumps only'
       included: [{ ...at, treeIndices: [1, 2] }],
       excluded: [{ featureId: id, reason: 'tree-not-found', treeIndex: 7 }],
     });
-    expect(await select('cut', [0])).toEqual({ included: [], excluded: [{ featureId: id, reason: 'depleted' }] });
+    // Nothing else designated: the refusal says the tree grows, and until when.
+    const adultAt = new Date(t.getTime() + ADULT_AGE_MS).toISOString();
+    expect(await select('cut', [0])).toEqual({
+      included: [],
+      excluded: [{ featureId: id, reason: 'tree-growing', treeIndex: 0, adultAt }],
+    });
     expect(await select('cut', [9])).toEqual({
       included: [],
       excluded: [{ featureId: id, reason: 'tree-not-found', treeIndex: 9 }],
@@ -1009,6 +1016,8 @@ it('exposes a felled tree and a stump to the chunk, spatial, snapshot and detail
       reservedAmount: 100,
       felledAt: t.toISOString(),
       stumpRemoved: false,
+      workedAt: t.toISOString(),
+      generation: 0,
     };
     const read = await readers();
     expect(read.chunk.trees).toEqual([felled]);
@@ -1017,14 +1026,29 @@ it('exposes a felled tree and a stump to the chunk, spatial, snapshot and detail
     await sql`select set_config('arbestra.economy_through', ${work.completesAt.toISOString()}, true)`.execute(tx);
     const due = await readers();
     expect(due.chunk).toMatchObject({ remainingAmount: 900, reservedAmount: 0 });
-    expect(due.chunk.trees).toEqual([{ ...felled, remainingAmount: 400, reservedAmount: 0 }]);
+    expect(due.chunk.trees).toEqual([
+      {
+        ...felled,
+        remainingAmount: 400,
+        reservedAmount: 0,
+        workedAt: work.completesAt.toISOString(),
+        hold: 'debit',
+      },
+    ]);
     await sql`select set_config('arbestra.economy_through', '', true)`.execute(tx);
     // Tree 1 down to a stump, then its stump removed (the case still stands: tree 0).
     await tx
       .insertInto('woodlandTrees')
-      .values({ worldId, featureId: id, treeIndex: 1, remainingAmount: 0, felledAt: t })
+      .values({ worldId, featureId: id, treeIndex: 1, remainingAmount: 0, felledAt: t, workedAt: t })
       .execute();
-    const stump = { treeIndex: 1, remainingAmount: 0, reservedAmount: 0, felledAt: t.toISOString() };
+    const stump = {
+      treeIndex: 1,
+      remainingAmount: 0,
+      reservedAmount: 0,
+      felledAt: t.toISOString(),
+      workedAt: t.toISOString(),
+      generation: 0,
+    };
     expect((await readers()).chunk.trees).toEqual([felled, { ...stump, stumpRemoved: false }]);
     await tx
       .updateTable('woodlandTrees')
@@ -1141,8 +1165,13 @@ it('publishes the chunk of a case to the journal when a tree falls and when a st
           .where('worksiteId', '=', siteId)
           .executeTakeFirstOrThrow();
         expect(lotsOf([removal])).toEqual([[0, 0]]);
-        // Starting a stump removal changes nothing a reader shows.
-        expect(await pending(tx)).toBe(0);
+        // Every player learns that the tree is held as soon as its removal leaves.
+        expect(await pending(tx)).toBe(1);
+        expect((await readWoodlandTreeStates(tx, worldId, id)).trees).toMatchObject([
+          { treeIndex: 0, stumpRemoved: false, hold: 'removal' },
+          { treeIndex: 1, stumpRemoved: false },
+        ]);
+        await sql`delete from game_sync_pending where transaction_id=txid_current()`.execute(tx);
         await completeStoneExtractionAt(tx, worldId, villageId, removal.id, removal.completesAt);
         expect(await pending(tx)).toBe(1);
         expect(await published(tx)).toMatchObject([

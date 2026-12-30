@@ -84,7 +84,14 @@ export async function processHarvestSubmission(tx: Transaction<Database>, task: 
   let receipt: HarvestReceipt;
   await sql`savepoint harvest_submission`.execute(tx);
   try {
-    receipt = await acceptHarvestIntent(local, row.accountId, world.slug, row.villageId, row.request);
+    receipt = await acceptHarvestIntent(
+      local,
+      row.accountId,
+      world.slug,
+      row.villageId,
+      row.request,
+      row.createdAt as unknown as Date,
+    );
     await sql`release savepoint harvest_submission`.execute(tx);
   } catch (error) {
     await sql`rollback to savepoint harvest_submission`.execute(tx);
