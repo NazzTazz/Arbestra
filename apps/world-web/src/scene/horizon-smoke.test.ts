@@ -92,17 +92,21 @@ describe('the smoke on the horizon', () => {
     expect(scene.meshes).toHaveLength(1);
   });
 
-  it('says once per smoke that it was lost, and only to who walked towards it', () => {
+  it('says once per smoke that it cannot be caught, while it thins out, and only to who walked towards it', () => {
     const { smoke } = setup(),
       home = { x: 0, z: 0 },
       far = (SMOKE_FADE.to + 1) * CELL_UNITS,
+      left = (presence: number) => (SMOKE_FADE.to - presence * (SMOKE_FADE.to - SMOKE_FADE.from)) * CELL_UNITS,
       walk = (x: number, z: number, shown = true) => smoke.update(0, { x, z }, shown, false, home, 0);
     smoke.set(0); // east
     expect(walk(0, far)).toBe(false); // sideways
     expect(walk(-far, 0)).toBe(false); // the other way
     expect(walk(far, 0, false)).toBe(false); // another view
-    expect(walk(far / 2, 0)).toBe(false); // still seen
-    expect(walk(far, 0)).toBe(true);
+    expect(walk(left(1), 0)).toBe(false); // whole
+    expect(walk(left(SMOKE_FADE.told + 0.1), 0)).toBe(false); // barely thinner
+    expect(walk(left(SMOKE_FADE.told), 0)).toBe(true);
+    expect(smoke.presence).toBeCloseTo(SMOKE_FADE.told);
+    expect(walk(far, 0)).toBe(false); // said already, gone or not
     expect(walk(far + 10, 0)).toBe(false);
     expect(walk(0, 0)).toBe(false);
     expect(walk(far, 0)).toBe(false); // said already

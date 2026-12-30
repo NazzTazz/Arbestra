@@ -11,8 +11,9 @@ import type { Scene } from '@babylonjs/core/scene';
  * the view of « Regarder par là », its foot below the edge of the ground. */
 export const HORIZON_SMOKE = { distance: 260, width: 34, height: 62, sunk: 14 } as const;
 /** Cells past the last building of the village: the smoke is whole up to `from`, gone at `to`.
- * It is seen from home, and walking the view towards it never reaches it. */
-export const SMOKE_FADE = { from: 32, to: 64 } as const;
+ * It is seen from home, and walking the view towards it never reaches it. `told`: what is left of it
+ * when the player is told so, while it still thins out before their eyes. */
+export const SMOKE_FADE = { from: 32, to: 64, told: 0.5 } as const;
 
 /** How far the buildings of a village stand from its anchor, in cells. Once per change of its cells. */
 export function villageReach(
@@ -96,7 +97,7 @@ export class HorizonSmoke {
 
   /** Every frame: a few numbers. `from`: where the camera looks. `home`: the anchor of the village
    * in the scene, `reach` how far its buildings stand from it, in cells. Returns true once per smoke,
-   * the first time the view loses it by walking its way. */
+   * the first time it thins out for a view that walks its way. */
   update(
     now: number,
     from: { x: number; z: number },
@@ -121,8 +122,8 @@ export class HorizonSmoke {
       // On the line that leaves the village: stepping aside does not carry the smoke along.
       footX = home.x + heading.x * along;
       footZ = home.z + heading.y * along;
-      // Gone, and the view went more towards it than sideways.
-      lost = shown && this.#presence === 0 && along * along * 2 > dx * dx + dz * dz && along > 0;
+      // Half gone, and the view went more towards it than sideways.
+      lost = shown && this.#presence <= SMOKE_FADE.told && along * along * 2 > dx * dx + dz * dz && along > 0;
     }
     shown &&= this.#presence > 0;
     if (mesh.isEnabled() !== shown) mesh.setEnabled(shown);
@@ -138,7 +139,7 @@ export class HorizonSmoke {
     // Whoever is there has a fire.
     this.#material!.setFloat('fire', night ? 0.8 : 0);
     this.#material!.setColor3('tint', night ? NIGHT : DAY);
-    return false;
+    return tell;
   }
 
   #build(): void {
