@@ -60,7 +60,7 @@ import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { RegionCompass } from './ui/RegionCompass';
-import { departureOptions, fitLuggage, NO_LUGGAGE, type Lookout, visitPages, waits } from './ui/visitors';
+import { departureOptions, fitLuggage, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
 import { HarvestCancelButton, WoodModeBubble, WoodModeIndicator } from './ui/WoodGestureHud';
@@ -2197,6 +2197,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             onVisitorSelected={openVisitor}
             calledVisitorId={selectedVisitorId}
             smokeDirection={smoke?.direction ?? null}
+            onSmokeLost={() => pushNotification(SMOKE_LOST)}
             onCameraMoved={() => {}}
             onViewChanged={changeView}
           />

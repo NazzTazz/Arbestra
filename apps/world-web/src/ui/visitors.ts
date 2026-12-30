@@ -72,6 +72,8 @@ export function voyageTale(voyage: Voyage): string {
 
 export const SMOKE_TALE =
   'On voit de la fumée au loin. Quelqu’un fait cuire quelque chose, ou brûle sa maison. Dans les deux cas, il faudrait aller voir.';
+/** Said once when the player walks the view towards the smoke and it thins out. */
+export const SMOKE_LOST = 'Oracle — On ne rattrape pas une fumée avec les yeux. Un cartographe, lui, a des jambes.';
 
 export interface GrimoirePage {
   id: string;
