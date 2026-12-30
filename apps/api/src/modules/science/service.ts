@@ -12,6 +12,7 @@ import { HttpError } from '../../errors.js';
 import {
   assignWorkers,
   eligibleWorkers,
+  isAwaited,
   materializeCohorts,
   reconcileRestHousing,
   releaseWorkers,
@@ -592,8 +593,9 @@ async function startActivity(
   },
 ) {
   const cohorts = await materializeCohorts(tx, economy.worldId, economy.villageId, economy.through);
-  const eligible = eligibleWorkers(cohorts, input.rests ? 0 : input.durationMs)
-    .filter((c) => (input.kind !== 'survey' && input.kind !== 'exploration') || c.cartographer)
+  const expedition = input.kind === 'survey' || input.kind === 'exploration';
+  const eligible = eligibleWorkers(cohorts, input.rests ? 0 : input.durationMs, expedition)
+    .filter((c) => !expedition || c.cartographer)
     .filter(
       (c) =>
         (input.kind !== 'training' || !c.cartographer) && (!input.buildingId || c.avoidWorksiteId !== input.buildingId),
@@ -729,6 +731,7 @@ export async function admitScience(tx: Transaction<Database>, economy: VillageEc
       if (
         !withoutAssignment(cohort) ||
         cohort.activity !== 'idle' ||
+        isAwaited(cohort) ||
         canWorkFor(energyState(cohort), Math.min(BATCH_MS, remaining))
       )
         continue;

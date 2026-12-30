@@ -382,6 +382,11 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     // An offering is chosen for one departure, the stop remains.
     else setLuggage({ ...NO_LUGGAGE, stop: luggage.stop });
   }
+  function cancelDeparture(commandId: string) {
+    expeditions
+      .cancel(commandId)
+      .catch((e: unknown) => pushNotification(e instanceof Error ? e.message : 'Annulation impossible.', 'warning'));
+  }
   const travelOptions = state && (
     <TravelOptions luggage={luggage} resources={state.village.resources} onChange={setLuggage} />
   );
@@ -2382,6 +2387,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               serverNow={serverNow}
               error={error}
               onSend={choosePlace}
+              onCancel={cancelDeparture}
               onClose={() => setShowScience(false)}
               onCommand={(command) => {
                 if (!['population', 'exploration'].includes(modeRef.current) || arrivalActive) return;
@@ -2538,6 +2544,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                   sendCartographer(command);
                   stopChoosing();
                 }}
+                onCancel={cancelDeparture}
                 onUniversity={() => {
                   stopChoosing();
                   setShowScience(true);
@@ -2556,6 +2563,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                 sendCartographer(command);
                 closePanels();
               }}
+              onCancel={cancelDeparture}
               onLook={lookAtSmoke}
               onUniversity={() => {
                 closePanels();
@@ -2707,6 +2715,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               cartographer={depositCartographer}
               travelOptions={travelOptions}
               onSend={sendCartographer}
+              onCancel={cancelDeparture}
               onUniversity={() => {
                 chooseMode('exploration');
                 setShowScience(true);
