@@ -201,7 +201,7 @@ export function CartographerLine({
 }: {
   offer: CartographerOffer;
   action?: string;
-  invitation: string;
+  invitation?: string;
   options: ReactNode;
   pending: boolean;
   onSend: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
@@ -211,7 +211,7 @@ export function CartographerLine({
   if (offer.kind === 'ready')
     return (
       <>
-        <p>{invitation}</p>
+        {invitation && <p>{invitation}</p>}
         {options}
         {offer.later && <p>{offer.later}</p>}
         <button type="button" disabled={pending} onClick={() => onSend(offer.command)}>
