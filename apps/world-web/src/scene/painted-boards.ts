@@ -4,22 +4,17 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { TimberThatch } from './timber-thatch';
 
-/** The blues tried for the town hall: a paint gone pale on the boards every other roof is made of. */
-export const HALL_PAINTS = {
-  faded: { label: 'Bleu passé', colour: '#74899a' },
-  slate: { label: 'Bleu ardoise', colour: '#50708f' },
-  woad: { label: 'Bleu de pastel', colour: '#3c6a9c' },
-} as const;
-export type HallPaint = keyof typeof HALL_PAINTS;
+/** Woad blue, kept for the town hall alone (Tristan, 30 December): it stands out among the brown roofs. */
+export const HALL_PAINT = '#3c6a9c';
 
 /** Paint over the grain: a tint cannot turn the brown of the bare boards into a blue. */
-function paintedGrain(context: ICanvasRenderingContext, colour: string) {
+function paintedGrain(context: ICanvasRenderingContext) {
   let seed = 171;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  context.fillStyle = colour;
+  context.fillStyle = HALL_PAINT;
   context.fillRect(0, 0, 256, 512);
   for (let i = 0; i < 260; i++) {
     const x = random() * 256;
@@ -44,15 +39,15 @@ function paintedGrain(context: ICanvasRenderingContext, colour: string) {
 }
 
 /** The same kit, its roof boards painted. The kit itself, shared by the village, keeps bare boards. */
-export function paintedKit(kit: TimberThatch, paint: HallPaint): TimberThatch {
-  const name = `hall-painted-boards-${paint}`;
+export function paintedKit(kit: TimberThatch): TimberThatch {
+  const name = 'hall-painted-boards';
   let boards = kit.scene.getMaterialByName(name) as StandardMaterial | null;
   if (!boards) {
     boards = new StandardMaterial(name, kit.scene);
     boards.diffuseColor = Color3.White();
     boards.specularColor = Color3.Black();
     const grain = new DynamicTexture(`${name}-grain`, { width: 256, height: 512 }, kit.scene, true);
-    paintedGrain(grain.getContext(), HALL_PAINTS[paint].colour);
+    paintedGrain(grain.getContext());
     grain.update(false);
     // As for bare boards: the grain runs down the slope.
     grain.wAng = Math.PI;

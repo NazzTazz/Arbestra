@@ -1,0 +1,271 @@
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { BuildingGeometry } from './building-geometry';
+import { buildingPlan, HALL_RECIPE, type BuildingRecipe } from './building-plan';
+import { glazeWindows } from './frosted-glass';
+import { paintedKit } from './painted-boards';
+import { keepWorldMatrixDynamic } from './static-transforms';
+import { compactTimberBeamGeometry, stoneBlockGeometry, TimberThatch } from './timber-thatch';
+
+/**
+ * Workshop proposal (#104): the town hall as a common house. Stones, beams and boards of the
+ * village, a hall on posts before its door, and the only blue roof around. The door is on -x.
+ */
+
+const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+
+/** Pieces of one mesh per material, as the kit makes them. */
+class Pieces {
+  readonly stone: StandardMaterial;
+  readonly #batches = new Map<StandardMaterial, BuildingGeometry[]>();
+  constructor(
+    private readonly name: string,
+    private readonly kit: TimberThatch,
+  ) {
+    this.stone = kit.stone;
+  }
+  add(piece: BuildingGeometry, material: StandardMaterial): BuildingGeometry {
+    // The kit multiplies stone by a shade: bare, it would come out darker than the walls.
+    if (material === this.kit.stone) piece.setVerticesData('color', new Array(piece.getTotalVertices() * 4).fill(1));
+    const batch = this.#batches.get(material);
+    if (batch) batch.push(piece);
+    else this.#batches.set(material, [piece]);
+    return piece;
+  }
+  beam(a: Vector3, b: Vector3, width: number, depth = width, material = this.kit.wood) {
+    const length = Vector3.Distance(a, b),
+      coarse = this.kit.lod === 2 || material === this.kit.stone,
+      piece = new BuildingGeometry(
+        this.name,
+        coarse ? stoneBlockGeometry(length, width, depth) : compactTimberBeamGeometry(length, width, depth),
+      );
+    piece.position = Vector3.Center(a, b);
+    piece.rotationQuaternion = new Quaternion();
+    Quaternion.FromUnitVectorsToRef(Vector3.Up(), b.subtract(a).normalize(), piece.rotationQuaternion);
+    return this.add(piece, material);
+  }
+  attach(parent: Mesh) {
+    for (const [material, batch] of this.#batches) {
+      const mesh = new Mesh(`${this.name}-${material.name}`, this.kit.scene);
+      BuildingGeometry.merge(batch).applyToMesh(mesh);
+      mesh.parent = parent;
+      mesh.material = material;
+      mesh.receiveShadows = true;
+    }
+  }
+}
+
+/** A body of the factory on the lot of the hall, `x` off its middle. */
+function part(root: Mesh, kit: TimberThatch, name: string, recipe: BuildingRecipe, x: number, y: number) {
+  const plan = buildingPlan({
+      id: name,
+      anchor: { cellX: 0, cellY: 0 },
+      cells: [
+        { cellX: 0, cellY: 0 },
+        { cellX: 0, cellY: 1 },
+      ],
+      world: { widthCells: 32, heightCells: 32 },
+      recipe,
+    }),
+    body = new Mesh(name, kit.scene);
+  body.parent = root;
+  body.position.set(x, y, 0);
+  kit.build(body, plan);
+  glazeWindows(body, plan);
+  return plan;
+}
+
+/** A gable to the front, across the main roof: its ridge runs along x from `front`. */
+function crossGable(root: Mesh, kit: TimberThatch, width: number, front: number, eave: number, slope: number) {
+  const plan = buildingPlan({
+      id: 'common-house-gable',
+      anchor: { cellX: 0, cellY: 0 },
+      cells: [{ cellX: 0, cellY: 0 }],
+      world: { widthCells: 32, heightCells: 32 },
+      recipe: {
+        ...HALL_RECIPE,
+        modules: [width, 5],
+        courses: 8,
+        entrance: { ...HALL_RECIPE.entrance, enabled: false },
+        windows: {},
+        roof: { ...HALL_RECIPE.roof, slope, sideOverhang: 0.16, lengthExtraRatio: 0 },
+      },
+    }),
+    roof = new Mesh('common-house-gable', kit.scene);
+  roof.parent = root;
+  roof.position.set(front + plan.depth / 2, eave - plan.height, 0);
+  roof.rotation.y = Math.PI / 2;
+  kit.buildRoof(roof, plan);
+  return { half: plan.width / 2, rise: (plan.width / 2) * Math.tan((slope * Math.PI) / 180) };
+}
+
+/** A row of posts along the front, braced under the beam they carry. */
+function postRow(pieces: Pieces, x: number, posts: readonly number[], top: number) {
+  const last = posts[posts.length - 1]!;
+  for (const z of posts) {
+    pieces.beam(v(x, 0.09, z), v(x, top, z), 0.13);
+    pieces.beam(v(x, 0, z), v(x, 0.1, z), 0.22, 0.22, pieces.stone);
+    for (const side of [-1, 1])
+      if (Math.abs(z + side * 0.3) < last) pieces.beam(v(x, top - 0.34, z), v(x, top - 0.02, z + side * 0.32), 0.07);
+  }
+  pieces.beam(v(x, top + 0.07, posts[0]! - 0.1), v(x, top + 0.07, last + 0.1), 0.14);
+}
+
+/** The village clock, on the boards of the gable. */
+function buildClock(root: Mesh, kit: TimberThatch, at: Vector3, diameter: number) {
+  const clock = new Mesh('common-house-clock', kit.scene),
+    pieces = new Pieces('common-house-clock', kit),
+    dark = new StandardMaterial('common-house-clock-dark', kit.scene);
+  dark.diffuseColor = Color3.FromHexString('#2b2118');
+  dark.specularColor = Color3.Black();
+  clock.parent = root;
+  clock.position = at;
+  // Built facing +z, then turned to the front.
+  clock.rotation.y = -Math.PI / 2;
+  for (const [size, depth, material] of [
+    [diameter + 0.09, 0.04, kit.wood],
+    [diameter, 0.06, kit.stone],
+  ] as const) {
+    const disc = BuildingGeometry.cylinder('common-house-dial', {
+      diameter: size,
+      height: depth,
+      tessellation: kit.lod === 2 ? 12 : 28,
+    });
+    disc.rotation.x = Math.PI / 2;
+    disc.position = v(0, 0, depth / 2);
+    pieces.add(disc, material);
+  }
+  if (kit.lod < 2)
+    for (let hour = 0; hour < 12; hour++) {
+      const a = (hour * Math.PI) / 6,
+        mark = (r: number) => v(Math.sin(a) * r, Math.cos(a) * r, 0.064);
+      pieces.beam(mark(diameter * 0.37), mark(diameter * 0.46), hour % 3 ? 0.016 : 0.03, 0.01, dark);
+    }
+  pieces.attach(clock);
+  const hands = [0.27, 0.4].map((reach, i) => {
+    const pivot = new Mesh('common-house-clock-hand-pivot', kit.scene),
+      hand = MeshBuilder.CreateBox(
+        'common-house-clock-hand',
+        { width: i ? 0.022 : 0.034, height: diameter * reach, depth: 0.01 },
+        kit.scene,
+      );
+    pivot.parent = clock;
+    pivot.position.z = 0.074 + i * 0.01;
+    keepWorldMatrixDynamic(pivot);
+    hand.position.y = (diameter * reach) / 2;
+    hand.material = dark;
+    hand.parent = pivot;
+    return pivot;
+  });
+  let lastSecond = -1;
+  const update = () => {
+    const now = new Date(),
+      second = Math.floor(now.getTime() / 1000);
+    if (second === lastSecond) return;
+    lastSecond = second;
+    const minute = now.getMinutes() + now.getSeconds() / 60;
+    // Seen from outside, +x of the dial is on the left.
+    hands[0]!.rotation.z = (((now.getHours() % 12) + minute / 60) * Math.PI) / 6;
+    hands[1]!.rotation.z = (minute * Math.PI) / 30;
+  };
+  update();
+  const observer = kit.scene.onBeforeRenderObservable.add(update);
+  clock.onDisposeObservable.addOnce(() => {
+    kit.scene.onBeforeRenderObservable.remove(observer);
+    dark.dispose();
+  });
+}
+
+/** Level 1: a stone house, and a gabled porch where the village gathers. */
+function buildFirst(root: Mesh, kit: TimberThatch) {
+  const body = part(root, kit, 'common-house-body', { ...HALL_RECIPE, modules: [6, 16] }, 0.3, 0.02),
+    pieces = new Pieces('common-house-porch', kit),
+    front = -1.12,
+    eave = body.height + 0.02;
+  crossGable(root, kit, 5, front - 0.08, eave, HALL_RECIPE.roof.slope);
+  postRow(pieces, front, [-0.63, 0.63], eave - 0.14);
+  for (const z of [-0.63, 0.63]) pieces.beam(v(front, eave - 0.07, z), v(-0.5, eave - 0.07, z), 0.12);
+  // A bench on each side of the door.
+  for (const side of [-1, 1]) {
+    pieces.beam(v(-0.74, 0.3, side * 0.95), v(-0.74, 0.3, side * 1.95), 0.05, 0.24);
+    for (const z of [1.05, 1.85]) pieces.beam(v(-0.74, 0, side * z), v(-0.74, 0.28, side * z), 0.09);
+  }
+  pieces.attach(root);
+}
+
+/** Level 2: the house gains a floor of beams, carried over a market hall, and the clock in its gable. */
+function buildSecond(root: Mesh, kit: TimberThatch) {
+  const lower = part(
+      root,
+      kit,
+      'common-house-ground-floor',
+      {
+        ...HALL_RECIPE,
+        modules: [6, 16],
+        entrance: { ...HALL_RECIPE.entrance, width: 4, courses: 8 },
+        roof: { ...HALL_RECIPE.roof, style: 'flat-stone', overhang: 0, sideOverhang: 0, lengthExtraRatio: 0 },
+      },
+      0.28,
+      0.02,
+    ),
+    pieces = new Pieces('common-house-hall', kit),
+    slope = 42,
+    front = -1.12,
+    floor = lower.height + 0.26,
+    upper = part(
+      root,
+      kit,
+      'common-house-floor',
+      {
+        ...HALL_RECIPE,
+        id: 'common-house-floor',
+        wallMaterial: 'beams',
+        courses: 10,
+        entrance: { ...HALL_RECIPE.entrance, enabled: false },
+        windows: { '-x': [4], '+x': [4], '-z': [1], '+z': [1] },
+        roof: { ...HALL_RECIPE.roof, slope, sideOverhang: 0.24 },
+      },
+      0,
+      floor,
+    ),
+    eave = floor + upper.height,
+    ends = upper.depth / 2 - 0.07;
+  // The hall: posts to the front, joists over it, their ends seen under the floor.
+  postRow(pieces, front + 0.07, [-ends, -0.8, 0.8, ends], lower.height - 0.02);
+  if (kit.lod < 2)
+    for (let i = 0; i <= 12; i++) {
+      const z = -ends + (i * 2 * ends) / 12;
+      pieces.beam(v(front - 0.06, floor - 0.1, z), v(0.2, floor - 0.1, z), 0.1);
+    }
+  for (const z of [-ends, ends]) pieces.beam(v(front, floor - 0.1, z), v(-front, floor - 0.1, z), 0.14);
+  pieces.beam(v(-front - 0.07, floor - 0.1, -ends), v(-front - 0.07, floor - 0.1, ends), 0.14);
+  // Two market counters under the floor, clear of the door.
+  for (const side of [-1, 1]) {
+    pieces.beam(v(-0.8, 0.46, side * 1.05), v(-0.8, 0.46, side * 1.95), 0.05, 0.34);
+    for (const z of [1.15, 1.85]) pieces.beam(v(-0.8, 0, side * z), v(-0.8, 0.44, side * z), 0.08);
+  }
+  const { half, rise } = crossGable(root, kit, 7, front - 0.12, eave, slope),
+    rows = kit.lod === 2 ? 3 : 8,
+    height = (rise - 0.05) / rows;
+  // Weatherboards close the gable behind the clock.
+  for (let row = 0; row < rows; row++) {
+    const y = (row + 0.5) * height,
+      reach = half * (1 - (y + height / 2) / rise) + 0.03;
+    if (reach > 0.05)
+      pieces.beam(v(front - 0.06, eave + y, -reach), v(front - 0.06, eave + y, reach), height - 0.008, 0.05);
+  }
+  pieces.attach(root);
+  buildClock(root, kit, v(front - 0.13, eave + rise * 0.36, 0), 0.52);
+}
+
+/** The whole proposal, on the footprint of today's hall. */
+export function buildCommonHouse(root: Mesh, bare: TimberThatch, level: 1 | 2): Mesh {
+  const kit = paintedKit(bare);
+  if (level === 1) buildFirst(root, kit);
+  else buildSecond(root, kit);
+  for (const mesh of root.getChildMeshes()) mesh.isPickable = false;
+  return root;
+}
