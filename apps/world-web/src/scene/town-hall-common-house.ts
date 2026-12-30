@@ -114,6 +114,35 @@ function postRow(pieces: Pieces, x: number, posts: readonly number[], top: numbe
   pieces.beam(v(x, top + 0.07, posts[0]! - 0.1), v(x, top + 0.07, last + 0.1), 0.14);
 }
 
+/** Piers of cut stones, bonded like the walls, under a lintel of oak: they carry a stone floor. */
+function stonePiers(pieces: Pieces, x: number, piers: readonly number[], top: number) {
+  const { height, joint } = HALL_RECIPE.module,
+    courses = Math.round(top / height),
+    course = top / courses,
+    side = 0.24;
+  for (const z of piers)
+    for (let row = 0; row < courses; row++) {
+      const base = row === 0 || row === courses - 1 ? side + 0.08 : side,
+        block = (across: number, width: number, depth: number, along: 'x' | 'z') => {
+          const stone = BuildingGeometry.box('common-house-pier', {
+            width: width - joint,
+            height: course - joint,
+            depth: depth - joint,
+          });
+          stone.position = v(x + (along === 'x' ? across : 0), (row + 0.5) * course, z + (along === 'z' ? across : 0));
+          pieces.add(stone, pieces.stone);
+        };
+      // Whole blocks at the foot and the head, halves crossed between them.
+      if (base > side) block(0, base, base, 'x');
+      else
+        for (const half of [-1, 1]) {
+          if (row % 2) block((half * side) / 4, side / 2, side, 'x');
+          else block((half * side) / 4, side, side / 2, 'z');
+        }
+    }
+  pieces.beam(v(x, top + 0.05, piers[0]! - 0.16), v(x, top + 0.05, piers[piers.length - 1]! + 0.16), 0.12, 0.2);
+}
+
 /** The village clock, on the boards of the gable. */
 function buildClock(root: Mesh, kit: TimberThatch, at: Vector3, diameter: number) {
   const clock = new Mesh('common-house-clock', kit.scene),
@@ -196,7 +225,7 @@ function buildFirst(root: Mesh, kit: TimberThatch) {
   pieces.attach(root);
 }
 
-/** Level 2: the house gains a floor of beams, carried over a market hall, and the clock in its gable. */
+/** Level 2: the house gains a stone floor, carried over a market hall, and the clock in its gable. */
 function buildSecond(root: Mesh, kit: TimberThatch) {
   const lower = part(
       root,
@@ -222,7 +251,6 @@ function buildSecond(root: Mesh, kit: TimberThatch) {
       {
         ...HALL_RECIPE,
         id: 'common-house-floor',
-        wallMaterial: 'beams',
         courses: 10,
         entrance: { ...HALL_RECIPE.entrance, enabled: false },
         windows: { '-x': [4], '+x': [4], '-z': [1], '+z': [1] },
@@ -234,7 +262,7 @@ function buildSecond(root: Mesh, kit: TimberThatch) {
     eave = floor + upper.height,
     ends = upper.depth / 2 - 0.07;
   // The hall: posts to the front, joists over it, their ends seen under the floor.
-  postRow(pieces, front + 0.07, [-ends, -0.8, 0.8, ends], lower.height - 0.02);
+  stonePiers(pieces, front + 0.12, [-ends + 0.05, -0.8, 0.8, ends - 0.05], lower.height + 0.02);
   if (kit.lod < 2)
     for (let i = 0; i <= 12; i++) {
       const z = -ends + (i * 2 * ends) / 12;
