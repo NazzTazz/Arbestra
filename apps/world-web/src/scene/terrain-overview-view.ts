@@ -14,6 +14,7 @@ import type { TerrainOverview, TerrainVegetationOverview, TravelCell } from '@ar
 import { CELL_UNITS, delta, normalize, type WorldSpace } from './world-space';
 import { CosmologyWorld } from './cosmology-world';
 import { FAR_SHEET, FarSheet } from './far-sheet';
+import { TERRAIN_STREAMING } from './terrain-settings';
 import { TAU, illumination } from './cosmology';
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation';
 import {
@@ -151,6 +152,14 @@ export class RegionalOverview {
   /** The torus beyond this sheet, and the geography it was built for. */
   readonly #far: FarSheet;
   #farData: TerrainOverview | null = null;
+  /**
+   * What stands on screen, ground or sheet, for who stands on it (far villages, markers): a counter
+   * advanced at each change, its value at the last change of each 32-cell chunk (one entry per chunk
+   * of the world at most, 128 for 512 × 256), and at the last change of everything.
+   */
+  #surfaceStamp = 0;
+  #surfaceEpoch = 0;
+  readonly #stamps = new Map<number, number>();
   constructor(
     private readonly scene: Scene,
     weather: () => WeatherMap | null = () => null,
@@ -218,6 +227,7 @@ export class RegionalOverview {
       step = extent / n,
       count = (n + 1) * (n + 1);
     // A shift by whole blocks keeps the fit (NaN after set(): a new geography or a first sheet).
+    // It then keeps every canonical height too: no surface stamp moves.
     // Measured the short way round: across a seam the sheet moves by a few blocks, not by the world.
     const di = delta(cx, this.#centerX, data.world.widthCells) / step,
       dj = delta(cy, this.#centerY, data.world.heightCells) / step;
@@ -287,6 +297,7 @@ export class RegionalOverview {
     }
     this.#countUnits();
     if (keep) for (let v = 0; v < count; v++) positions[v * 3 + 1] = this.#fitted(v);
+    else this.#restamp();
     this.#dirty = false; // the whole sheet is uploaded below
     this.#groundRevision = NaN; // a moved sheet is fitted at once, not throttled
     if (!reuse) this.#litColors = new Float32Array(colors); // alpha included
@@ -332,6 +343,81 @@ export class RegionalOverview {
     const data = this.#data!,
       index = sample(data, x, y);
     return data.waterCoverage[index]! > 127 ? REGIONAL_WATER_HEIGHT : data.meanElevations[index]! * 0.025 - 0.28;
+  }
+  get surfaceStamp(): number {
+    return this.#surfaceStamp;
+  }
+  /** The surface stamp of the last change over the 32-cell chunk of this cell. O(1). */
+  surfaceStampAt(cellX: number, cellY: number): number {
+    return (this.#data && this.#stamps.get(this.#chunkOf(cellX, cellY))) || this.#surfaceEpoch;
+  }
+  /** Whether the renderer draws the ground unit of this cell: the units groundUnit was told. O(1). */
+  drawnAt(cellX: number, cellY: number): boolean {
+    const data = this.#data;
+    if (!data) return false;
+    const x = normalize(Math.round(cellX), data.world.widthCells),
+      y = normalize(Math.round(cellY), data.world.heightCells),
+      unit = TERRAIN_STREAMING.renderUnitCells;
+    return this.#drawn.has((y - (y % unit)) * CELL_KEY + x - (x % unit));
+  }
+  /**
+   * Height of the sheet on screen at this cell, on the triangle drawn there: the fitted vertices of
+   * this sheet, the lattice of the far one beyond it. Null without a sheet, or past both. O(1).
+   */
+  heightAt(cellX: number, cellY: number): number | null {
+    const data = this.#data,
+      positions = this.#positions;
+    if (!data || !positions || Number.isNaN(this.#centerX)) return null;
+    const n = this.#subdivisions,
+      step = this.#extent / n,
+      u0 = normalize(cellX - this.#centerX + this.#extent / 2, data.world.widthCells) / step,
+      v0 = normalize(cellY - this.#centerY + this.#extent / 2, data.world.heightCells) / step,
+      i = Math.floor(u0),
+      j = Math.floor(v0),
+      u = u0 - i,
+      v = v0 - j;
+    let a: number, b: number, c: number, d: number;
+    if (i < n && j < n) {
+      const at = j * (n + 1) + i;
+      a = positions[at * 3 + 1]!;
+      b = positions[(at + 1) * 3 + 1]!;
+      c = positions[(at + n + 1) * 3 + 1]!;
+      d = positions[(at + n + 2) * 3 + 1]!;
+    } else if (this.#far.mesh) {
+      const x = this.#centerX - this.#extent / 2 + i * step,
+        y = this.#centerY - this.#extent / 2 + j * step;
+      a = this.#base(x, y);
+      b = this.#base(x + step, y);
+      c = this.#base(x, y + step);
+      d = this.#base(x + step, y + step);
+    } else return null;
+    // The two triangles of a square share its b–c diagonal.
+    return u + v <= 1 ? a + u * (b - a) + v * (c - a) : d + (1 - u) * (c - d) + (1 - v) * (b - d);
+  }
+  /**
+   * What stands at this cell on screen: the detailed ground given by the store where it is drawn, else
+   * the sheet, else that ground; null with none of them.
+   */
+  surfaceAt(cellX: number, cellY: number, ground: number | undefined): number | null {
+    if (ground !== undefined && this.drawnAt(cellX, cellY)) return ground;
+    return this.heightAt(cellX, cellY) ?? ground ?? null;
+  }
+  /** The chunk of a cell, in one number. */
+  #chunkOf(cellX: number, cellY: number): number {
+    const { widthCells: w, heightCells: h, chunkSize } = this.#data!.world;
+    return (
+      Math.floor(normalize(Math.round(cellY), h) / chunkSize) * CELL_KEY +
+      Math.floor(normalize(Math.round(cellX), w) / chunkSize)
+    );
+  }
+  /** The surface changed around this cell. */
+  #stamp(cellX: number, cellY: number): void {
+    if (this.#data) this.#stamps.set(this.#chunkOf(cellX, cellY), ++this.#surfaceStamp);
+  }
+  /** It may have changed everywhere: another sheet, or none. */
+  #restamp(): void {
+    this.#stamps.clear();
+    this.#surfaceEpoch = ++this.#surfaceStamp;
   }
   /** The far sheet follows each step: the copy under the view, with its hole where this sheet lies. */
   #layFar(space: WorldSpace, target: TravelCell): void {
@@ -518,6 +604,8 @@ export class RegionalOverview {
       had = this.#drawn.has(key);
     if (drawn) this.#drawn.add(key);
     else if (!this.#drawn.delete(key)) return;
+    // Its ground appears, changes or leaves, and the sheet may move up to a block around it.
+    this.#stamp(cellX, cellY);
     const b = this.#blockOf(cellX, cellY);
     if (b < 0 || !this.#units) return;
     let changed = false;
@@ -617,7 +705,12 @@ export class RegionalOverview {
       samples += this.#read(b);
     }
     this.groundSamples = samples;
-    for (const v of touched) positions[v * 3 + 1] = this.#fitted(v);
+    for (const v of touched) {
+      const height = Math.fround(this.#fitted(v));
+      if (height === positions[v * 3 + 1]) continue;
+      positions[v * 3 + 1] = height;
+      this.#stamp(cells[v * 2]!, cells[v * 2 + 1]!);
+    }
     this.#dirty = true;
     this.flush();
     // A new sheet shows once all its blocks are read.
@@ -645,6 +738,7 @@ export class RegionalOverview {
     this.#mesh = this.#masses = null;
     this.#data = this.#vegetation = this.#farData = null;
     this.#far.clear();
+    this.#restamp();
     this.#centerX = NaN;
     this.#positions = this.#blockLows = this.#blockStamps = this.#blockRevisions = this.#pending = null;
     this.#units = null;

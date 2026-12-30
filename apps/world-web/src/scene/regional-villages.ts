@@ -6,9 +6,10 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Observer } from '@babylonjs/core/Misc/observable';
 import type { Scene } from '@babylonjs/core/scene';
-import type { TerrainVillageOverview } from '@arbestra/contracts';
+import type { TerrainVillageOverview, TravelCell } from '@arbestra/contracts';
 import { RegionalBuildingModels } from './regional-building-models';
 import { freezeStaticHierarchy, refreshStaticHierarchy } from './static-transforms';
+import { regionChunkCells } from './village-ground';
 import { CELL_UNITS, normalize, type WorldSpace } from './world-space';
 
 /** Bake colored volumes into one draw mesh, without per-building nodes. */
@@ -65,8 +66,78 @@ const VILLAGE_BUILDING_HEIGHT = 40;
 /** Added to that sphere: models overhanging their footprint, and a safety edge against popping at the screen border. */
 const VILLAGE_FRUSTUM_MARGIN = 10;
 
-/** A neighbouring village root and the world sphere tested against the camera frustum. */
-type VillageView = { root: Mesh; centre: Vector3; radius: number; inView: boolean };
+/** A unit drawn moves the sheet up to a block around it: cells watched around a village's blocks. */
+const VILLAGE_SURFACE_MARGIN = 16;
+/** Villages laid again per frame when the surface moves, and the least time between two layings of one. */
+export const VILLAGE_LAYS_PER_FRAME = 2,
+  VILLAGE_LAY_MS = 250;
+/** Where the height of a block is read: its middle and its corners, in half footprints. */
+const SAMPLES = [
+  [0, 0],
+  [-1, -1],
+  [1, 1],
+  [-1, 1],
+  [1, -1],
+] as const;
+
+/** The surface the villages stand on (RegionalOverview): when it last changed, everywhere and over a chunk. */
+export type RegionalSurface = {
+  readonly surfaceStamp: number;
+  surfaceStampAt(cellX: number, cellY: number): number;
+};
+
+/** A neighbouring village: what to lay it from, and the world sphere tested against the camera frustum. */
+type VillageView = {
+  root: Mesh;
+  village: Village;
+  bodies: Array<{ body: Mesh; block: Block }>;
+  /** The chunks its blocks stand over, and the newest of their surface stamps it was laid or marked at. */
+  chunks: TravelCell[];
+  stamp: number;
+  stale: boolean;
+  laidAt: number;
+  /** Centre of the sphere, from the root and in the world. */
+  offset: Vector3;
+  centre: Vector3;
+  radius: number;
+  inView: boolean;
+};
+
+/** The chunks under a village's blocks, with the margin the sheet moves by around a drawn unit. */
+function surfaceChunks(village: Village, world: TerrainVillageOverview['world']): TravelCell[] {
+  if (!village.blocks.length) return [];
+  let left = Infinity,
+    top = Infinity,
+    right = -Infinity,
+    bottom = -Infinity;
+  for (const block of village.blocks) {
+    const dx = (block.width - 1) / 2,
+      dy = (block.depth - 1) / 2;
+    left = Math.min(left, block.x - dx);
+    top = Math.min(top, block.y - dy);
+    right = Math.max(right, block.x + dx);
+    bottom = Math.max(bottom, block.y + dy);
+  }
+  const originCellX = Math.floor(village.anchorCellX + left),
+    originCellY = Math.floor(village.anchorCellY + top);
+  return regionChunkCells(
+    {
+      originCellX,
+      originCellY,
+      width: Math.ceil(village.anchorCellX + right) - originCellX + 1,
+      height: Math.ceil(village.anchorCellY + bottom) - originCellY + 1,
+    },
+    world,
+    VILLAGE_SURFACE_MARGIN,
+  );
+}
+
+/** The newest surface stamp of these chunks: it moves when one of them does, the counter being global. */
+function newestStamp(chunks: readonly TravelCell[], surface: RegionalSurface): number {
+  let newest = 0;
+  for (const { cellX, cellY } of chunks) newest = Math.max(newest, surface.surfaceStampAt(cellX, cellY));
+  return newest;
+}
 
 /** Roofed fallback for legacy reports and while a real exterior is loading. */
 function silhouette(scene: Scene, name: string, block: Block, material: StandardMaterial): Mesh {
@@ -117,17 +188,19 @@ export class RegionalVillages {
   readonly #material: StandardMaterial;
   readonly #models: RegionalBuildingModels;
   readonly #signatures = new Map<string, string>();
-  readonly #blocks = new Map<Mesh, { village: Village; block: Block }>();
   #queue: Array<{ parent: Mesh; placeholder: Mesh; block: Block }> = [];
   #active = 0;
   #data: TerrainVillageOverview | null = null;
   #version = -1;
-  #groundVersion = -1;
   #ownVillage = '';
   #dirty = false;
   #visible = true;
-  /** Rebuilt only when a village or its position changes; read by #cull on every frame. */
+  /** One per neighbouring village (32 at most, the server's limit); read by #cull on every frame. */
   #views: VillageView[] = [];
+  /** The surface stamp the villages were compared with, how many wait to be laid, and whose turn it is. */
+  #stamp = NaN;
+  #stale = 0;
+  #turn = 0;
   readonly #cullObserver: Observer<Scene>;
   /** Sphere-frustum tests run so far: one per village and per evaluated frame at most. */
   frustumTests = 0;
@@ -147,17 +220,19 @@ export class RegionalVillages {
     this.#data = data;
     this.#dirty = true;
   }
-  invalidateGround(): void {
-    this.#groundVersion = -1;
-  }
   visible(enabled: boolean): void {
     this.#visible = enabled;
-    // Every root has its view once update() returns. A village last seen out of
+    // Every root has its view as soon as it is made. A village last seen out of
     // frame stays disabled; the next evaluation tests it again before drawing.
     for (const view of this.#views) this.#apply(view);
   }
 
-  update(space: WorldSpace, ownVillage: string, groundVersion = 0): void {
+  /**
+   * Villages that arrive are laid at once. After that, one is laid again only when the surface under
+   * it changes: two a frame at most, each at most every 250 ms. An origin shift moves the roots and
+   * the spheres without a ground sample. O(1) while nothing changes and nothing waits.
+   */
+  update(space: WorldSpace, ownVillage: string, surface?: RegionalSurface, now = 0): void {
     const changed = this.#dirty || this.#ownVillage !== ownVillage;
     if (this.#data && changed) {
       const keep = new Set<string>();
@@ -173,12 +248,26 @@ export class RegionalVillages {
         root.setEnabled(this.#visible);
         this.meshes.set(key, root);
         this.#signatures.set(key, signature);
+        const view: VillageView = {
+          root,
+          village,
+          bodies: [],
+          chunks: surfaceChunks(village, this.#data.world),
+          stamp: NaN,
+          stale: false,
+          laidAt: -Infinity,
+          offset: new Vector3(),
+          centre: new Vector3(),
+          radius: VILLAGE_FRUSTUM_MARGIN,
+          inView: true,
+        };
+        this.#views.push(view);
         for (const [index, block] of village.blocks.entries()) {
           const body = new Mesh(`${root.name}-building-${index}`, this.scene);
           body.parent = root;
           body.isPickable = false;
           body.position.set(block.x * CELL_UNITS, 0, block.y * CELL_UNITS);
-          this.#blocks.set(body, { village, block });
+          view.bodies.push({ body, block });
           const placeholder = silhouette(this.scene, `${body.name}-silhouette`, block, this.#material);
           placeholder.parent = body;
           if (block.exterior && block.exterior.model !== 'garden') {
@@ -202,59 +291,14 @@ export class RegionalVillages {
       for (const key of this.meshes.keys()) if (!keep.has(key)) this.#remove(key);
       this.#queue = this.#queue.filter((item) => !item.parent.isDisposed());
     }
-    if (this.#data && (changed || this.#version !== space.version || this.#groundVersion !== groundVersion)) {
-      for (const village of new Set([...this.#blocks.values()].map((value) => value.village))) {
-        const key = village.id ?? `silhouette-${village.anchorCellX}:${village.anchorCellY}`;
-        const point = space.project({ cellX: village.anchorCellX, cellY: village.anchorCellY });
-        this.meshes.get(key)!.position.set(point.x, 0, point.z);
-      }
-      // Root-local extents of each village: [minX, minY, minZ, maxX, maxY, maxZ].
-      const extents = new Map<Mesh, number[]>();
-      for (const [body, { village, block }] of this.#blocks) {
-        // Ground follows streamed terrain, including later publication/rebase.
-        const cx = village.anchorCellX + block.x,
-          cy = village.anchorCellY + block.y;
-        const dx = (block.width - 1) / 2,
-          dy = (block.depth - 1) / 2;
-        const samples = [
-          [0, 0],
-          [-dx, -dy],
-          [dx, dy],
-          [-dx, dy],
-          [dx, -dy],
-        ];
-        const heights = samples
-          .map(([x, y]) => this.ground(normalize(cx + x!, space.width), normalize(cy + y!, space.height)))
-          .filter((height): height is number => height !== null && Number.isFinite(height));
-        body.position.y = heights.length ? Math.max(...heights) + 0.02 : 0.02;
-        // Any quarter turn and the exterior offset stay inside this square.
-        const half =
-          (Math.max(block.width, block.depth) * CELL_UNITS) / 2 +
-          Math.hypot(block.exterior?.offset?.[0] ?? 0, block.exterior?.offset?.[1] ?? 0);
-        const root = body.parent as Mesh,
-          box = extents.get(root) ?? [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-        box[0] = Math.min(box[0]!, body.position.x - half);
-        box[1] = Math.min(box[1]!, body.position.y);
-        box[2] = Math.min(box[2]!, body.position.z - half);
-        box[3] = Math.max(box[3]!, body.position.x + half);
-        box[4] = Math.max(box[4]!, body.position.y + VILLAGE_BUILDING_HEIGHT);
-        box[5] = Math.max(box[5]!, body.position.z + half);
-        extents.set(root, box);
-      }
-      for (const root of this.meshes.values()) freezeStaticHierarchy(root);
-      this.#views = [...this.meshes.values()].map((root) => {
-        const box = extents.get(root),
-          centre = root.position.clone();
-        if (!box) return { root, centre, radius: VILLAGE_FRUSTUM_MARGIN, inView: true };
-        centre.addInPlaceFromFloats((box[0]! + box[3]!) / 2, (box[1]! + box[4]!) / 2, (box[2]! + box[5]!) / 2);
-        const radius = Math.hypot(box[3]! - box[0]!, box[4]! - box[1]!, box[5]! - box[2]!) / 2;
-        return { root, centre, radius: radius + VILLAGE_FRUSTUM_MARGIN, inView: true };
-      });
+    if (this.#data && (changed || this.#version !== space.version)) {
+      for (const view of this.#views) this.#locate(view, space);
       this.#dirty = false;
       this.#version = space.version;
-      this.#groundVersion = groundVersion;
       this.#ownVillage = ownVillage;
     }
+    if (changed) for (const view of this.#views) if (view.laidAt === -Infinity) this.#lay(view, space, now, surface);
+    if (surface) this.#follow(space, surface, now);
     // Bound concurrent decoding/instantiation and start at most two models per
     // frame. Unchanged samples and camera rebases never rebuild the geometry.
     for (let started = 0; started < 2 && this.#active < 2 && this.#queue.length; started++) {
@@ -277,6 +321,83 @@ export class RegionalVillages {
           }
         })
         .finally(() => this.#active--);
+    }
+  }
+  /** Puts the root where the origin places it, its sphere with it. No ground sample. */
+  #locate(view: VillageView, space: WorldSpace): void {
+    const { root, village } = view,
+      point = space.project({ cellX: village.anchorCellX, cellY: village.anchorCellY });
+    if (root.position.x !== point.x || root.position.z !== point.z) {
+      root.position.set(point.x, 0, point.z);
+      refreshStaticHierarchy(root);
+    }
+    root.position.addToRef(view.offset, view.centre);
+  }
+  /** Stands each block on the highest of its five samples: 320 reads for 64 blocks. */
+  #lay(view: VillageView, space: WorldSpace, now: number, surface?: RegionalSurface): void {
+    const { village, root } = view;
+    // Root-local extents of the village: [minX, minY, minZ, maxX, maxY, maxZ].
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const { body, block } of view.bodies) {
+      // Ground follows streamed terrain, including later publication.
+      const cx = village.anchorCellX + block.x,
+        cy = village.anchorCellY + block.y,
+        dx = (block.width - 1) / 2,
+        dy = (block.depth - 1) / 2;
+      let highest = -Infinity;
+      for (const [x, y] of SAMPLES) {
+        const height = this.ground(normalize(cx + x * dx, space.width), normalize(cy + y * dy, space.height));
+        if (height !== null && Number.isFinite(height)) highest = Math.max(highest, height);
+      }
+      body.position.y = highest === -Infinity ? 0.02 : highest + 0.02;
+      // Any quarter turn and the exterior offset stay inside this square.
+      const half =
+        (Math.max(block.width, block.depth) * CELL_UNITS) / 2 +
+        Math.hypot(block.exterior?.offset?.[0] ?? 0, block.exterior?.offset?.[1] ?? 0);
+      box[0] = Math.min(box[0]!, body.position.x - half);
+      box[1] = Math.min(box[1]!, body.position.y);
+      box[2] = Math.min(box[2]!, body.position.z - half);
+      box[3] = Math.max(box[3]!, body.position.x + half);
+      box[4] = Math.max(box[4]!, body.position.y + VILLAGE_BUILDING_HEIGHT);
+      box[5] = Math.max(box[5]!, body.position.z + half);
+    }
+    freezeStaticHierarchy(root);
+    if (view.bodies.length) {
+      view.offset.set((box[0]! + box[3]!) / 2, (box[1]! + box[4]!) / 2, (box[2]! + box[5]!) / 2);
+      view.radius = Math.hypot(box[3]! - box[0]!, box[4]! - box[1]!, box[5]! - box[2]!) / 2 + VILLAGE_FRUSTUM_MARGIN;
+    }
+    root.position.addToRef(view.offset, view.centre);
+    view.laidAt = now;
+    if (surface) view.stamp = newestStamp(view.chunks, surface);
+  }
+  /**
+   * Lays again what the surface moved under. Read at each change of its stamp, one stamp per village;
+   * the villages waiting take turns.
+   */
+  #follow(space: WorldSpace, surface: RegionalSurface, now: number): void {
+    if (surface.surfaceStamp !== this.#stamp) {
+      this.#stamp = surface.surfaceStamp;
+      for (const view of this.#views) {
+        const stamp = newestStamp(view.chunks, surface);
+        if (stamp === view.stamp) continue;
+        view.stamp = stamp;
+        if (view.stale) continue;
+        view.stale = true;
+        this.#stale++;
+      }
+    }
+    if (!this.#stale) return;
+    const count = this.#views.length,
+      first = this.#turn;
+    for (let k = 0, laid = 0; k < count && laid < VILLAGE_LAYS_PER_FRAME; k++) {
+      const index = (first + k) % count,
+        view = this.#views[index]!;
+      if (!view.stale || now - view.laidAt < VILLAGE_LAY_MS) continue;
+      view.stale = false;
+      this.#stale--;
+      this.#lay(view, space, now, surface);
+      this.#turn = index + 1;
+      laid++;
     }
   }
   /**
@@ -304,7 +425,9 @@ export class RegionalVillages {
   #remove(key: string): void {
     const root = this.meshes.get(key);
     if (root) {
-      for (const body of this.#blocks.keys()) if (body.parent === root) this.#blocks.delete(body);
+      const index = this.#views.findIndex((view) => view.root === root);
+      if (this.#views[index]!.stale) this.#stale--;
+      this.#views.splice(index, 1);
       root.dispose(false, false);
     }
     this.meshes.delete(key);
@@ -315,6 +438,8 @@ export class RegionalVillages {
     this.#queue = [];
     this.#views = [];
     this.#data = null;
+    this.#stamp = NaN;
+    this.#stale = this.#turn = 0;
   }
   dispose(): void {
     this.clear();

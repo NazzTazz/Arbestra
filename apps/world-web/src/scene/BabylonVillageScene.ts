@@ -1745,15 +1745,7 @@ export class BabylonVillageScene {
       () => this.#weather,
       () => this.#space,
     );
-    this.#regionalVillages = new RegionalVillages(this.#scene, (x, y) => {
-      const ground = this.#store?.ground(x, y)?.height;
-      if (ground !== undefined) return ground;
-      const data = this.#overview;
-      if (!data) return null;
-      const bx = Math.floor((normalize(x, data.world.widthCells) * data.gridWidth) / data.world.widthCells);
-      const by = Math.floor((normalize(y, data.world.heightCells) * data.gridHeight) / data.world.heightCells);
-      return (data.meanElevations[by * data.gridWidth + bx] ?? 0) * 0.025;
-    });
+    this.#regionalVillages = new RegionalVillages(this.#scene, this.#surfaceHeight);
     this.#clouds = new CloudTransition(this.#engine);
     for (const material of this.#scene.materials) material.freeze();
     this.#resourceHalos = new ResourceHalos(this.#scene);
@@ -1762,7 +1754,7 @@ export class BabylonVillageScene {
     this.#marketBeacon = new MarketBeacon(this.#scene);
     this.#smoke = new HorizonSmoke(this.#scene);
     this.#visitorCamps = new VisitorCamps(this.#scene, this.#workers.materials);
-    this.#destinationMarker = new DestinationMarker(this.#scene);
+    this.#destinationMarker = new DestinationMarker(this.#scene, this.#surfaceHeight);
 
     this.#selectionMarker = MeshBuilder.CreateBox(
       'selection-marker',
@@ -1948,7 +1940,7 @@ export class BabylonVillageScene {
               sceneMeshes: this.#scene.meshes.length,
             };
           }
-          this.#regionalVillages.update(this.#space, this.#state.village.id, this.#store?.groundRevision ?? 0);
+          this.#regionalVillages.update(this.#space, this.#state.village.id, this.#regionalOverview, now);
           const terrainVisibility = this.#overview ? 1 - blend : 1,
             terrainMeshes = this.#renderer?.meshVersion ?? -1;
           if (
@@ -1988,7 +1980,7 @@ export class BabylonVillageScene {
           const foot = this.#space.project(this.#marketBeaconAnchor);
           this.#marketBeacon.update(now, foot.x, this.#marketBeaconAnchor.height, foot.z, this.#mode !== 'world');
         }
-        this.#destinationMarker.update(this.#camera.radius);
+        this.#destinationMarker.update(this.#camera.radius, this.#space, this.#regionalOverview);
         this.#updateCompass();
         this.#smoke.update(now, this.#camera.target, this.#mode === 'village' && !this.#arrival, this.#villageNight);
         if (this.#space && this.#store)
@@ -2737,10 +2729,21 @@ export class BabylonVillageScene {
     this.#compass(reading);
   }
   public markDestination(cell: Cell | null): void {
-    const at = cell && this.#space?.project(cell);
-    this.#destinationMarker.place(
-      at ? { x: at.x, y: this.#store?.ground(cell.cellX, cell.cellY)?.height ?? 0, z: at.z } : null,
-    );
+    this.#destinationMarker.choose(cell);
+  }
+  /**
+   * What a far village or a marker stands on: the ground where it is drawn, else the regional sheet
+   * on screen, else the data (ticket 161). O(1).
+   */
+  readonly #surfaceHeight = (x: number, y: number): number | null =>
+    this.#regionalOverview.surfaceAt(x, y, this.#store?.ground(x, y)?.height) ?? this.#overviewAltitude(x, y);
+  /** The regional mean, before any sheet is laid. */
+  #overviewAltitude(x: number, y: number): number | null {
+    const data = this.#overview;
+    if (!data) return null;
+    const bx = Math.floor((normalize(x, data.world.widthCells) * data.gridWidth) / data.world.widthCells);
+    const by = Math.floor((normalize(y, data.world.heightCells) * data.gridHeight) / data.world.heightCells);
+    return (data.meanElevations[by * data.gridWidth + bx] ?? 0) * 0.025;
   }
 
   /** Timed as « Survol · recherche de case » when the statistics are on; a plain call otherwise. */
@@ -5798,7 +5801,6 @@ export class BabylonVillageScene {
           this.#overview = data;
           this.#regionalOverview.set(data);
           this.#torusOverview = view;
-          this.#regionalVillages.invalidateGround();
           if (this.#requestedWorld) this.showWorld();
         })
         .catch(() => {

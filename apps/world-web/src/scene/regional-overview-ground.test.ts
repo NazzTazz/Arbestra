@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TerrainOverview, TerrainVegetationOverview } from '@arbestra/contracts';
 import {
   REGIONAL_GROUND_MARGIN,
@@ -581,5 +582,173 @@ it('sends a lit sheet when the vegetation comes back, never the unlit colours', 
   } finally {
     f.dispose();
     fresh.dispose();
+  }
+});
+
+/** RC1 dimensions under a rugged relief, one regional sample per cell, both sheets laid. */
+function rugged(target = { cellX: 256, cellY: 128 }) {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    width = 512,
+    height = 256;
+  const data = () => {
+    const cells = Array.from({ length: width * height }, (_, i) => ((i * 7919) ^ (i >> 3)) % 101);
+    return {
+      world: { id: 'w', generationVersion: 3, widthCells: width, heightCells: height, chunkSize: 32 },
+      gridWidth: width,
+      gridHeight: height,
+      meanElevations: cells,
+      waterCoverage: cells.map((value) => (value < 12 ? 255 : 0)),
+      rockCoverage: cells.map(() => 0),
+    } as unknown as TerrainOverview;
+  };
+  const space = new WorldSpace(width, height, {
+      cellX: Math.floor(target.cellX / 32) * 32,
+      cellY: Math.floor(target.cellY / 32) * 32,
+    }),
+    overview = new RegionalOverview(scene);
+  overview.set(data());
+  overview.update(space, target);
+  const view = (cell: typeof target) => {
+    const shift = space.rebase(cell, 32);
+    if (shift) overview.shift(shift.x, shift.z);
+    overview.update(space, cell);
+  };
+  return { scene, space, overview, data, view, dispose: () => (scene.dispose(), engine.dispose()) };
+}
+
+/** Height of the triangle of either sheet standing over this point of the scene. */
+function meshHeight(scene: Scene, x: number, z: number) {
+  for (const name of ['regional-overview', 'regional-far-sheet']) {
+    const mesh = scene.getMeshByName(name) as Mesh,
+      p = mesh.getVerticesData('position')!,
+      indices = mesh.getIndices()!,
+      offsets = mesh.thinInstanceCount
+        ? mesh.thinInstanceGetWorldMatrices().map(({ m }) => [m[12]!, m[14]!])
+        : [[0, 0]];
+    for (const [ox, oz] of offsets) {
+      const px = x - mesh.position.x - ox!,
+        pz = z - mesh.position.z - oz!;
+      for (let t = 0; t < indices.length; t += 3) {
+        const [a, b, c] = [indices[t]!, indices[t + 1]!, indices[t + 2]!].map((v) => v * 3);
+        const ax = p[a!]!,
+          az = p[a! + 2]!;
+        if (Math.abs(px - ax) > 20 || Math.abs(pz - az) > 20) continue;
+        const det = (p[b! + 2]! - p[c! + 2]!) * (ax - p[c!]!) + (p[c!]! - p[b!]!) * (az - p[c! + 2]!),
+          u = ((p[b! + 2]! - p[c! + 2]!) * (px - p[c!]!) + (p[c!]! - p[b!]!) * (pz - p[c! + 2]!)) / det,
+          v = ((p[c! + 2]! - az) * (px - p[c!]!) + (ax - p[c!]!) * (pz - p[c! + 2]!)) / det;
+        if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue;
+        return u * p[a! + 1]! + v * p[b! + 1]! + (1 - u - v) * p[c! + 1]!;
+      }
+    }
+  }
+  return null;
+}
+
+it('gives the height of the triangle drawn there, on both sheets, across both seams (ticket 161)', () => {
+  const f = rugged({ cellX: 8, cellY: 250 });
+  try {
+    // Ground drawn and dug around the view: the sheet sinks there.
+    const dug = (x: number, y: number) =>
+      Math.hypot(delta(x, 8, 512), delta(y, 250, 256)) < 30 ? land(-1 - ((x + y) % 3)) : null;
+    for (let y = 224; y < 280; y += 4)
+      for (let x = -20; x < 36; x += 4) f.overview.groundUnit(normalize(x, 512), normalize(y, 256), true);
+    f.overview.fitGround(dug, 1, 0);
+    const check = (centre: { cellX: number; cellY: number }) => {
+      // Cells in every part: both halves of a square, fitted ground, the far sheet and both seams.
+      const cells = [];
+      for (const dx of [-250, -125.3, -100.7, -27.6, -3.2, 0, 2.9, 12.4, 123.5, 126.2, 200.4])
+        for (const dy of [-127.5, -123.1, -20.8, -2.5, 0, 6.3, 18.9, 121.7, 125.6])
+          cells.push({ x: normalize(centre.cellX + dx, 512), y: normalize(centre.cellY + dy, 256) });
+      const at = f.space.project(centre);
+      const wrong = cells.flatMap(({ x, y }) => {
+        const height = f.overview.heightAt(x, y),
+          drawn = meshHeight(
+            f.scene,
+            at.x + delta(x, centre.cellX, 512) * 2.5,
+            at.z + delta(y, centre.cellY, 256) * 2.5,
+          );
+        return height !== null && drawn !== null && Math.abs(height - drawn) < 1e-4 ? [] : [{ x, y, height, drawn }];
+      });
+      expect(wrong).toEqual([]);
+    };
+    // The centres of the sheet: multiples of 16 cells.
+    check({ cellX: 0, cellY: 240 });
+    expect(f.overview.heightAt(8, 250)).toBeLessThan(-1);
+    // A step across both seams, with its origin shift: still the triangle on screen.
+    f.view({ cellX: 504, cellY: 2 });
+    f.overview.fitGround(dug, 1, 10);
+    check({ cellX: 496, cellY: 0 });
+  } finally {
+    f.dispose();
+  }
+});
+
+it('moves no surface stamp at a step, and the chunk of a published unit only (ticket 161)', () => {
+  const f = rugged();
+  try {
+    f.overview.fitGround(
+      () => null,
+      1,
+      0,
+      () => -1,
+    );
+    const chunks = [
+        [256, 128],
+        [300, 128],
+        [96, 32],
+        [480, 224],
+      ] as const,
+      stamps = () => chunks.map(([x, y]) => f.overview.surfaceStampAt(x, y)),
+      changed = (before: number[]) => stamps().flatMap((stamp, i) => (stamp === before[i] ? [] : [i]));
+    let stamp = f.overview.surfaceStamp,
+      before = stamps();
+    // Steps of the view keep every canonical height: the two sheets share one lattice.
+    for (const cell of [
+      { cellX: 272, cellY: 128 },
+      { cellX: 288, cellY: 144 },
+      { cellX: 256, cellY: 128 },
+    ])
+      f.view(cell);
+    expect(f.overview.surfaceStamp).toBe(stamp);
+    expect(changed(before)).toEqual([]);
+    // Drawn, drawn again (new heights), dropped: its chunk each time.
+    for (const drawn of [true, true, false]) {
+      stamp = f.overview.surfaceStamp;
+      before = stamps();
+      f.overview.groundUnit(260, 132, drawn);
+      expect(f.overview.drawnAt(261.4, 134.6)).toBe(drawn);
+      expect(f.overview.surfaceStamp).toBeGreaterThan(stamp);
+      expect(changed(before)).toEqual([0]);
+    }
+    // A unit nobody drew is dropped: nothing changed.
+    stamp = f.overview.surfaceStamp;
+    f.overview.groundUnit(100, 100, false);
+    expect(f.overview.surfaceStamp).toBe(stamp);
+    // A refit that lowers the sheet under drawn ground marks the chunks of the vertices moved.
+    f.overview.groundUnit(300, 128, true);
+    before = stamps();
+    f.overview.fitGround(
+      (x, y) => (x >= 296 && x <= 312 && y >= 128 && y <= 136 ? land(-3) : null),
+      2,
+      2000,
+      () => 1,
+    );
+    expect(changed(before)).toContain(1);
+    expect(changed(before)).not.toContain(2);
+    // Another geography, or none: everything may have moved.
+    before = stamps();
+    f.overview.set(f.data());
+    f.view({ cellX: 256, cellY: 128 });
+    expect(changed(before)).toEqual([0, 1, 2, 3]);
+    before = stamps();
+    stamp = f.overview.surfaceStamp;
+    f.overview.clear();
+    expect(f.overview.surfaceStamp).toBeGreaterThan(stamp);
+    expect(changed(before)).toEqual([0, 1, 2, 3]);
+    expect(f.overview.heightAt(256, 128)).toBeNull();
+    expect(f.overview.surfaceAt(256, 128, 3)).toBe(3);
+  } finally {
+    f.dispose();
   }
 });
