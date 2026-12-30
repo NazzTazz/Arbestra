@@ -204,6 +204,7 @@ import { DEMOLITION_PULSE_MS, DemolitionTint } from './demolition-tint';
 import { InspectHalo, natureFoot } from './inspect-halo';
 import { EditSettle } from './edit-settle';
 import { groundKey, regionChunkCells } from './village-ground';
+import { percentile } from './percentile';
 import { createAvailableSitePlate, showAvailableSitePlate } from './available-site-plate';
 /** Roads, paths and the regional sheet follow the ground this long after the last terraforming prediction (§7.14). */
 const EDIT_SETTLE_MS = 300;
@@ -217,11 +218,6 @@ const INSPECT_PULSES = 3;
 import { flatRoadGeometry } from './infrastructure-surface-geometry';
 export type TerrainStatus = 'loading' | 'retry' | null;
 export type TerrainViewMode = 'village' | 'region' | 'world';
-
-function percentile(values: number[]): number {
-  if (!values.length) return 0;
-  return [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * 0.95)]!;
-}
 
 /** Inputs compared by identity: unchanged references mean unchanged content. */
 function sameInputs(previous: readonly unknown[], next: readonly unknown[]): boolean {
