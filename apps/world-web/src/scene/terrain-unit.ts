@@ -4,6 +4,7 @@ import { Mesh as BabylonMesh, type Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import type { TerrainChunk } from '@arbestra/contracts';
 import { needsDiagonalShorePatch, shoreFaceCorners, shoreInset } from './shore-profile';
 import { normalize, WorldSpace } from './world-space';
@@ -14,6 +15,17 @@ import { hash, grassVariant } from './terrain-palette';
 export { hash } from './terrain-palette';
 const TILE_SIZE = 2.5;
 export const RENDER_UNIT_CELLS = TERRAIN_STREAMING.renderUnitCells;
+/**
+ * The atlas of the ground, one tile a cell. Clamped at its edges: under multisampling a pixel that
+ * straddles two cells is shaded for each of them, and the cell that does not hold its centre reads
+ * the atlas beyond its own tile. The grass is the first row: wrapped, that read landed in the last
+ * one, white, and drew light dotted lines along the joins of the cells in a low view (ticket 165).
+ */
+export function groundAtlas(scene: Scene): Texture {
+  const atlas = new Texture('/tiles/atlas.png', scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+  atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE;
+  return atlas;
+}
 export function buildTerrainUnit(
   scene: Scene,
   chunk: TerrainChunk,
