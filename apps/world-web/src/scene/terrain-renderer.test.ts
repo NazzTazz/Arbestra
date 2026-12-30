@@ -3,6 +3,8 @@ import { Scene } from '@babylonjs/core/scene';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import {
   emptyInfrastructure,
   type NaturalFeature,
@@ -1402,5 +1404,128 @@ it('queues again the work a block lost before it was built, nearest the moved fo
     renderer.dispose();
     scene.dispose();
     engine.dispose();
+  }
+});
+
+/** Full collections, once the turns that hold the objects have ended: a WeakRef keeps its target until then, and
+ * Babylon tells of new meshes and lights in a timer. Two: V8 may keep, at the first, what it was still compiling on. */
+async function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+}
+
+it('lets go of the chunk copies once their jobs are built or dropped', async () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    material = new StandardMaterial('shared', scene);
+  // As the store, a new copy at every read, with one more occupied cell so that there is something to build.
+  const copies: WeakRef<TerrainChunk>[] = [];
+  let edits = 0;
+  const read = (): TerrainChunk => {
+    const copy = {
+      chunkX: 0,
+      chunkY: 0,
+      originCellX: 0,
+      originCellY: 0,
+      terrainCodes: Array(100).fill(1),
+      elevations: Array(100).fill(0),
+      features: [],
+      occupiedCells: [{ cellX: edits % 8, cellY: 1 }],
+    };
+    copies.push(new WeakRef(copy));
+    return copy;
+  };
+  const demand = [{ key: '0:0', chunkX: 0, chunkY: 0, visible: true, distance: 0 }],
+    hidden = [{ ...demand[0]!, visible: false }];
+  const store = {
+    world: { widthCells: 128, heightCells: 128, chunkSize: 8 },
+    changed: new Set<string>(),
+    demand,
+    chunk: read,
+  };
+  const renderer = new TerrainRenderer(
+    scene,
+    store as unknown as TerrainStore,
+    new WorldSpace(128, 128, { cellX: 0, cellY: 0 }),
+    material,
+    material,
+    () => [],
+    () => [MeshBuilder.CreateBox('decor', { size: 0.1 }, scene)],
+    () => [],
+    undefined,
+    () => 0,
+  );
+  const alive = () => copies.filter((copy) => copy.deref()).length;
+  /** An edit of the chunk: its jobs wait, holding the new copy. */
+  const edit = (blocks?: (x: number, y: number) => boolean) => {
+    edits++;
+    store.changed.add('0:0');
+    renderer.demand(demand, blocks);
+    expect(renderer.queued).toBeGreaterThan(0);
+  };
+  try {
+    edit();
+    await collectGarbage();
+    expect(alive()).toBe(1);
+    renderer.tick();
+    await collectGarbage();
+    expect(alive()).toBe(0);
+    // Forty edits: built, dropped as the chunk leaves the view, or as their blocks leave the mask.
+    for (let i = 0; i < 40; i++) {
+      edit();
+      if (i % 4 === 1) renderer.demand(hidden);
+      if (i % 4 === 3) renderer.demand(demand, () => false);
+      renderer.tick();
+      expect(renderer.queued).toBe(0);
+    }
+    expect(copies.length).toBeGreaterThan(40);
+    await collectGarbage();
+    expect(alive()).toBe(0);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('lets go of the meshes of evicted chunks once they are disposed', async () => {
+  const { scene, renderer, look, close } = streamedRow(() => 0);
+  try {
+    const built = new Map<string, WeakRef<object>[]>();
+    // In a function of its own: the frame of the test would keep the chunk it held when V8 optimised the loop.
+    const jump = (from: number, count: number) => {
+      look(from, count);
+      for (let frame = 0; (renderer.queued || renderer.pendingDisposals) && frame < 100; frame++) renderer.tick();
+      // The scene reads the list again whenever meshVersion has moved.
+      renderer.meshes();
+      for (const [key, resident] of renderer.residents)
+        if (!built.has(key))
+          built.set(key, [
+            new WeakRef(resident.root),
+            ...[...resident.units.values()].flatMap((unit) => unit.meshes.map((mesh) => new WeakRef(mesh))),
+          ]);
+    };
+    // Forty jumps, disposed over the frames; one in four pushes out more chunks than may wait, and the oldest go at
+    // once.
+    let from = 0;
+    for (let i = 0; i < 40; i++) {
+      const count = i % 4 === 3 ? TERRAIN_STREAMING.retiredChunks + 4 : 5;
+      jump(from, count);
+      from += count;
+    }
+    expect(renderer.queued + renderer.pendingDisposals).toBe(0);
+    expect(built.size).toBe(from);
+    expect(renderer.residents.size).toBeLessThan(TERRAIN_STREAMING.graphicChunks);
+    expect(scene.transformNodes).toHaveLength(renderer.residents.size);
+    expect(scene.geometries).toHaveLength(scene.meshes.length);
+    await collectGarbage();
+    const kept = [...built].filter(([, held]) => held.some((ref) => ref.deref())).map(([key]) => key);
+    expect(kept.sort()).toEqual([...renderer.residents.keys()].sort());
+  } finally {
+    close();
   }
 });

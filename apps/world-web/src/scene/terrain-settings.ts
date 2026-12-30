@@ -18,8 +18,10 @@ export const TERRAIN_STREAMING = {
    * each disposal searches the scene's mesh list, and one chunk holds hundreds. */
   disposalsPerFrame: 32,
   disposalMs: 2,
-  /** Evicted chunks awaiting disposal at most (their memory); beyond, the oldest goes at once. */
-  retiredChunks: 16,
+  /** Evicted chunks awaiting disposal at most; beyond, the oldest goes at once. A chunk keeps its
+   * meshes and geometries until then, up to 6 MB each measured: a chunk border evicts a column of
+   * them, five at most, and a view that jumps would have held sixteen, 98 MB, for some 160 frames. */
+  retiredChunks: 8,
 } as const;
 export function coverage(width: number, height: number, size: number): { radius: number; ring: number } {
   // This bounds detailed chunk residency, not the visible geographic horizon.

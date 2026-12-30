@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
@@ -858,6 +860,70 @@ it('sleeps an extra fire with the ground under it, so that no origin shift leave
     expect(masonry!.isEnabled()).toBe(true);
     expect(masonry!.position.x).toBeCloseTo(space.project({ cellX: 6, cellY: 3 }).x);
     expect(braziers.stats).toEqual({ created: 1, removed: 0 });
+  } finally {
+    village.dispose();
+  }
+});
+
+/** Full collections, once the turns that hold the objects have ended: a WeakRef keeps its target until then, and
+ * Babylon tells of new meshes and lights in a timer. Two: V8 may keep, at the first, what it was still compiling on. */
+async function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+}
+
+it('lets go of the plan, the snapshot and the fire lists that later updates replaced', async () => {
+  const village = sleepingVillage(),
+    { braziers, space } = village;
+  try {
+    const fires = new Set<object>(),
+      built: WeakRef<object>[] = [];
+    // Built in a function of its own, so that the test keeps none of what it hands over.
+    const update = (i: number) => {
+      // One automatic fire is destroyed and another created each time, the manual one moves.
+      const automatic = [2, 3, 5 + (i % 2)].map((cellX) => ({
+          id: `auto:${cellX}`,
+          cellX,
+          cellY: 3,
+          position: { x: cellX * 8, y: 24 },
+        })),
+        plan = {
+          ...emptyInfrastructure(),
+          equipment: [{ id: 'manual', x: 40 + (i % 3), y: 24, quarterTurns: 0, version: 1 }],
+        },
+        snapshot = {} as VillageState,
+        routes: TravelRoute[] = [],
+        occupied = new Set<string>(),
+        campus = { renderKey: 'campus', ...space.project({ cellX: 7, cellY: 3 }), y: 1.02, seed: 0.5 },
+        extra = [campus],
+        // Not the helper's: a mock keeps the arguments of its calls.
+        ground = () => ({ code: 1, height: 1 });
+      braziers.update(routes, space, ground, occupied, extra, plan, snapshot, automatic, 'ground-' + i);
+      for (const fire of [...village.masonry(), ...village.cluster().lights])
+        if (!fires.has(fire)) {
+          built.push(new WeakRef(fire));
+          // Its number only: the test must not keep the fire.
+          fires.add(fire);
+        }
+      fires.clear();
+      return {
+        kept: [plan, snapshot, automatic, routes, occupied].map((held) => new WeakRef<object>(held)),
+        dropped: [extra, campus, ground].map((held) => new WeakRef<object>(held)),
+      };
+    };
+    const updates = Array.from({ length: 40 }, (_, i) => update(i));
+    await collectGarbage();
+    // What `update` compares its next inputs with: the last ones alone.
+    expect(updates.map(({ kept }) => kept.filter((ref) => ref.deref()).length)).toEqual([...Array(39).fill(0), 5]);
+    expect(updates.flatMap(({ dropped }) => dropped.filter((ref) => ref.deref()))).toHaveLength(0);
+    // Five fires stand, each a masonry and a light; the destroyed ones are gone.
+    expect(village.masonry()).toHaveLength(5);
+    expect(built.length).toBeGreaterThan(40);
+    expect(new Set(built.map((ref) => ref.deref()).filter(Boolean)).size).toBe(10);
   } finally {
     village.dispose();
   }

@@ -99,6 +99,17 @@ function movedHeights(reads: GroundReads, sample: Reading['sample']): 'none' | '
   return moved;
 }
 const heightsCurrent = (reads: GroundReads, sample: Reading['sample']) => movedHeights(reads, sample) === 'none';
+// update() makes no closure over its reading: the layer generators outlive the call, and in V8 they keep with them every
+// variable that a closure of that scope captures, ground closures of the scene included (and the snapshot they hold).
+/** Whether the ground under all these reads is still there, unmoved. */
+function allCurrent(all: Iterable<GroundReads>, { sample, cellAt }: Reading): boolean {
+  return [...all].every((reads) => (cellAt ? cellsCurrent(reads, cellAt) : heightsCurrent(reads, sample)));
+}
+/** The heights of this pass, keeping those `prior` already read. */
+const readingFrom =
+  ({ sample }: Reading, prior: GroundReads) =>
+  (x: number, y: number) =>
+    sample(x, y, prior);
 /** The cells keep the identities just seen, written over in place: the probes stay as they are. */
 function seeCells(reads: GroundReads, cellAt: Reading['cellAt']): void {
   if (cellAt) for (const [key, c] of reads.cells) reads.cells.set(key, cellAt(c.x, c.y));
@@ -363,15 +374,11 @@ export class InfrastructureRenderer {
     this.#groundIdentity = groundIdentity;
     const sameShape = signature === this.#signature;
     const source: GroundSource = { ground, groundCellIdentity },
-      reading = groundReading(space, source, sameGround),
-      { sample, cellAt } = reading;
+      reading = groundReading(space, source, sameGround);
     if (
       !reprojected &&
       sameShape &&
-      (sameGround ||
-        (preview ? [this.#previewReads] : [...this.#layers.values()]).every((reads) =>
-          cellAt ? cellsCurrent(reads, cellAt) : heightsCurrent(reads, sample),
-        ))
+      (sameGround || allCurrent(preview ? [this.#previewReads] : this.#layers.values(), reading))
     )
       return;
     this.#signature = signature;
@@ -434,14 +441,15 @@ export class InfrastructureRenderer {
       const pixels = new Map<string, { x: number; y: number }>();
       if (!bordersOnly) for (const [key, p] of surface) if (p.manual) pixels.set(key, p);
       for (const [key, p] of sidewalks) pixels.set(key, p);
-      const prior = this.#previewReads,
-        read = (x: number, y: number) => sample(x, y, prior),
+      const read = readingFrom(reading, this.#previewReads),
         data = flatRoadGeometry(pixels, space, read, dimensions.followTerrain ?? false, 0.04);
       if (data.indices?.length) this.#meshes.push(this.#mesh('preview', data));
       this.#previewReads = { probes: reading.heights, cells: reading.cells };
       return;
     }
-    const baseKey = JSON.stringify([space.width, space.height, dimensions.followTerrain ?? false]);
+    // Not `dimensions` in the generators: it holds the scene's cell identity closure.
+    const followTerrain = dimensions.followTerrain ?? false;
+    const baseKey = JSON.stringify([space.width, space.height, followTerrain]);
     const definitions = new Map<string, LayerDefinition>();
     const layer = (
       code: string,
@@ -481,7 +489,7 @@ export class InfrastructureRenderer {
               if (!group.has(point)) halo.push([point, pixels.has(point)]);
             }
           layer(code + ':' + sector, [[...group.values()].map((p) => [p.x, p.y]), halo], (read) => {
-            const data = flatRoadGeometry(group, space, read, dimensions.followTerrain ?? false, 0.015, 0.025, pixels);
+            const data = flatRoadGeometry(group, space, read, followTerrain, 0.015, 0.025, pixels);
             return data.indices?.length ? [this.#mesh(code, data)] : [];
           });
         }
@@ -510,10 +518,7 @@ export class InfrastructureRenderer {
         }
         for (const [sector, group] of sectors)
           layer(code + ':' + sector, [pavementHeight, group.map((p) => [p.x, p.y])], (read) =>
-            this.#merge(
-              code,
-              masonryPieces(code, group, pixels, space, read, dimensions.followTerrain ?? false, pavementHeight),
-            ),
+            this.#merge(code, masonryPieces(code, group, pixels, space, read, followTerrain, pavementHeight)),
           );
       }
     const borderSectors = new Map<string, SidewalkStone[]>();
@@ -533,7 +538,7 @@ export class InfrastructureRenderer {
       layer('border:' + sector, [curbHeight, stones], (read) => {
         const pieces: BuildingGeometry[] = [];
         for (const stone of stones) {
-          const piece = curbStonePiece(stone, space, read, dimensions.followTerrain ?? false, curbHeight);
+          const piece = curbStonePiece(stone, space, read, followTerrain, curbHeight);
           if (piece) pieces.push(piece);
         }
         return this.#merge('border', pieces);

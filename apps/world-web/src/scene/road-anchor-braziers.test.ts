@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -275,6 +277,49 @@ it('reads the ground only when it changes and serializes nothing for the same he
     expect(serialized).not.toHaveBeenCalled();
   } finally {
     vi.restoreAllMocks();
+    braziers.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+/** Full collections, once the turns that hold the objects have ended: a WeakRef keeps its target until then, and
+ * Babylon tells of new meshes and lights in a timer. Two: V8 may keep, at the first, what it was still compiling on. */
+async function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+}
+
+it('lets go of the road cells, anchor rows and legacy fires that later updates replaced', async () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    braziers = new RoadAnchorBraziers(scene),
+    space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
+  try {
+    // Built in a function of its own, so that the test keeps none of what it hands over.
+    const update = (i: number) => {
+      // A manual brazier is placed or removed each time.
+      const cells = comb(3),
+        stored = i % 2 ? [row(0, 10, 'brazier', i)] : [row(20, 20, 'none', i)],
+        legacy = new Set([`${i}:900`]),
+        ground = () => 1;
+      expect(braziers.update(cells, stored, space, ground, legacy, 'ground-' + i)).toBeGreaterThan(0);
+      return {
+        kept: [cells, stored, legacy].map((held) => new WeakRef<object>(held)),
+        dropped: new WeakRef<object>(ground),
+      };
+    };
+    const updates = Array.from({ length: 40 }, (_, i) => update(i));
+    await collectGarbage();
+    // What the next update is compared with: the last ones alone, and never a ground closure.
+    expect(updates.map(({ kept }) => kept.filter((ref) => ref.deref()).length)).toEqual([...Array(39).fill(0), 3]);
+    expect(updates.filter(({ dropped }) => dropped.deref())).toHaveLength(0);
+    expect(scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry')).toHaveLength(7);
+  } finally {
     braziers.dispose();
     scene.dispose();
     engine.dispose();

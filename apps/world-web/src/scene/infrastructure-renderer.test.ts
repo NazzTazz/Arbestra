@@ -1738,3 +1738,53 @@ it('lets go of the plan arrays that new snapshots replaced', async () => {
     engine.dispose();
   }
 });
+
+it('lets go of the ground closures once the waiting layers are laid', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    renderer = new InfrastructureRenderer(scene, true),
+    village = streamedVillage(),
+    space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 });
+  // Every reading of the clock takes 10 ms: one layer exhausts a slice, the others wait.
+  let clock = 0;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 10));
+  try {
+    // The scene makes its closures anew at every update: built here so that the test keeps none of them.
+    const update = () => {
+      const { groundCellIdentity, ...options } = village.options(),
+        ground = (x: number, y: number) => village.ground(x, y),
+        identity = (x: number) => groundCellIdentity(x);
+      renderer.update(village.plan, space, ground, false, terrainRevision++, undefined, false, [], {
+        ...options,
+        groundCellIdentity: identity,
+      });
+      return { ground: new WeakRef(ground), identity: new WeakRef(identity) };
+    };
+    const first = update();
+    village.publish(false);
+    const away = update();
+    village.publish(true);
+    const back = update();
+    const collected = async () => {
+      // References made in the current turn of the event loop are kept until it ends.
+      await new Promise((resolve) => setImmediate(resolve));
+      collect();
+    };
+    await collected();
+    // Layers wait: the closures that the next slice reads the ground with are kept.
+    expect(back.ground.deref()).toBeDefined();
+    for (let slices = 0; !renderer.advance(); slices++) expect(slices).toBeLessThan(renderer.stats.generations);
+    await collected();
+    for (const [name, refs] of Object.entries({ first, away, back })) {
+      expect(refs.ground.deref(), `${name} ground`).toBeUndefined();
+      expect(refs.identity.deref(), `${name} identity`).toBeUndefined();
+    }
+  } finally {
+    now.mockRestore();
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});

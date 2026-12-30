@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -1151,6 +1153,139 @@ describe('road cells whose ground leaves and comes back', () => {
       });
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+/** Full collections, once the turns that hold the objects have ended: a WeakRef keeps its target until then, and
+ * Babylon tells of new meshes in a timer. Two: V8 may keep, at the first, what it was still compiling on. */
+async function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    collect();
+  }
+}
+
+describe('road cells edited again and again', () => {
+  it('keeps neither the queue nor the meshes growing over forty edits of cells and ground', () => {
+    // Every call to the clock takes 5 ms: new sectors are deferred, and edits find work still waiting.
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 5));
+    try {
+      withScene((scene) => {
+        const space = new WorldSpace(64, 64, { cellX: 20, cellY: 12 }),
+          world = streamedGround(),
+          surfaces = new RoadCellSurfaces(scene);
+        // Under the village and under the three sectors east of it, where the added cells go.
+        const units = [
+          ...villageUnits,
+          ...Array.from({ length: 28 }, (_, i) => `${9 + (i % 7)}:${1 + Math.floor(i / 7)}`),
+        ];
+        const update = (cells = village) => surfaces.update(cells, space, world.ground, world.options());
+        world.publish(...units);
+        update();
+        surfaces.settle();
+        const meshes = surfaces.meshes.length;
+        // Ground that each of the three sectors reads, never all of it.
+        const holes = villageUnits.filter((key) => ['4', '7', '8'].includes(key.split(':')[0]!));
+        const edits = [
+          () => world.retire(...holes),
+          () => world.publish(...holes),
+          () => world.retire(),
+          () => world.publish(...units),
+          () => world.raise('3:2'),
+        ];
+        let waited = 0;
+        for (let i = 0; i < 40; i++) {
+          edits[i % edits.length]!();
+          // A cell added in one of three sectors of its own, one time in two, and gone the next.
+          update(i % 2 ? [...village, cell(40 + 8 * (i % 3), 10, 'stone-1')] : village);
+          // The three sectors of the village and at most one of the added cell, whatever came before.
+          expect(surfaces.sectorsLeft).toBeLessThanOrEqual(4);
+          waited = Math.max(waited, surfaces.sectorsLeft);
+          if (i % 7 === 6) surfaces.advance(10);
+          if (i % 8 === 7) {
+            surfaces.settle();
+            // Nothing in the scene but what is shown: no mesh of a replaced or abandoned sector.
+            expect(scene.meshes).toHaveLength(surfaces.meshes.length);
+            expect(scene.geometries).toHaveLength(surfaces.meshes.length);
+          }
+          // At most what is shown and, for each sector, its replacement in the making.
+          expect(scene.meshes.length).toBeLessThanOrEqual(2 * (meshes + 2));
+        }
+        expect(waited).toBeGreaterThan(0);
+        world.publish(...units);
+        update([...village]);
+        surfaces.settle();
+        expect(surfaces.sectorsLeft).toBe(0);
+        expect(surfaces.meshes).toHaveLength(meshes);
+        expect(scene.meshes).toHaveLength(meshes);
+        expect(scene.geometries).toHaveLength(meshes);
+        // One per surface and one for the curbs, made once.
+        expect(scene.materials.length).toBeLessThanOrEqual(5);
+        surfaces.dispose();
+        expect(scene.meshes).toHaveLength(0);
+        expect(scene.geometries).toHaveLength(0);
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('lets go of the replaced sectors, their ground identities and the ground closures of earlier updates', async () => {
+    const engine = new NullEngine(),
+      scene = new Scene(engine),
+      surfaces = new RoadCellSurfaces(scene),
+      space = new WorldSpace(64, 64, { cellX: 20, cellY: 12 });
+    try {
+      const meshes: WeakRef<object>[] = [],
+        seen = new Set<number>();
+      // Built in a function of its own, so that the test keeps none of what it hands over.
+      const update = (i: number) => {
+        // A new identity object per cell: only a sector that read it, and the identity closure, keep it.
+        const identities = new Map<number, object>(),
+          given: WeakRef<object>[] = [],
+          identity = (x: number, y: number) => {
+            let found = identities.get(y * 64 + x);
+            if (!found) {
+              identities.set(y * 64 + x, (found = {}));
+              given.push(new WeakRef(found));
+            }
+            return found as unknown as string;
+          },
+          ground = (x: number, y: number) => relief(x, y) + (i % 2),
+          // A cell added east of the village, in a sector of its own, comes and goes.
+          cells = i % 3 ? [...village, cell(40, 10, 'stone-1')] : [...village];
+        surfaces.update(cells, space, ground, {
+          followTerrain: true,
+          groundIdentity: 'publication-' + i,
+          groundCellIdentity: identity,
+        });
+        // One time in two, the replacement is still in the making when the next one comes.
+        if (i % 2) surfaces.settle();
+        for (const mesh of scene.meshes)
+          if (!seen.has(mesh.uniqueId)) {
+            seen.add(mesh.uniqueId);
+            meshes.push(new WeakRef(mesh));
+          }
+        return { given, closures: [ground, identity].map((held) => new WeakRef<object>(held)) };
+      };
+      const updates = Array.from({ length: 40 }, (_, i) => update(i));
+      await collectGarbage();
+      const alive = (refs: WeakRef<object>[]) => refs.filter((ref) => ref.deref()).length;
+      expect(meshes.length).toBeGreaterThan(100);
+      expect(alive(meshes)).toBe(surfaces.meshes.length);
+      // The slices to come read the ground with the closures of the last update, and no other.
+      expect(updates.map(({ closures }) => alive(closures))).toEqual([...Array(39).fill(0), 2]);
+      // The sectors drawn know the identities of the last update; those of the others went with their sectors.
+      expect(updates.slice(0, -1).map(({ given }) => alive(given))).toEqual(Array(39).fill(0));
+      expect(alive(updates.at(-1)!.given)).toBeGreaterThan(0);
+    } finally {
+      surfaces.dispose();
+      scene.dispose();
+      engine.dispose();
     }
   });
 });
