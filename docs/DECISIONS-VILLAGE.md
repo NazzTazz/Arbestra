@@ -253,7 +253,7 @@ Décisions recopiées mot pour mot depuis les specs livrées, avant leur retrait
 
 **2026-10-02**, [SPEC-SOL-2026-10-02-CLOTURE-RECOLTE-BOIS](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-SOL-2026-10-02-CLOTURE-RECOLTE-BOIS.md)
 
-- **Arbitrages B2 fermés le 2 octobre 2026.** Tristan valide la portée de 8 cases et le défrichage pendant des missions, avec conservation des lots déjà réservés. Défrichage public, instantané, sans gain, à ≤10 % ; les missions existantes se terminent normalement. (l. 7) *Remplacée par : docs/SPEC-BOIS-ARBRE-UNITE.md (portée 16, plus de seuil)*
+- **Arbitrages B2 fermés le 2 octobre 2026.** Tristan valide la portée de 8 cases et le défrichage pendant des missions, avec conservation des lots déjà réservés. Défrichage public, instantané, sans gain, à ≤10 % ; les missions existantes se terminent normalement. (l. 7) *Remplacée par : docs/SPEC-BOIS-ARBRE-UNITE.md (portée 16, plus de seuil), puis docs/SPEC-BOIS-REPOUSSE-2026-12-29.md (coupe à 16, retrait à 8)*
 - Défrichage validé : instantané, sans gain de bois, disponible seulement à ≤10 %, arrêt durable de repousse ; case inutilisée rebloquée si repousse >10 %. (l. 112) *Remplacée par : docs/SPEC-BOIS-ARBRE-UNITE.md*
 - Confirmation suivante : honorer les lots réservés pendant/après le défrichage est validé. Conserver le bois engagé dans les missions jusqu'à leur livraison ; supprimer uniquement le reliquat non engagé et arrêter toute repousse. (l. 126) *Remplacée par : docs/SPEC-BOIS-ARBRE-UNITE.md*
 

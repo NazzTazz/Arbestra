@@ -1,6 +1,6 @@
 # Bois : l'arbre comme unité de récolte
 
-> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.29.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [économie](architecture/economy.md).
+> **Document figé** le 29 décembre 2026 : livré avec `alpha-2026.10.29.1`. Il explique les choix de l’époque ; ses statuts et ses chiffres peuvent être périmés. État actuel : [économie](architecture/economy.md). « Repousse : aucune » est remplacé par [la repousse du bois](SPEC-BOIS-REPOUSSE-2026-12-29.md).
 
 Date : 28 octobre 2026. Base : `wip/v2-commandes-bornees`, `5203f2c`.
 
