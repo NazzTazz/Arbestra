@@ -1014,7 +1014,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     expect(after).not.toBeNull();
   });
 
-  it('refuses a building footprint that invalidates the swept width of an engaged fine route', async () => {
+  it('lets a building footprint cut the swept width of an engaged fine route (Tristan, 30 December)', async () => {
     const path = [
       { cellX: 8, cellY: 7 },
       { cellX: 9.5, cellY: 7 },
@@ -1060,13 +1060,15 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
         return (error as { code: string }).code;
       }
     });
-    expect(outcome).toBe('ENGAGED_PASSAGE');
+    // The way of an expedition forbids no work: neither a road or a terrain edit, nor a building.
+    expect(outcome).toBe('allowed');
     const resources = await db
       .selectFrom('villageResources')
       .selectAll()
       .where('worldId', '=', world)
       .orderBy('resourceCode')
       .execute();
+    // The way no longer comes first: this village only lacks the price of the house.
     await expect(
       constructBuildingArea(
         db,
@@ -1078,7 +1080,7 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
         [{ cellX: 10, cellY: 8 }],
         null,
       ),
-    ).rejects.toMatchObject({ code: 'ENGAGED_PASSAGE' });
+    ).rejects.toMatchObject({ code: 'INSUFFICIENT_RESOURCES' });
     expect(
       await db
         .selectFrom('worldCellOccupancies')

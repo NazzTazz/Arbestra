@@ -687,25 +687,21 @@ describe.sequential('an expedition that sleeps on the way', () => {
     expect(await stock(traveller)).toMatchObject(FULL);
   });
 
-  it('no longer forbids building across its way once it stopped at a neighbour', async () => {
-    const id = await depart(traveller, { stopAtNeighbours: true }),
-      paths = () => db.transaction().execute((tx) => worldActivePaths(tx, world));
-    expect(await paths()).toHaveLength(1);
-    const place = () =>
-      constructBuildingArea(
-        db,
-        traveller.account,
-        slug,
-        traveller.village,
-        'dwelling',
-        { cellX: 10, cellY: 8 },
-        [{ cellX: 10, cellY: 8 }],
-        null,
-      );
-    await expect(place()).rejects.toMatchObject({ code: 'ENGAGED_PASSAGE' });
-    await reach(traveller, (await visitOf(id))!.arrivesAt);
-    expect(await paths()).toEqual([]);
-    await place();
+  it('forbids no work across its way, before its stop at a neighbour either (Tristan, 30 December)', async () => {
+    const id = await depart(traveller, { stopAtNeighbours: true });
+    expect((await visitOf(id))!.status).toBe('planned');
+    // What roads, braziers and terrain edits read: the convoys of the world, no expedition.
+    expect(await db.transaction().execute((tx) => worldActivePaths(tx, world))).toEqual([]);
+    await constructBuildingArea(
+      db,
+      traveller.account,
+      slug,
+      traveller.village,
+      'dwelling',
+      { cellX: 10, cellY: 8 },
+      [{ cellX: 10, cellY: 8 }],
+      null,
+    );
   });
 });
 

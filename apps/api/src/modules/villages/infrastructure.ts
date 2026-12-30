@@ -1,4 +1,3 @@
-import { neverStopped } from '../science/visits.js';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import {
   pathPassageIntersectsBox,
@@ -36,26 +35,20 @@ export async function factoryCapability(db: Kysely<Database>, worldId: string) {
       ?.enabled ?? false
   );
 }
-/** Persisted paths of the trips in progress of the world that no work may cut:
- * convoys and science, whose route the server keeps, unless the traveller stopped at a neighbour. A village trip (garden, wood,
- * stone) has none: the browser draws it, and building across it is allowed
- * (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md §4.4). */
+/** Persisted paths of the trips in progress of the world that no work may cut: convoys.
+ * An expedition forbids nothing across its way: following a smoke brings it beside the hall of a
+ * neighbour, whose works it would hold up for the whole journey (Tristan, 30 December; a camp
+ * already let go of it, 29 December). A village trip (garden, wood, stone) has no path: the
+ * browser draws it (docs/SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md §4.4). */
 export async function worldActivePaths(tx: Transaction<Database>, worldId: string) {
   // Read persisted trips without locking another village after the local one.
-  const science = await tx
-    .selectFrom('scienceActivities')
-    .select('pathCells')
-    .where('worldId', '=', worldId)
-    .where('status', '=', 'in-progress')
-    .where(neverStopped)
-    .execute();
   const trades = await tx
     .selectFrom('tradeJourneys')
     .select('path')
     .where('worldId', '=', worldId)
     .where('returnsAt', '>', sql<Date>`statement_timestamp()`)
     .execute();
-  return [...science.map((p) => p.pathCells), ...trades.map((p) => p.path)];
+  return trades.map((p) => p.path);
 }
 /** Accessories shown on the anchors of each village's road cells (stored, and
  * automatic braziers not suppressed), as legacy equipment at their vertex.
