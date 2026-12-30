@@ -108,7 +108,8 @@ function mathematicsPlatform(parent: Mesh, kit: TimberThatch, level: number) {
     height = steps * stepHeight;
   const stoneLength = CAMPUS_SUBCELL_UNITS,
     wallThickness = stoneLength / 2,
-    joint = HALL_RECIPE.module.joint;
+    // Distant models close their joints: thinner than a pixel there, an open one draws a dashed line.
+    joint = kit.lod ? 0 : HALL_RECIPE.module.joint;
   const parts: BuildingGeometry[] = [];
   const block = (name: string, x: number, y: number, z: number, w: number, h: number, d: number) => {
     const mesh = new BuildingGeometry(name, stoneBlockGeometry(h, w, d));

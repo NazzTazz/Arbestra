@@ -123,6 +123,34 @@ it('keeps both phases inside four cells and releases owned resources while prese
         expect(scene.materials).toEqual(sharedMaterials);
         expect(scene.textures).toEqual(sharedTextures);
       }
+    // Distant models (ticket 165): no mortar joint is left open. The paint runs across a course line and across the
+    // end of a stone, the arch is still empty, and closing the joints left no degenerate face.
+    for (const lod of [1, 2] as const) {
+      kit.lod = lod;
+      const root = new Mesh('workshop', scene);
+      buildStonemason(root, kit, 'finished');
+      const meshes = root.getChildMeshes().filter((m) => m.getTotalVertices() > 0);
+      for (const mesh of meshes) {
+        mesh.computeWorldMatrix(true);
+        expect(mesh.getVerticesData('normal')!.every(Number.isFinite)).toBe(true);
+        expect(mesh.getVerticesData('position')!.every(Number.isFinite)).toBe(true);
+      }
+      const tag = meshes.find((mesh) => mesh.name === 'stonemason-perlin-tag')!;
+      const paintedAt = (x: number, y: number) =>
+        scene.pickWithRay(new Ray(new Vector3(x, y, 2.1), new Vector3(0, 0, -1), 0.3), (mesh) => mesh === tag)?.hit;
+      expect(paintedAt(-1.75, 0.07)).toBe(true);
+      expect(paintedAt(-1.75, 0.14)).toBe(true);
+      expect(paintedAt(-1.54, 0.07)).toBe(true);
+      const throughSide = (y: number) =>
+        scene.pickWithRay(
+          new Ray(new Vector3(2.2, y, 0.83), new Vector3(-1, 0, 0), 0.65),
+          (mesh) => mesh.material === kit.stone,
+        )?.hit;
+      expect(throughSide(1.3)).toBe(false);
+      expect(throughSide(1.9)).toBe(true);
+      root.dispose(false, false);
+    }
+    kit.lod = 0;
     expect(vertices[4]).toBeGreaterThan(vertices[0]!);
   } finally {
     scene.dispose();

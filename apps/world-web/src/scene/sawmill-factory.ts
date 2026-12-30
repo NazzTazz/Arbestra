@@ -127,7 +127,7 @@ class Carpentry {
     this.add(piece, [shade, shade, shade], this.kit.stone);
   }
 
-  /** Staggered courses along x or z; one block a course on distant models. */
+  /** Staggered courses along x or z; one block a course on distant models, with no joint left open between two. */
   wall(
     name: string,
     axis: 'x' | 'z',
@@ -142,12 +142,13 @@ class Carpentry {
       while (start < hi - 0.02) {
         const end = this.kit.lod ? hi : Math.min(hi, start + (start === lo && row % 2 ? 0.14 : 0.28)),
           middle = (start + end) / 2,
-          length = end - start - JOINT,
+          joint = this.kit.lod ? 0 : JOINT,
+          length = end - start - joint,
           seed = row * 17 + middle * 31,
           deep = thickness + jitter(seed) * 0.004;
         if (length > 0.026) {
-          if (axis === 'x') this.stone(name, [middle, y, fixed], length, COURSE - JOINT, deep, seed);
-          else this.stone(name, [fixed, y, middle], deep, COURSE - JOINT, length, seed);
+          if (axis === 'x') this.stone(name, [middle, y, fixed], length, COURSE - joint, deep, seed);
+          else this.stone(name, [fixed, y, middle], deep, COURSE - joint, length, seed);
         }
         start = end;
       }

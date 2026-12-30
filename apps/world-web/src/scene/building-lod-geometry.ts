@@ -3,7 +3,13 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { Stone } from './building-plan';
 
-/** Offline only: fill subpixel mortar joints, never an opening or a module join. */
+/**
+ * Offline only: fill subpixel mortar joints, never an opening or a module join.
+ * The stones of a course become one block; a course does not merge with the next one, whose ends
+ * differ where two walls cross at a corner. Each block then takes back the joint its stones had
+ * given up around them, so that courses touch: a joint is 0.14 pixel wide at the distance where
+ * these models take over, and an open one drew a dashed light line across the wall (ticket 165).
+ */
 export function simplifyMasonry(stones: readonly Stone[], joint: number): Stone[] {
   const merge = (input: readonly Stone[], vertical: boolean) => {
     const groups = new Map<string, Stone[]>();
@@ -46,7 +52,12 @@ export function simplifyMasonry(stones: readonly Stone[], joint: number): Stone[
     }
     return result;
   };
-  return merge(merge(stones, false), true);
+  return merge(merge(stones, false), true).map((stone) => ({
+    ...stone,
+    length: stone.length + joint,
+    height: stone.height + joint,
+    thickness: stone.thickness + joint,
+  }));
 }
 
 /** Texture slots of the factory materials (StandardMaterial). */
