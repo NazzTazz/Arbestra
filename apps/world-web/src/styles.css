@@ -3178,6 +3178,70 @@ button {
   cursor: pointer;
 }
 
+/* Region view: a chevron on each edge scrolls the map. */
+.region-edge {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 44px;
+  padding: 0;
+  color: #f0e6c0;
+  background: rgb(12 24 18 / 45%);
+  border: 0;
+  cursor: pointer;
+  opacity: 0.65;
+  touch-action: none;
+  user-select: none;
+  transition: opacity 0.15s;
+}
+.region-edge:is(:hover, :active, :focus-visible) {
+  opacity: 1;
+}
+.region-edge svg {
+  width: 40px;
+  height: 21px;
+}
+.region-edge path {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.region-edge:is(.is-up, .is-down) {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.region-edge:is(.is-left, .is-right) {
+  top: 50%;
+  width: 44px;
+  height: 132px;
+  transform: translateY(-50%);
+}
+.region-edge:is(.is-left, .is-right) svg {
+  width: 21px;
+  height: 40px;
+}
+.region-edge.is-up {
+  top: 0;
+  border-radius: 0 0 22px 22px;
+}
+.region-edge.is-down {
+  /* On the resource bar. */
+  bottom: calc(38px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+}
+.region-edge.is-left {
+  left: 0;
+  border-radius: 0 22px 22px 0;
+}
+.region-edge.is-right {
+  right: 0;
+  border-radius: 22px 0 0 22px;
+}
+
 /* Region view: the compass of the two equators. */
 .region-compass {
   position: absolute;

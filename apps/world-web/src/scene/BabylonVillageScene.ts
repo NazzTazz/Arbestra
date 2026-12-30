@@ -145,6 +145,7 @@ import { LongPress, treesAlongSegment, type GestureTree } from './wood-gesture';
 import { VillageRoads } from './village-roads';
 import { setSceneNight, VillageBraziers } from './village-braziers';
 import { setBuildingLodReferenceScaling } from './building-lod-settings';
+import { edgeStep, regionPan, VILLAGE_PAN, type PanEdge } from './region-pan';
 import { CameraMotion } from './camera-motion';
 import { cellKey, cellsAlongSegment, type AreaPreview, type Cell } from './construction-selection';
 import { gardenTileStage } from './tile-appearance';
@@ -1513,7 +1514,7 @@ export class BabylonVillageScene {
     this.#camera.upperRadiusLimit = 680;
     this.#camera.lowerBetaLimit = 0.05;
     this.#camera.upperBetaLimit = 0.95;
-    this.#camera.panningSensibility = 105;
+    this.#camera.panningSensibility = VILLAGE_PAN.sensibility;
     this.#camera.panningAxis = new Vector3(1, 0, 1);
     this.#camera.wheelDeltaPercentage = 0.008;
     this.#camera.pinchDeltaPercentage = 0.008;
@@ -1859,6 +1860,7 @@ export class BabylonVillageScene {
           this.#followGround(now);
           this.#wrapCamera();
           if (!this.#arrival && !this.#inhabitantCamera.active) this.#updateCameraProfile();
+          this.#updatePan(now);
           this.#updateViewMode();
           if (import.meta.env.DEV && this.#space) {
             const target = this.#space.inverse(this.#camera.target.x, this.#camera.target.z);
@@ -2743,6 +2745,35 @@ export class BabylonVillageScene {
   public watchCompass(listener: ((reading: CompassReading) => void) | null): void {
     this.#compass = listener;
     this.#compassReading = null;
+  }
+  #edge: { towards: PanEdge; at: number; steppedAt: number } | null = null;
+  /** Scrolls the region view towards an edge, until told null. */
+  public panRegion(towards: PanEdge | null): void {
+    const now = performance.now();
+    if (!towards) this.#edge = null;
+    else if (this.#edge?.towards !== towards) this.#edge = { towards, at: now, steppedAt: now };
+  }
+  /** Region view: the ground follows the pointer, and the held edge scrolls. The village view keeps its own. O(1). */
+  #updatePan(now: number): void {
+    const camera = this.#camera,
+      region = this.#mode === 'region',
+      pan = region
+        ? regionPan(camera, this.#engine.getRenderHeight() * this.#engine.getHardwareScalingLevel())
+        : VILLAGE_PAN;
+    camera.panningSensibility = pan.sensibility;
+    camera.panningInertia = pan.inertia;
+    camera.panningAxis.z = pan.depth;
+    const edge = this.#edge;
+    if (!edge) return;
+    if (!region || this.#transition.active || this.#flyover || this.#arrival) {
+      this.#edge = null;
+      return;
+    }
+    this.#cameraFocus = null;
+    const step = edgeStep(edge.towards, camera, now - edge.at, now - edge.steppedAt);
+    edge.steppedAt = now;
+    camera.target.x += step.x;
+    camera.target.z += step.z;
   }
   #updateCompass(): void {
     if (!this.#compass || !this.#space) return;

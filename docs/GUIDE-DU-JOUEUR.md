@@ -23,7 +23,7 @@ Un bon début : récolter les jardins, désigner des arbres et de la pierre, pui
   - **Constructions** : bâtir, améliorer, tracer des routes, modeler le terrain, détruire ;
   - **Population** : nourrir, faire se reposer, relever les habitants ;
   - **Exploitation** : récolter, couper, extraire, fabriquer, ouvrir le marché.
-- **Caméra** : en Vue libre, glisser au clic gauche tourne la vue, au clic droit la déplace, et la molette zoome. Quand un outil se sert du clic, gardez Espace enfoncé pour bouger la caméra. Au doigt, deux doigts pour zoomer et déplacer.
+- **Caméra** : en Vue libre, glisser au clic gauche tourne la vue, au clic droit la déplace, et la molette zoome. Quand un outil se sert du clic, gardez Espace enfoncé pour bouger la caméra. Au doigt, deux doigts pour zoomer et déplacer. En vue région, la carte suit le pointeur ; les chevrons des quatre bords la font aussi défiler, au survol de la souris ou sous un doigt maintenu.
 - **Touches** : B ouvre ou quitte Constructions, R tourne un bâtiment à poser, V lance un survol, Échap annule ou ferme.
 - **Jour et nuit** : le soleil fait son tour en 12 heures réelles. En Vue libre, menu déplié, une réglette montre le village à une autre heure ; elle ne change que l'éclairage affiché.
 
