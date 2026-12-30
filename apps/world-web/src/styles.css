@@ -3103,7 +3103,7 @@ button {
 }
 .travel-gifts {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.3rem;
   min-width: 0;
   margin: 0;
@@ -3132,7 +3132,16 @@ button {
 }
 .travel-gift .building-thumbnail {
   width: 100%;
-  height: 36px;
+  height: 64px;
+}
+.travel-nothing {
+  width: 36px;
+  height: 64px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.7;
 }
 .travel-options .travel-stop {
   display: flex;

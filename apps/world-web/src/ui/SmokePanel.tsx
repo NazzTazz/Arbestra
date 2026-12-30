@@ -31,8 +31,7 @@ export function SmokePanel({
       </button>
       <CartographerLine
         offer={offer}
-        invitation="Un cartographe peut aller voir. Personne ne sait si c’est loin."
-        action="Suivre la fumée"
+        action="Explorer la zone"
         options={options}
         pending={pending}
         onSend={onSend}

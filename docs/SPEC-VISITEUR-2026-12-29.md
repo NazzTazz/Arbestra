@@ -39,7 +39,7 @@ Le reste de cette page est **proposé**.
 
 ### Le voyageur
 
-1. À l'envoi, une case cochée d'avance : **« S'arrêter chez les voisins »**. Elle annonce le retard possible, 48 heures au plus.
+1. À l'envoi, une case cochée d'avance : **« Camper chez les voisins (48 h max) »** (libellé de Tristan, 31 décembre). L'offrande se choisit dessous, sur deux colonnes : rien et carottes, puis bois et pierre, bruts et taillés.
    Une **offrande** facultative : une seule ressource, choisie parmi les icônes du marché, toujours 200 unités ; sinon rien. Et **20 carottes de route**, embarquées d'office. Le tout est pris dans son stock au départ (décision de Tristan, 30 décembre ; avant, quantités libres jusqu'à 200 et 50). Une ressource dont le stock est insuffisant est grisée ; avec moins de 20 carottes, il part avec ce qu'il y a. Une offrande de carottes demande donc 220 carottes.
 2. Si le trajet aller passe à 16 cases ou moins d'un bâtiment d'un autre joueur, le cartographe y campe. Un seul arrêt par expédition, chez le premier village rencontré.
 3. Le joueur sait que son cartographe campe quelque part, sans savoir chez qui. Il peut le rappeler à tout moment.
@@ -97,7 +97,7 @@ L'échantillon est petit, mais il va dans le même sens : **les courtes sorties 
 
 Limites : seuls les bâtiments encore debout sont comptés ; les villages ont des constructions jusqu'à une centaine de cases de leur mairie, donc un camp se place près du bâtiment croisé, pas près de la mairie.
 
-**Proposé pour provoquer la rencontre** : l'Oracle signale une fumée. « On voit de la fumée vers l'est. Quelqu'un fait cuire quelque chose, ou brûle sa maison. » Le joueur peut envoyer un cartographe **« Suivre la fumée »** : il va vers le voisin le plus proche qu'il n'a pas encore rencontré. Le joueur n'en connaît que la direction, jamais les coordonnées. Géographie 2 est nécessaire, comme pour toute reconnaissance aujourd'hui.
+**Proposé pour provoquer la rencontre** : l'Oracle signale une fumée. « On voit de la fumée vers l'est. Quelqu'un fait cuire quelque chose, ou brûle sa maison. » Le joueur peut envoyer un cartographe, par le bouton **« Explorer la zone »** : il va vers le voisin le plus proche qu'il n'a pas encore rencontré. Le joueur n'en connaît que la direction, jamais les coordonnées. Géographie 2 est nécessaire, comme pour toute reconnaissance aujourd'hui.
 
 **Validé par Tristan le 29 décembre (tranche 4)** :
 
@@ -137,7 +137,7 @@ Une PR par tranche. Rien ne change pour les joueurs avant la tranche 3 : le serv
 1. **Serveur, le voyage** : table des visites, offrande débitée au départ et rapportée, choix de l'arrêt, camp de 48 heures, rappel. Preuves : conservation des ressources, aucun cartographe bloqué.
    **Suite du voyage** : étapes de sommeil, carottes de route, constructions débloquées. Demandées par le client elles aussi (`restOnTheWay`), donc sans effet avant la tranche 3.
 2. **Serveur, l'accueil** : héberger, offrir un repas, laisser repartir ; retour avancé par une tâche du village voyageur ; visite publiée chez l'hôte sans l'origine. Le passage reste enregistré quand l'hôte était absent. Preuves : réponse et rappel simultanés, deux réponses simultanées, maison démolie.
-3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « S'arrêter chez les voisins », choix de l'offrande et des carottes, étapes, récits, message du Grimoire à l'hôte absent. Recette de Tristan avec deux comptes, textes compris. Côté serveur, elle ajoute le lieu raconté pendant le repas et le récit du retour.
+3. **Ce que l'on voit** : tente et personnage, repère, fiche du visiteur, case « Camper chez les voisins », choix de l'offrande et des carottes, étapes, récits, message du Grimoire à l'hôte absent. Recette de Tristan avec deux comptes, textes compris. Côté serveur, elle ajoute le lieu raconté pendant le repas et le récit du retour.
 4. **Suivre la fumée** : l'indice de l'Oracle et l'envoi vers le voisin inconnu le plus proche.
 5. **Comparer les cartes**, après les premiers retours.
 
