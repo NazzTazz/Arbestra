@@ -49,7 +49,7 @@ const trees = (canvas: Locator) =>
   );
 
 /** A grove of three whole trees near the village, on a cell that has none. */
-async function plantGrove() {
+async function plantGrove(at = cell) {
   await resetE2eState();
   const db = createDatabase(testDatabaseUrl());
   try {
@@ -57,8 +57,8 @@ async function plantGrove() {
       .selectFrom('worldCellOccupancies')
       .select('featureId')
       .where('worldId', '=', DEVELOPMENT_IDS.world)
-      .where('cellX', '=', cell.cellX)
-      .where('cellY', '=', cell.cellY)
+      .where('cellX', '=', at.cellX)
+      .where('cellY', '=', at.cellY)
       .executeTakeFirst();
     expect(existing).toBeUndefined();
     featureId = randomUUID();
@@ -79,7 +79,7 @@ async function plantGrove() {
       .values({
         worldId: DEVELOPMENT_IDS.world,
         featureId,
-        ...cell,
+        ...at,
         initialAmount: 1500,
         remainingAmount: 1500,
         reservedAmount: 0,
@@ -90,7 +90,7 @@ async function plantGrove() {
       .execute();
     await db
       .insertInto('worldCellOccupancies')
-      .values({ worldId: DEVELOPMENT_IDS.world, ...cell, featureId, buildingId: null, role: 'body' })
+      .values({ worldId: DEVELOPMENT_IDS.world, ...at, featureId, buildingId: null, role: 'body' })
       .execute();
   } finally {
     await db.destroy();
@@ -98,11 +98,11 @@ async function plantGrove() {
 }
 
 /** Moves the camera to the grove; its trees, once all three are in view. */
-async function showGrove(canvas: Locator) {
+async function showGrove(canvas: Locator, at = cell) {
   await canvas.evaluate(
     (element, target) =>
       (element as unknown as { arbestraFocusCell: (c: typeof target) => void }).arbestraFocusCell(target),
-    cell,
+    at,
   );
   const ours = async () => (await trees(canvas)).filter((t) => t.featureId === featureId);
   await expect
@@ -173,7 +173,7 @@ test('un glissé en défrichage met les arbres en file en rouge, « Annuler » l
   await page.screenshot({ path: test.info().outputPath('wood-gesture-cancelled.png') });
 });
 
-test('le temps seul change une souche en plant et un tronc abandonné en mélasse', async ({ page, isMobile }) => {
+test('le temps seul change une souche en plant et un tronc abandonné en tronc pourri', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Même scène et même horloge au toucher.');
   await plantGrove();
   const canvas = await openVillage(page);
@@ -222,4 +222,35 @@ test('le temps seul change une souche en plant et un tronc abandonné en mélass
   await expect(page.getByText(/jeune plant · adulte le/)).toBeVisible();
   await expect(page.getByText(/tronc pourri · adulte le/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('wood-stages.png') });
+});
+
+test('un arbre trop loin ouvre sa fiche au clic, jamais au glissé', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Même règle au toucher.');
+  // Known land around the village, beyond the 16 cells of the cut.
+  const away = { cellX: 1050, cellY: 517 };
+  await plantGrove(away);
+  const canvas = await openVillage(page);
+  await chooseMode(page, 'Exploitation');
+  await page.getByRole('button', { name: 'Bois brut', exact: true }).click();
+  const ours = await showGrove(canvas, away);
+  const box = (await canvas.boundingBox())!,
+    at = (t: { x: number; y: number }) => [box.x + t.x * box.width, box.y + t.y * box.height] as const;
+  const intents: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('harvest-intents')) intents.push(r.url());
+  });
+  const sheet = page.getByText('C’est trop loin. Il faut Géographie 1');
+
+  const [first, , last] = await ours();
+  await page.mouse.move(...at(first!));
+  await page.mouse.down();
+  await page.mouse.move(...at(last!), { steps: 12 });
+  await page.mouse.up();
+  await expect(page.getByText('Trop loin', { exact: true })).toHaveCount(1);
+  await page.waitForTimeout(500);
+  await expect(sheet).toBeHidden();
+
+  await page.mouse.click(...at((await ours())[0]!));
+  await expect(sheet).toBeVisible();
+  expect(intents).toEqual([]);
 });

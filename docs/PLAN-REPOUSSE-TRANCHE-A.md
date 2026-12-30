@@ -18,11 +18,11 @@ Le plan applique ces choix par défaut ; aucun ne bloque le lot 0.
 
 | Point | Par défaut |
 |---|---|
-| Retirer une mélasse | Permis, comme proposé dans la spec |
+| Retirer un tronc pourri | Permis, comme proposé dans la spec |
 | Ordre « défricher » sur un arbre qui portait du bois, a été épuisé puis a repoussé avant son retrait | Il est recoupé, puis retiré (lecture littérale) |
 | Mesure des 8 cases | Depuis la case du bosquet, pas depuis chaque arbre |
 | Demandes tombées dans le Grimoire | 30 jours, 64 lignes ; texte à valider |
-| Aspect de la mélasse | À valider en recette |
+| Aspect du tronc pourri | À valider en recette |
 | Onglets restés ouverts à la livraison | Annoncer un rechargement |
 
 Le plan et la contre-lecture sont en anglais, pour servir tels quels de consigne aux agents.
@@ -435,7 +435,7 @@ Also select `designations` (537). Compute the plan at the lot's deadline `throug
   - Generation >= 1: variant, stump piece and yaw from FNV-1a of `featureId:treeIndex:shownGeneration`. Position and per-slot scale never change.
   - `woodlandSignature(feature, at)` adds the non-zero shown generations and the flags "has rotten", "has young tree".
 - `grove-instances.ts`: optional refs `mush`, `sapling`, `shrub`, allocated only when a flag asks. `rotten` shows puddle and stump; `sapling` and `shrub` hide the stump. `key` includes the state. `#groveWrites` must use the `instances.writes` delta, not `touched.length / 3` (BVS ~3629).
-- **Puddle**: procedural piece `melasse` in `treePieceData`: a flat fan of 12 to 16 points with constant radii, along the trunk axis, half-width 0.3 to 0.4, just above ground, length from `trunk`. No halo, no collision.
+- **Puddle**: procedural piece `tronc-pourri` in `treePieceData`: a flat fan of 12 to 16 points with constant radii, along the trunk axis, half-width 0.3 to 0.4, just above ground, length from `trunk`. No halo, no collision.
 - NEW `grove-stages.ts`: `id -> next deadline` map plus the minimum. Per frame: one comparison. When due, at most 4 groves per frame, first in first out. Compare absolute times; a `setTimeout` of 28 days overflows its 32-bit limit. Fed on grove build, update and disposal.
 - `terrain-renderer.ts`: NEW `refreshWoodland(feature)` re-signs one unit through the existing path (~640-654) and rebuilds only if the signature changed, else `onWoodlandUnchanged`.
 - After a transition: refresh the grove, reset `#resourceOverlayAt`, call NEW `onWoodStage(featureId)` if its sheet is open.

@@ -72,7 +72,8 @@ Tout se passe en mode Exploitation, onglet **Exploiter** : choisissez Jardins, B
 - **Un tronc abandonné pourrit.** Trois jours après la dernière coupe, son bois est perdu pour tout le monde. Deux jours plus tard, il ne reste que la souche, et la repousse commence. Un nouveau lot fait repartir les trois jours ; un ordre qui attend encore n'y change rien.
 - La fiche du bosquet donne l'étape de chaque arbre, le jour où un tronc pourrira et celui où un arbre sera adulte.
 - Un **appui long** bascule entre **coupe** et **défrichage**. Le défrichage prend le bois, puis retire la souche : un habitant, une minute par souche. Il retire aussi les troncs pourris, les plants et les arbustes. **Rien ne repousse à cet endroit.**
-- On coupe jusqu'à 16 cases d'un bâtiment du village, mais on ne défriche que jusqu'à 8 cases.
+- On coupe jusqu'à 16 cases d'un bâtiment du village, mais on ne défriche que jusqu'à 8 cases. Sans cercle au pied, un arbre est hors d'atteinte.
+- En coupe, un **cercle bleu** marque un arbre trop loin : il faut d'abord qu'un cartographe relève le lieu (Géographie 1). Touchez-le pour l'y envoyer.
 - Un plant ou un arbuste promis au défrichage qui devient adulte avant l'arrivée des habitants reste debout. Le Grimoire le signale, comme un tronc qui a pourri avant d'être fini.
 - Pour construire sur une case boisée, il faut la défricher entièrement.
 - « Annuler » reste affiché 15 secondes après le geste.
