@@ -199,7 +199,12 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 - **Objectif (Tristan, 31 décembre)** : l'atelier reste fluide sur un PC personnel ordinaire. Les trajets ne se calculent qu'à une modification de la place, jamais à chaque image ; ce calcul est encore à alléger.
 - **Envisagé** : l'atelier s'ouvre dans une fenêtre par-dessus le jeu. **Proposé** : le rendu du village est alors en pause, pour ne pas dessiner deux scènes 3D à la fois.
 
-**État (31 décembre)** : le format, les refus, la règle de passage, les trajets et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un premier essai à manipuler est dans le banc de développement ([places.ts](../apps/world-web/bench/places.ts), `/bench/places.html`). Rien n'est encore enregistré, achetable ni posable en jeu, et le serveur n'appelle pas encore la règle. À vérifier avant la pose en jeu : la navigation du village accepte-t-elle un passage d'un seul carreau ?
+**État (31 décembre)** : le format, les refus, la règle de passage, les trajets et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un premier essai à manipuler est dans le banc de développement ([places.ts](../apps/world-web/bench/places.ts), `/bench/places.html`). Rien n'est encore enregistré, achetable ni posable en jeu, et le serveur n'appelle pas encore la règle. À régler avant la pose en jeu : la navigation, ci-dessous.
+
+**Navigation, essai du 31 décembre** (vrais calculs, place 3 × 3 qui ferme un couloir, murs de haies et 180 places au hasard) :
+
+- **Trajets de village** (`village-search.ts`) : un passage d'un seul carreau est trouvé partout. Mais un mur de haies complet est traversé aussi : l'accessoire est comparé à un point, sans la largeur du villageois (1/16), qui passe dans la jointure de deux accessoires collés. Avec cette largeur ajoutée à l'essai, le mur bloque et toutes les places acceptées par la règle restent traversables. **Proposé** : cette correction, avant toute pose.
+- **Trajets entre villages** (`grid-route.ts`) : ils vont en ligne droite d'un centre de case au suivant. Un accessoire sur cette ligne ferme le pas : la grande place à fontaine n'est pas traversée, et 0 à 33 places au hasard sur 60 le sont selon leur densité (essai qui reproduit la règle du pas). **Ouvert** : contourner la place, ou la traverser finement.
 
 ### 6.3 Partager et dériver
 
