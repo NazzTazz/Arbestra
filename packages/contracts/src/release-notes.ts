@@ -12,6 +12,28 @@ import type { Release } from './releases.js';
  */
 export const RELEASE_NOTES: readonly Release[] = [
   {
+    id: 'alpha-2026.12.31.1',
+    date: '2026-12-31',
+    items: [
+      {
+        title: 'Un toit bleu pour tout le monde',
+        text: 'Votre hôtel de ville devient une maison commune, avec un porche et des bancs. Vous ne pourrez plus dire que vous ne l’aviez pas vue.',
+      },
+      {
+        title: 'Laissez-le finir sa nuit',
+        text: 'Aucun cartographe debout ? Donnez votre ordre quand même : le premier réveillé partira. Je me charge de le secouer. Doucement.',
+      },
+      {
+        title: 'Un sac plus vite fait',
+        text: 'Choisissez l’offrande, ou rien, et le sac est prêt, carottes comprises. Puis touchez « Explorer la zone ». La fumée, elle, n’attendra pas.',
+      },
+      {
+        title: 'Le monde se pousse du bout du doigt',
+        text: 'En prenant de la hauteur, vous trouverez une flèche sur chaque bord : la carte défile. Enfin, il me semble.',
+      },
+    ],
+  },
+  {
     id: 'alpha-2026.12.30.1',
     date: '2026-12-30',
     items: [
