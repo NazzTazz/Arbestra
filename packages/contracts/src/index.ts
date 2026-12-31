@@ -3,6 +3,7 @@ export * from './admin.js';
 export * from './auth.js';
 export * from './releases.js';
 export * from './release-notes.js';
+export * from './energy.js';
 export * from './villages.js';
 export * from './village-sync.js';
 export * from './travel-paths.js';

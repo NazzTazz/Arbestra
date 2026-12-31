@@ -159,7 +159,8 @@ function recipeKey(plan: BuildingPlan, phase: string): string | null {
           : 'dwelling';
   const key = code + '-' + plan.recipe.levels + '-' + phase;
   return buildingAssets[key] &&
-    plan.recipe.entrance.face === (code === 'town-hall' ? '-x' : '-z') &&
+    // The hall is symmetrical on its lot: its model is turned round for the other face.
+    (code === 'town-hall' ? plan.recipe.entrance.face.endsWith('x') : plan.recipe.entrance.face === '-z') &&
     !plan.murets.length &&
     (plan.phase !== 'works' || plan.sourceLevels === Math.max(0, plan.recipe.levels - 1))
     ? key
@@ -170,6 +171,10 @@ function recipeKey(plan: BuildingPlan, phase: string): string | null {
 export function bakedPlanKey(plan: BuildingPlan): string | null {
   return recipeKey(plan, plan.phase);
 }
+
+/** How a baked model turns within its plan: that of the hall has its door on -x. */
+export const bakedTurn = (plan: BuildingPlan) =>
+  plan.recipe.id === 'town-hall' && plan.recipe.entrance.face === '+x' ? Math.PI : 0;
 
 /** The animated works of a house under construction, when they have been compiled. */
 export function constructionKey(plan: BuildingPlan): string | null {

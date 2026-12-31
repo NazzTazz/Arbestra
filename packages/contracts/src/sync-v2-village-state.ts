@@ -3,6 +3,7 @@ import type { ProcessingOrder } from './processing.js';
 import type { MarketJourney, TradeOffer } from './market.js';
 import type { PresentedVillage } from './village-presentation.js';
 import { visibleSyncV2Scope, type SyncV2Change, type SyncV2Scope, type SyncV2State } from './sync-v2.js';
+import { wakesAt } from './energy.js';
 import { emptyInfrastructure } from './infrastructure.js';
 import type { TravelRoute } from './travel-paths.js';
 import { desireRoutes } from './desire-routes.js';
@@ -189,7 +190,12 @@ export function villageStateFromSyncV2(
     population: {
       ...omit(summary, ['id']),
       cohorts: list('cohorts')
-        .map((cohort) => omit(cohort, ['clock']))
+        .map((cohort) => ({
+          ...omit(cohort, ['clock']),
+          ...(cohort.cartographer && cohort.clock.activity === 'resting' && !cohort.assignmentId
+            ? { wakesAt: wakesAt(cohort.clock) }
+            : {}),
+        }))
         .sort((a, b) => a.id.localeCompare(b.id)),
       restHousing: list('restHousing').sort((a, b) => a.buildingId.localeCompare(b.buildingId)),
     },
@@ -211,6 +217,8 @@ export function villageStateFromSyncV2(
     ...(woodDroppedRequests.length ? { woodDroppedRequests } : {}),
     market: {
       ...presentation.market,
+      // The server's rule, on the hall just received: the presentation is not read again when works end.
+      ...(townHall && { unlocked: townHall.level >= 2 && townHall.status === 'completed' }),
       exchanges,
       offers: list('tradeOffers').sort((a: TradeOffer, b: TradeOffer) => byTime(b.createdAt, a.createdAt)),
       // Convoys are public: the world traffic stream when subscribed, else

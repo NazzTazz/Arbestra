@@ -11,6 +11,7 @@ Une piste reprise reçoit un ticket et sort de cette page.
 - Extensions futures demandées : champignons forestiers ramassés pendant la coupe des arbres, poisson pêché, pommes ramassées. Leurs productions et barèmes ne font pas partie de la tranche initiale. (l. 16)
 - À terme, elle proviendra des mines et des ventes et servira à acheter l’armée ; support matériel, émission, ventes monétaires, mines et armée restent hors tranche. (l. 20)
 - Commerce joueur futur : offres libres, stockage/revente et circuits triangulaires proposés, non encore spécifiés ni implémentés. (l. 51)
+- Origine des Anneaux, intention rappelée par Tristan le 31 décembre 2026 : la monnaie du jeu, accessible après la forge, par extraction du fer contenu dans les pierres. Jamais implémentée.
 - Support matériel des Anneaux, moment de leur émission ; ventes monétaires à l’Oracle ou aux joueurs, cours, mines et règles d’achat de l’armée à spécifier ultérieurement. (l. 57)
 
 **[SPEC-SOL-2026-10-02-CLOTURE-RECOLTE-BOIS](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-SOL-2026-10-02-CLOTURE-RECOLTE-BOIS.md)**

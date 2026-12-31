@@ -20,7 +20,7 @@ import {
   WorkerTraffic,
 } from './worker-motion';
 import { gardenStride } from './worker-gestures';
-import { buildingPlan, doorConnector, HALL_DOUBLE_DOOR_WIDTH, HALL_RECIPE } from './building-plan';
+import { buildingPlan, doorConnector, HALL_DOUBLE_DOOR_WIDTH, HALL_PORCH_DEPTH, HALL_RECIPE } from './building-plan';
 import { ProjectedCells } from './projected-cells';
 
 const epoch = Date.parse('2026-10-02T12:00:00Z');
@@ -1964,7 +1964,10 @@ const MARKET_HALL = buildingPlan({
     { cellX: 0, cellY: 1 },
   ],
   world: { widthCells: 32, heightCells: 32 },
-  recipe: { ...HALL_RECIPE, entrance: { ...HALL_RECIPE.entrance, face: '+x', width: HALL_DOUBLE_DOOR_WIDTH } },
+  recipe: {
+    ...HALL_RECIPE,
+    entrance: { ...HALL_RECIPE.entrance, face: '+x', width: HALL_DOUBLE_DOOR_WIDTH, recess: HALL_PORCH_DEPTH },
+  },
 });
 /** The scene's doorstep route: one lane of the double door, or the single connector when `lanes` is off. */
 function hallPath(lanes: boolean): WorkerHooks['path'] {

@@ -637,6 +637,26 @@ describe.sequential('an expedition that sleeps on the way', () => {
     expect(await stock(traveller)).toMatchObject({ ...FULL, carrot: 1999 });
   });
 
+  it.each([
+    ['the few carrots left', 7, undefined, 7],
+    ['none at all', 0, undefined, 0],
+    ['what a carrot offering leaves', 210, [{ resourceCode: 'carrot', amount: 200 }], 10],
+  ])('leaves with %s when the stock is short', async (_, carrots, offering, packed) => {
+    await db
+      .updateTable('villageResources')
+      .set({ amount: carrots })
+      .where('villageId', '=', traveller.village)
+      .where('resourceCode', '=', 'carrot')
+      .execute();
+    const id = await depart(traveller, {
+      restOnTheWay: true,
+      provisions: 20,
+      ...(offering ? { stopAtNeighbours: true, offering } : {}),
+    });
+    expect(await activityOf(id)).toMatchObject({ provisions: packed });
+    expect(await stock(traveller)).toMatchObject({ carrot: 0 });
+  });
+
   it('sleeps with carrots left when two meals were already taken', async () => {
     await tire(traveller, 2);
     const id = await depart(traveller, { restOnTheWay: true, provisions: 5 });

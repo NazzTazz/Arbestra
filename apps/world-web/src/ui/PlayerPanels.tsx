@@ -207,21 +207,24 @@ export function CartographerLine({
   options,
   pending,
   onSend,
+  onCancel,
   onUniversity,
 }: {
   offer: CartographerOffer;
   action?: string;
-  invitation: string;
+  invitation?: string;
   options: ReactNode;
   pending: boolean;
   onSend: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
+  onCancel: (commandId: string) => void;
   onUniversity: () => void;
 }) {
   if (offer.kind === 'ready')
     return (
       <>
-        <p>{invitation}</p>
+        {invitation && <p>{invitation}</p>}
         {options}
+        {offer.later && <p>{offer.later}</p>}
         <button type="button" disabled={pending} onClick={() => onSend(offer.command)}>
           {action}
         </button>
@@ -230,6 +233,11 @@ export function CartographerLine({
   return (
     <>
       <p>{offer.message}</p>
+      {offer.kind === 'engaged' && offer.cancel && (
+        <button type="button" onClick={() => onCancel(offer.cancel!)}>
+          Annuler ce départ
+        </button>
+      )}
       {offer.kind === 'missing' && offer.university && (
         <button type="button" onClick={onUniversity}>
           Ouvrir l’Université
@@ -250,6 +258,7 @@ export function DepositPanel({
   pending,
   onPrepare,
   onSend = () => {},
+  onCancel = () => {},
   onUniversity = () => {},
 }: {
   details: DepositDetails | null;
@@ -266,6 +275,7 @@ export function DepositPanel({
   pending: boolean;
   onPrepare: (family: 'wood' | 'stone', woodMode?: 'cut' | 'clear') => void;
   onSend?: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
+  onCancel?: (commandId: string) => void;
   onUniversity?: () => void;
 }) {
   if (unmapped)
@@ -279,6 +289,7 @@ export function DepositPanel({
             invitation="Un cartographe peut aller la reconnaître."
             pending={pending}
             onSend={onSend}
+            onCancel={onCancel}
             onUniversity={onUniversity}
           />
         )}
@@ -315,6 +326,7 @@ export function DepositPanel({
           invitation="C’est trop loin. Un cartographe peut relever ce lieu, pour que vos habitants y travaillent."
           pending={pending}
           onSend={onSend}
+          onCancel={onCancel}
           onUniversity={onUniversity}
         />
       </div>

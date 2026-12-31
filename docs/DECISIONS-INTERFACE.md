@@ -33,6 +33,7 @@ Décisions recopiées mot pour mot depuis les specs livrées, avant leur retrait
 - **Midi** désigne le milieu temporel de la trajectoire de 12 h : **6 h écoulées, 6 h restantes**. Ce repère d'horloge n'est pas nécessairement le maximum d'éclairement local. **La nuit affiche uniquement « Nuit », sans heure** ; elle reste prioritaire si la région est sombre à la mi-trajectoire. (l. 58)
 - Exemples de forme, sans imposer leur phase à toutes les régions : `(1er matin 1:24)`, `(2nd matin 8:10)`, `(Midi 6:00)`, `(2nd crépuscule 10:45)`, `(Nuit)`. **°** (l. 58)
 - Tristan demande une cinématique Région → Village : fondu au noir, titre village/heure, atterrissage caméra, révélation avec flou très fin, restauration lumineuse sur 3 s, puis disparition du titre ; brume nocturne discrète pendant la séquence. (l. 134)
+  - **Remplacé le 31 décembre 2026** : la séquence se joue une seule fois, après l'écran de chargement. Le retour de Régions au village est direct. Le survol (V), demandé par le joueur, garde son atterrissage.
 
 **2026-10-02**, [SPEC-CHANTIERS-EXPLOITATION-GISEMENTS](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-CHANTIERS-EXPLOITATION-GISEMENTS.md)
 

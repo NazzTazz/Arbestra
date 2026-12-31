@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Visitor, Voyage } from '@arbestra/contracts';
 import {
+  canOffer,
   departureOptions,
-  fitLuggage,
   lookoutOf,
   mealTale,
   MISSED_VISIT,
@@ -35,24 +35,21 @@ const during = Date.parse('2026-12-30T10:00:00Z'),
   after = Date.parse('2027-01-01T10:00:00Z');
 
 describe('the bag of a cartographer', () => {
-  it('stays within what one carries, and never counts a carrot twice', () => {
-    expect(fitLuggage({ stop: true, gifts: { wood: 150, carrot: 90 }, carrots: 70 }, stock)).toEqual({
-      stop: true,
-      gifts: { wood: 150, carrot: 10 },
-      carrots: 50,
-    });
-    expect(fitLuggage({ stop: true, gifts: { wood: NaN, stone: 20 }, carrots: -3 }, stock)).toEqual(NO_LUGGAGE);
+  it('offers a resource whole or not at all, the carrots of the way first', () => {
+    const of = (code: string, amount: number) => canOffer(code, [{ code, displayName: code, amount }]);
+    expect([of('wood', 199.9), of('wood', 200)]).toEqual([false, true]);
+    expect([of('carrot', 219), of('carrot', 220)]).toEqual([false, true]);
+    expect(canOffer('stone', stock)).toBe(false);
   });
-  it('sends an offering only with the stop', () => {
-    expect(departureOptions(NO_LUGGAGE)).toEqual({ restOnTheWay: true, stopAtNeighbours: true });
-    const bag = { stop: true, gifts: { wood: 20 }, carrots: 5 };
-    expect(departureOptions(bag)).toEqual({
-      restOnTheWay: true,
-      provisions: 5,
+  it('packs 20 carrots, and an offering only with the stop', () => {
+    const packed = { restOnTheWay: true, provisions: 20 };
+    expect(departureOptions(NO_LUGGAGE)).toEqual({ ...packed, stopAtNeighbours: true });
+    expect(departureOptions({ stop: true, gift: 'wood' })).toEqual({
+      ...packed,
       stopAtNeighbours: true,
-      offering: [{ resourceCode: 'wood', amount: 20 }],
+      offering: [{ resourceCode: 'wood', amount: 200 }],
     });
-    expect(departureOptions({ ...bag, stop: false })).toEqual({ restOnTheWay: true, provisions: 5 });
+    expect(departureOptions({ stop: false, gift: 'wood' })).toEqual(packed);
   });
 });
 

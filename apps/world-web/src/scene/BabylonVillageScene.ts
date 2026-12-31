@@ -26,7 +26,7 @@ import { cameraFocusAt, followGround, targetHeight, turnTowards } from './camera
 import { type CompassReading, readCompass, sameReading } from './region-compass';
 import { buildStonemason, buildStonemasonFire } from './stonemason-factory';
 import { buildProceduralBuildingLod, buildCachedProceduralBuildingLod } from './building-lod-procedural';
-import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildCommonHouse } from './town-hall-common-house';
 import { buildPresentation } from './building-presentation';
 import { VillageWorkers, type FelledTree } from './village-workers';
 import { WORKER_COLOURS } from './worker-figure';
@@ -36,6 +36,7 @@ import { buildUniversityMonuments } from './university-factory';
 import {
   clonePreviewMaterial,
   bakedPlanKey,
+  bakedTurn,
   constructionKey,
   loadBakedBuilding,
   buildingAssets,
@@ -72,6 +73,8 @@ import {
   arrivalFrame,
   landingPose,
   townHallFocus,
+  playsEntry,
+  VILLAGE_APPROACH,
   VILLAGE_LANDING,
   type LandingPose,
   type VillageArrival,
@@ -155,6 +158,7 @@ import { LongPress, treesAlongSegment, type GestureTree } from './wood-gesture';
 import { VillageRoads } from './village-roads';
 import { setSceneNight, VillageBraziers } from './village-braziers';
 import { setBuildingLodReferenceScaling } from './building-lod-settings';
+import { edgeStep, regionPan, VILLAGE_PAN, type PanEdge } from './region-pan';
 import { CameraMotion } from './camera-motion';
 import { cellKey, cellsAlongSegment, type AreaPreview, type Cell } from './construction-selection';
 import { gardenTileStage } from './tile-appearance';
@@ -446,6 +450,8 @@ export class BabylonVillageScene {
     }
   };
   #arrivalPending = false;
+  /** The entry was played, or passed over: it comes once, after the loading screen. */
+  #entered = false;
   #presentationLight = 1;
   #baseSolar = 0;
   #baseAmbient = 0.34;
@@ -1548,7 +1554,7 @@ export class BabylonVillageScene {
     this.#camera.upperRadiusLimit = 680;
     this.#camera.lowerBetaLimit = 0.05;
     this.#camera.upperBetaLimit = 0.95;
-    this.#camera.panningSensibility = 105;
+    this.#camera.panningSensibility = VILLAGE_PAN.sensibility;
     this.#camera.panningAxis = new Vector3(1, 0, 1);
     this.#camera.wheelDeltaPercentage = 0.008;
     this.#camera.pinchDeltaPercentage = 0.008;
@@ -1895,6 +1901,7 @@ export class BabylonVillageScene {
           this.#followGround(now);
           this.#wrapCamera();
           if (!this.#arrival && !this.#inhabitantCamera.active) this.#updateCameraProfile();
+          this.#updatePan(now);
           this.#updateViewMode();
           if (import.meta.env.DEV && this.#space) {
             const target = this.#space.inverse(this.#camera.target.x, this.#camera.target.z);
@@ -2127,6 +2134,7 @@ export class BabylonVillageScene {
           frame?.mark('roadsDebug');
         }
         if (this.#initialLoad.ready) this.#initialRoutesStale = false;
+        if (this.#initialLoad.ready && !this.#entered) this.#enterVillage();
         const observing =
           this.#mode === 'world' &&
           !this.#flyover &&
@@ -2783,6 +2791,35 @@ export class BabylonVillageScene {
     this.#compass = listener;
     this.#compassReading = null;
   }
+  #edge: { towards: PanEdge; at: number; steppedAt: number } | null = null;
+  /** Scrolls the region view towards an edge, until told null. */
+  public panRegion(towards: PanEdge | null): void {
+    const now = performance.now();
+    if (!towards) this.#edge = null;
+    else if (this.#edge?.towards !== towards) this.#edge = { towards, at: now, steppedAt: now };
+  }
+  /** Region view: the ground follows the pointer, and the held edge scrolls. The village view keeps its own. O(1). */
+  #updatePan(now: number): void {
+    const camera = this.#camera,
+      region = this.#mode === 'region',
+      pan = region
+        ? regionPan(camera, this.#engine.getRenderHeight() * this.#engine.getHardwareScalingLevel())
+        : VILLAGE_PAN;
+    camera.panningSensibility = pan.sensibility;
+    camera.panningInertia = pan.inertia;
+    camera.panningAxis.z = pan.depth;
+    const edge = this.#edge;
+    if (!edge) return;
+    if (!region || this.#transition.active || this.#flyover || this.#arrival) {
+      this.#edge = null;
+      return;
+    }
+    this.#cameraFocus = null;
+    const step = edgeStep(edge.towards, camera, now - edge.at, now - edge.steppedAt);
+    edge.steppedAt = now;
+    camera.target.x += step.x;
+    camera.target.z += step.z;
+  }
   #updateCompass(): void {
     if (!this.#compass || !this.#space) return;
     const { target, alpha } = this.#camera,
@@ -3367,7 +3404,11 @@ export class BabylonVillageScene {
             offset: posed.visualLayout?.offset ?? [0, 0],
           });
           const key = bakedPlanKey(plan);
-          if (key) return loadBakedBuilding(child, key, false, true);
+          if (key) {
+            child.metadata.starterBaseTurns += bakedTurn(plan) / (Math.PI / 2);
+            child.rotation.y += bakedTurn(plan);
+            return loadBakedBuilding(child, key, false, true);
+          }
           this.#timberThatch ??= new TimberThatch(this.#scene);
           this.#timberThatch.build(child, plan);
           return Promise.resolve();
@@ -4811,17 +4852,17 @@ export class BabylonVillageScene {
     return this.#createDwelling(site);
   }
 
-  /** The factory bakes the market's shell; only its clock hands, braziers and storefront glass are built here. */
-  #createTownHallMarket(body: Mesh, building: Building, oppositeEntrance: boolean): void {
-    // The market's entrance is on -X.
-    if (oppositeEntrance) body.rotation.y += Math.PI;
+  /** The factory bakes the hall; only the hands of its clock are built here. */
+  #createTownHallModel(body: Mesh, building: Building, turn: number): void {
+    body.rotation.y += turn;
     if (building.status === 'under-construction')
       return this.#constructionSites.add(body, 'town-hall-2-chantier', building.id);
-    this.#loadBuildingAsset(body, 'town-hall-2-finished');
+    const level = Math.min(2, building.level);
+    this.#loadBuildingAsset(body, `town-hall-${level}-finished`);
     this.#timberThatch ??= new TimberThatch(this.#scene);
     const live = new BabylonMesh(`${body.name}-live`, this.#scene);
     live.parent = body;
-    buildTownHallMarket(live, this.#timberThatch, 'finished', body, false, 'live');
+    buildCommonHouse(live, this.#timberThatch, level, 'live');
   }
 
   #createTownHall(site: VillageCell): Mesh {
@@ -4830,7 +4871,7 @@ export class BabylonVillageScene {
     this.#timberThatch ??= new TimberThatch(this.#scene);
     if ((site.building?.targetLevel ?? site.building?.level ?? 1) >= 2) {
       body.position.y = 0;
-      this.#createTownHallMarket(body, site.building!, false);
+      this.#createTownHallModel(body, site.building!, 0);
       this.#createContactShadow(body, 2.32, 4.56);
       return this.#registerStructure(body);
     }
@@ -4910,8 +4951,8 @@ export class BabylonVillageScene {
     const body = new BabylonMesh(`factory-${site.building!.id}`, this.#scene);
     body.position.set(site.x + plan.origin.x, plan.origin.y, site.z + plan.origin.z);
     body.rotation.y = plan.rotation;
-    if (site.building?.type === 'town-hall' && (site.building.targetLevel ?? site.building.level) >= 2) {
-      this.#createTownHallMarket(body, site.building, plan.recipe.entrance.face === '+x');
+    if (site.building?.type === 'town-hall' && plan.recipe.entrance.face.endsWith('x')) {
+      this.#createTownHallModel(body, site.building, bakedTurn(plan));
       this.#createContactShadow(body, plan.width + 0.08, plan.depth + 0.08, plan.base);
       return this.#registerStructure(body);
     }
@@ -5383,6 +5424,14 @@ export class BabylonVillageScene {
     this.#presentationLight = 1;
     this.onArrival(null);
   }
+  #enterVillage(): void {
+    this.#entered = true;
+    const checked = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
+    if (this.#mode !== 'village' || this.#flyover || this.#transition.active) return;
+    if (!playsEntry(this.#state, this.transport.readOnly ?? false, checked)) return;
+    this.#applyLanding(VILLAGE_APPROACH);
+    this.#arrivalPending = true;
+  }
   #applyLanding(pose: LandingPose): void {
     this.#camera.radius = pose.radius;
     this.#camera.beta = pose.beta;
@@ -5537,8 +5586,9 @@ export class BabylonVillageScene {
     if (this.#mode === mode) return;
     this.#cameraFocus = null;
     this.#pointerDown = null;
-    if (mode === 'village' && this.#mode !== 'village') this.#arrivalPending = true;
-    else if (mode !== 'village') this.skipArrival();
+    // Coming back from the region is no entry: only the flyover the player asked for ends with a landing.
+    if (mode === 'village') this.#arrivalPending = this.#flyover?.landing ?? false;
+    else this.skipArrival();
     this.#mode = mode;
     if (mode === 'world') {
       this.#store?.setPaused(true);
@@ -5641,8 +5691,9 @@ export class BabylonVillageScene {
     this.#camera.alpha = this.#returnAlpha;
     this.#camera.beta = this.#returnBeta;
     this.#camera.radius = village
-      ? 90
+      ? VILLAGE_APPROACH.radius
       : Math.max(120, Math.min(this.#returnRadius, (this.#camera.upperRadiusLimit ?? 680) * 0.8));
+    if (village && !this.#flyover) this.#settleOnVillage();
     this.#setMode(village ? 'village' : 'region');
   }
   public showRegion(): void {
@@ -5676,12 +5727,24 @@ export class BabylonVillageScene {
       this.#changeProjection(() => this.#returnToPlane(true));
       return;
     }
-    if (this.#space) {
-      const p = this.#space.project(this.#villageAnchor);
-      this.#camera.target.copyFromFloats(p.x, 0.45, p.z);
-    }
-    this.#camera.radius = this.#mode === 'village' ? VILLAGE_LANDING.radius : Math.max(90, this.#camera.radius);
+    if (this.#flyover) {
+      if (this.#space) {
+        const p = this.#space.project(this.#villageAnchor);
+        this.#camera.target.copyFromFloats(p.x, 0.45, p.z);
+      }
+      this.#camera.radius = Math.max(VILLAGE_APPROACH.radius, this.#camera.radius);
+    } else this.#settleOnVillage();
     this.#setMode('village');
+  }
+  /** Straight over the town hall, where the landing would have ended. */
+  #settleOnVillage(): void {
+    if (this.#space && this.#state) {
+      const hall = townHallFocus(this.#state),
+        p = this.#space.project(hall),
+        height = this.#store?.ground(hall.cellX, hall.cellY)?.height ?? 0;
+      this.#camera.target.copyFromFloats(p.x, height + 0.65, p.z);
+    }
+    this.#applyLanding(VILLAGE_LANDING);
   }
   /** A market transaction credited the village: the light column above the town hall (also the DEV preview). */
   public marketBeacon(deliveries = 1): void {

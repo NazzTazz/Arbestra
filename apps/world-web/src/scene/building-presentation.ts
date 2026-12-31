@@ -5,12 +5,12 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { TimberThatch } from './timber-thatch';
-import { buildingPlan, HALL_RECIPE, HOUSE_RECIPE, LOG_HOUSE_RECIPE, BEAM_HOUSE_RECIPE } from './building-plan';
+import { buildingPlan, HOUSE_RECIPE, LOG_HOUSE_RECIPE, BEAM_HOUSE_RECIPE } from './building-plan';
 import { buildUniversity } from './university-factory';
 import { buildBarracks } from './barracks-factory';
 import { buildStonemason } from './stonemason-factory';
 import { buildSawmill } from './sawmill-factory';
-import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildCommonHouse } from './town-hall-common-house';
 import { brazierBlocks } from './village-braziers';
 import { buildInfrastructurePresentation } from './infrastructure-factory';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
@@ -92,25 +92,13 @@ export function buildPresentation(
   else if (code === 'stonemason') buildStonemason(root, kit, phase, false);
   else if (code === 'sawmill') buildSawmill(root, kit, level);
   else if (code === 'barracks') buildBarracks(root, kit);
-  else if (code === 'town-hall' && level >= 2) buildTownHallMarket(root, kit, phase, kit.lod ? null : root);
-  else if (code.startsWith('dwelling') || code === 'town-hall') {
-    const recipe = code.startsWith('dwelling')
-      ? {
-          ...(code === 'dwelling-logs'
-            ? LOG_HOUSE_RECIPE
-            : code === 'dwelling-beams'
-              ? BEAM_HOUSE_RECIPE
-              : HOUSE_RECIPE),
-          levels: level >= 2 ? 2 : 1,
-        }
-      : HALL_RECIPE;
-    const cells =
-      code === 'town-hall'
-        ? [
-            { cellX: 0, cellY: 0 },
-            { cellX: 0, cellY: 1 },
-          ]
-        : [{ cellX: 0, cellY: 0 }];
+  else if (code === 'town-hall') buildCommonHouse(root, kit, level);
+  else if (code.startsWith('dwelling')) {
+    const recipe = {
+      ...(code === 'dwelling-logs' ? LOG_HOUSE_RECIPE : code === 'dwelling-beams' ? BEAM_HOUSE_RECIPE : HOUSE_RECIPE),
+      levels: level >= 2 ? 2 : 1,
+    };
+    const cells = [{ cellX: 0, cellY: 0 }];
     const plan = buildingPlan({
       id: root.name,
       anchor: cells[0]!,

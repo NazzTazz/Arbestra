@@ -12,6 +12,7 @@ import { HttpError } from '../../errors.js';
 import {
   assignWorkers,
   eligibleWorkers,
+  isAwaited,
   materializeCohorts,
   reconcileRestHousing,
   releaseWorkers,
@@ -37,6 +38,7 @@ import {
   expeditionIds,
   leaveAt,
   luggageOf,
+  packedCarrots,
   planVisit,
   readCamps,
   recallVisit,
@@ -591,8 +593,9 @@ async function startActivity(
   },
 ) {
   const cohorts = await materializeCohorts(tx, economy.worldId, economy.villageId, economy.through);
-  const eligible = eligibleWorkers(cohorts, input.rests ? 0 : input.durationMs)
-    .filter((c) => (input.kind !== 'survey' && input.kind !== 'exploration') || c.cartographer)
+  const expedition = input.kind === 'survey' || input.kind === 'exploration';
+  const eligible = eligibleWorkers(cohorts, input.rests ? 0 : input.durationMs, expedition)
+    .filter((c) => !expedition || c.cartographer)
     .filter(
       (c) =>
         (input.kind !== 'training' || !c.cartographer) && (!input.buildingId || c.avoidWorksiteId !== input.buildingId),
@@ -728,6 +731,7 @@ export async function admitScience(tx: Transaction<Database>, economy: VillageEc
       if (
         !withoutAssignment(cohort) ||
         cohort.activity !== 'idle' ||
+        isAwaited(cohort) ||
         canWorkFor(energyState(cohort), Math.min(BATCH_MS, remaining))
       )
         continue;
@@ -974,6 +978,7 @@ export async function scienceCommand(
       target = outward.at(-1)!;
     const transportMs = travelDuration(outward, world, roads, trails),
       durationMs = transportMs * 2 + SURVEY_MS;
+    const provisions = await packedCarrots(tx, economy, command.provisions, offering);
     const activityId = await startActivity(tx, economy, accountId, {
       kind: command.action === 'survey' ? 'survey' : 'exploration',
       buildingId: null,
@@ -985,7 +990,7 @@ export async function scienceCommand(
       surveys: [target],
       transportMs,
       offering,
-      provisions: command.provisions,
+      provisions,
       rests: command.restOnTheWay,
       smokeVillageId,
     });
@@ -999,7 +1004,7 @@ export async function scienceCommand(
       );
     // Debited even when nobody lives on the way: the answer must not tell the player.
     if (offering) await takeOffering(tx, economy, offering);
-    if (command.provisions) await takeOffering(tx, economy, [{ resourceCode: 'carrot', amount: command.provisions }]);
+    if (provisions) await takeOffering(tx, economy, [{ resourceCode: 'carrot', amount: provisions }]);
     if (command.stopAtNeighbours)
       await planVisit(tx, economy, accountId, village, {
         activityId,

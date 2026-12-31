@@ -13,6 +13,7 @@ import {
   type PieceTiming,
   type Rect,
 } from './construction-format';
+import { settle } from './construction-support';
 
 export type Category = 'wall' | 'floor' | 'frame' | 'ceiling' | 'rafter' | 'lath' | 'covering' | 'finish' | 'tree';
 
@@ -81,7 +82,9 @@ const LADDER_HALF = 0.13;
 /** Posts and ladders standing on the ground go this far below it: a neighbour's ground may be lower. */
 const SUNK = 0.5;
 
-export function category(name: string): Category {
+export function category(piece: string): Category {
+  // The roof of a gable set across another one.
+  const name = piece.replace(/^gable-/, '');
   if (/tree/.test(name)) return 'tree';
   if (/^hall-(tie|rafter|king-post|strut|peg|ridge-purlin)/.test(name)) return 'frame';
   if (/parquet/.test(name)) return 'floor';
@@ -1391,10 +1394,11 @@ export function schedule(steps: readonly Step[], seconds: number, flight: Flight
   };
 }
 
-/** Plans one body over the nominal duration. Dates the pieces it is given. */
-export function compile(body: Body, seconds: number) {
+/** Plans one body over the nominal duration. Dates the pieces it is given; `all` also holds those that stay. */
+export function compile(body: Body, seconds: number, all: readonly Piece[]) {
   const planner = new Planner(body);
   planner.plan();
+  settle(planner.steps, all);
   const { tracks, phases, end } = schedule(planner.steps, seconds);
   return { tracks, phases, end, boxes: planner.boxes };
 }
@@ -1488,7 +1492,11 @@ export function planConstruction({
   const body = bodies[0]!;
   for (const tier of body.tiers) tier.pieces = tier.pieces.filter((p) => added.has(p));
   return sitePlan({
-    ...compile(body, seconds),
+    ...compile(
+      body,
+      seconds,
+      [...model, ...removed].filter((p) => p.category !== 'tree'),
+    ),
     set: [...body.plinth, ...body.around, ...body.tiers.flatMap((tier) => tier.pieces)],
     middle: body.tiers[0]!.lane.middle,
     apron: body.apron,

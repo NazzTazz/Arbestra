@@ -5,6 +5,9 @@ import { CARRIED_PER_WORKER } from './market.js';
  * and carrots for the way (Tristan, 29 December). */
 export const OFFERING_MAX_AMOUNT = 200;
 export const PROVISIONS_MAX_AMOUNT = CARRIED_PER_WORKER - OFFERING_MAX_AMOUNT;
+/** What the game packs (Tristan, 30 December): one resource or nothing as an offering, always in the full
+ * amount, and these carrots, or what the stock holds when it holds less. */
+export const PACKED_CARROTS = 20;
 export const OfferingSchema = Type.Array(
   Type.Object({
     resourceCode: Type.String({ minLength: 1, maxLength: 64 }),
@@ -44,7 +47,12 @@ const base = {
   requestedTarget: point,
 };
 export const ExpeditionReceiptSchema = Type.Union([
-  Type.Object({ ...base, status: Type.Literal('pending') }),
+  Type.Object({
+    ...base,
+    status: Type.Literal('pending'),
+    /** No cartographer is awake at home: the order leaves with the first one that is (Tristan, 30 December). */
+    waiting: Type.Optional(Type.Literal(true)),
+  }),
   Type.Object({
     ...base,
     status: Type.Literal('admitted'),
@@ -60,6 +68,8 @@ export const ExpeditionReceiptSchema = Type.Union([
     status: Type.Union([Type.Literal('rejected'), Type.Literal('failed')]),
     code: Type.String(),
     message: Type.String(),
+    /** An order may have waited for hours before its refusal. */
+    answeredAt: Type.Optional(Type.String({ format: 'date-time' })),
   }),
 ]);
 export type ExpeditionReceipt = Static<typeof ExpeditionReceiptSchema>;

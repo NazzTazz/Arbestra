@@ -8,6 +8,7 @@ import { HttpError } from '../../errors.js';
 import {
   assignWorkers,
   eligibleWorkers,
+  isAwaited,
   materializeCohorts,
   projectCohorts,
   releaseWorkers,
@@ -602,6 +603,7 @@ export async function completeStoneExtractionAt(
         if (
           worker.pendingRelease !== null ||
           worker.activity === 'resting' ||
+          isAwaited(worker) ||
           canWorkFor(
             {
               energy: worker.energy,

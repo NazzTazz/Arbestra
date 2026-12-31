@@ -117,10 +117,10 @@ test('une fumée se regarde, puis se suit', async ({ page }, info) => {
   await expect(badge).toBeHidden();
   await page.getByRole('button', { name: "Ouvrir le grimoire de l'Oracle" }).click();
   await sheet.getByRole('button', { name: 'Il y a de la fumée au loin' }).click();
-  await sheet.getByRole('button', { name: 'Suivre la fumée' }).click();
+  await sheet.getByRole('button', { name: 'Explorer la zone' }).click();
   await expect(page.getByText(/Cartographe parti · retour dans/)).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: "Ouvrir le grimoire de l'Oracle" }).click();
   await sheet.getByRole('button', { name: 'Il y a de la fumée au loin' }).click();
   await expect(sheet).toContainText('Un cartographe est en route');
-  await expect(sheet.getByRole('button', { name: 'Suivre la fumée' })).toBeHidden();
+  await expect(sheet.getByRole('button', { name: 'Explorer la zone' })).toBeHidden();
 });

@@ -29,7 +29,7 @@ import {
 import { ClusteredLightContainer } from '@babylonjs/core/Lights/Clustered/clusteredLightContainer';
 import { MARKET_BEACON, MarketBeacon } from '../src/scene/market-beacon';
 import { buildFootprintGrid } from '../src/scene/footprint-grid';
-import { buildTownHallMarket } from '../src/scene/town-hall-market-factory';
+import { buildCommonHouse } from '../src/scene/town-hall-common-house';
 import { TimberThatch } from '../src/scene/timber-thatch';
 import { buildingAssets, loadBakedBuilding } from '../src/scene/building-assets';
 import { setSceneNight } from '../src/scene/village-braziers';
@@ -76,19 +76,19 @@ ground.receiveShadows = true;
 const grid = new Mesh('quadrillage', scene);
 buildFootprintGrid(scene, grid, 12, 12, 4);
 
-// The town hall, built as BabylonVillageScene.#createTownHallMarket does.
+// The town hall, built as BabylonVillageScene.#createTownHallModel does.
 const kit = new TimberThatch(scene);
 const hall = new Mesh('town-hall-banc', scene);
 const key = 'town-hall-2-finished';
 async function buildHall() {
   if (params.get('generation') === 'complete' || !buildingAssets[key]) {
-    buildTownHallMarket(hall, kit, 'finished');
+    buildCommonHouse(hall, kit, 2);
     return 'génération complète';
   }
   await loadBakedBuilding(hall, key, true);
   const live = new Mesh(`${hall.name}-live`, scene);
   live.parent = hall;
-  buildTownHallMarket(live, kit, 'finished', hall, false, 'live');
+  buildCommonHouse(live, kit, 2, 'live');
   return 'asset cuit et parties vivantes';
 }
 const built = await buildHall();

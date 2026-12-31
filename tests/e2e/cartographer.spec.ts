@@ -236,11 +236,10 @@ test('un cartographe envoyé depuis la fiche rend un gisement inconnu exploitabl
   await prepare();
   const sheet = await openSheet(page, isMobile);
   // The bag of the departure (ticket #94): the stop is ticked beforehand, the rest is chosen.
-  await expect(sheet.getByRole('checkbox', { name: 'S’arrêter chez les voisins' })).toBeChecked();
-  await sheet.getByRole('button', { name: 'Son sac' }).click();
-  await sheet.getByLabel('Bois brut').fill('250');
-  await expect(sheet.getByLabel('Bois brut')).toHaveValue('200');
-  await sheet.getByLabel('Carottes de route').fill('5');
+  await expect(sheet.getByRole('checkbox', { name: 'Camper chez les voisins (48 h max)' })).toBeChecked();
+  await expect(sheet.getByRole('button', { name: 'Rien' })).toHaveAttribute('aria-pressed', 'true');
+  await sheet.getByRole('button', { name: 'Bois brut' }).click();
+  await expect(sheet.locator('.travel-gifts')).toContainText('Offrande · 200 bois brut');
   await page.screenshot({ path: testInfo.outputPath('sac.png') });
   await page.screenshot({ path: testInfo.outputPath('cartographer-sheet.png') });
   await sheet.getByRole('button', { name: 'Envoyer un cartographe' }).click();

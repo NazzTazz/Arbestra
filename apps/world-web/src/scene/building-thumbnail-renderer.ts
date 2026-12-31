@@ -37,7 +37,8 @@ export async function renderBuildingThumbnail(
     if (palette.stoneColour) kit.stone.diffuseColor = Color3.FromHexString(palette.stoneColour);
     if (palette.woodColour) kit.wood.diffuseColor = Color3.FromHexString(palette.woodColour);
     const root = buildPresentation(kit, code, level);
-    root.rotation.y += ((palette.quarterTurns ?? 0) * Math.PI) / 2;
+    // The hall shows its door and its clock.
+    root.rotation.y += ((palette.quarterTurns ?? 0) * Math.PI) / 2 + (code === 'town-hall' ? Math.PI : 0);
     root.computeWorldMatrix(true);
     for (const mesh of root.getChildMeshes()) mesh.computeWorldMatrix(true);
     // Compact resources fit their actual silhouette, including angular fragments

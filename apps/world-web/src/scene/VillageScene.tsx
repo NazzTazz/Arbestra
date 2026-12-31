@@ -23,6 +23,7 @@ import {
   type TerrainViewMode,
 } from './BabylonVillageScene';
 import type { CompassReading } from './region-compass';
+import type { PanEdge } from './region-pan';
 import { loadingBar } from './loading-bar';
 import type { ScreenAnchor } from '../ui/WorldContextMenu';
 import type { AreaPreview, Cell } from './construction-selection';
@@ -160,6 +161,8 @@ export interface TerrainHandle {
   pickDestination: (pick: ((cell: Cell, anchor: ScreenAnchor) => void) | null) => void;
   markDestination: (cell: Cell | null) => void;
   watchCompass: (listener: ((reading: CompassReading) => void) | null) => void;
+  /** Scrolls the region view towards an edge, until told null. */
+  panRegion: (towards: PanEdge | null) => void;
   projectCell: (cell: Cell) => ScreenAnchor | null;
   /** The screen point above one rendered tree of a grove, or null. */
   projectTree: (featureId: string, treeIndex: number) => ScreenAnchor | null;
@@ -364,6 +367,7 @@ export function VillageScene({
       pickDestination: (pick) => sceneRef.current?.setDestinationPick(pick),
       markDestination: (cell) => sceneRef.current?.markDestination(cell),
       watchCompass: (listener) => sceneRef.current?.watchCompass(listener),
+      panRegion: (towards) => sceneRef.current?.panRegion(towards),
       projectCell: (cell) => sceneRef.current?.projectCell(cell) ?? null,
       projectTree: (featureId, treeIndex) => sceneRef.current?.projectTree(featureId, treeIndex) ?? null,
       focusCell: (cell, towards, horizon) => sceneRef.current?.focusCell(cell, towards, horizon),

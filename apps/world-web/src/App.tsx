@@ -71,7 +71,8 @@ import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { RegionCompass } from './ui/RegionCompass';
-import { departureOptions, fitLuggage, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
+import { RegionEdges } from './ui/RegionEdges';
+import { departureOptions, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
 import { HarvestCancelButton, WoodModeBubble, WoodModeIndicator } from './ui/WoodGestureHud';
@@ -389,12 +390,16 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   }, [expeditions.entries, pushNotification]);
   const [luggage, setLuggage] = useState(NO_LUGGAGE);
   function sendCartographer(command: Parameters<typeof expeditions.submit>[0]) {
-    // The stock may have moved since the bag was packed.
-    const packed = fitLuggage(luggage, state?.village.resources ?? []);
-    if (!expeditions.submit({ ...command, ...departureOptions(packed) }))
+    // The stock may have moved since the offering was chosen: the server then refuses, and it is said.
+    if (!expeditions.submit({ ...command, ...departureOptions(luggage) }))
       pushNotification('Quatre départs se préparent déjà. Réessayez dans un instant.', 'warning');
     // An offering is chosen for one departure, the stop remains.
     else setLuggage({ ...NO_LUGGAGE, stop: luggage.stop });
+  }
+  function cancelDeparture(commandId: string) {
+    expeditions
+      .cancel(commandId)
+      .catch((e: unknown) => pushNotification(e instanceof Error ? e.message : 'Annulation impossible.', 'warning'));
   }
   const travelOptions = state && (
     <TravelOptions luggage={luggage} resources={state.village.resources} onChange={setLuggage} />
@@ -2409,6 +2414,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               serverNow={serverNow}
               error={error}
               onSend={choosePlace}
+              onCancel={cancelDeparture}
               onClose={() => setShowScience(false)}
               onCommand={(command) => {
                 if (!['population', 'exploration'].includes(modeRef.current) || arrivalActive) return;
@@ -2535,10 +2541,13 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           </WorldContextMenu>
         ) : null}
         {terrainView === 'region' && !arrivalActive && (
-          <RegionCompass
-            named={state.science?.globalModelAvailable === true}
-            watch={(listener) => terrainRef.current?.watchCompass(listener)}
-          />
+          <>
+            <RegionEdges onPan={(edge) => terrainRef.current?.panRegion(edge)} />
+            <RegionCompass
+              named={state.science?.globalModelAvailable === true}
+              watch={(listener) => terrainRef.current?.watchCompass(listener)}
+            />
+          </>
         )}
         {choosingPlace && (
           <div className="place-choice" role="status">
@@ -2565,6 +2574,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                   sendCartographer(command);
                   stopChoosing();
                 }}
+                onCancel={cancelDeparture}
                 onUniversity={() => {
                   stopChoosing();
                   setShowScience(true);
@@ -2583,6 +2593,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                 sendCartographer(command);
                 closePanels();
               }}
+              onCancel={cancelDeparture}
               onLook={lookAtSmoke}
               onUniversity={() => {
                 closePanels();
@@ -2735,6 +2746,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               travelOptions={travelOptions}
               serverNow={serverNow}
               onSend={sendCartographer}
+              onCancel={cancelDeparture}
               onUniversity={() => {
                 chooseMode('exploration');
                 setShowScience(true);

@@ -412,6 +412,8 @@ export const VillageStateSchema = Type.Object({
               ]),
             ),
             cartographer: Type.Optional(Type.Boolean()),
+            /** When a cartographer asleep at home wakes, if nobody feeds it. */
+            wakesAt: Type.Optional(Type.String({ format: 'date-time' })),
           }),
         ),
       ),

@@ -748,9 +748,8 @@ export class TimberThatch {
           frameDepth,
         );
         const bottom = opening.bottom + (opening.door ? 0 : 0.035);
-        for (const [side, u] of [opening.left + frameWidth / 2, opening.right - frameWidth / 2].entries())
-          if (side !== 0 || !opening.omitLeftJamb)
-            frame('factory-window-jamb', u, (bottom + opening.top) / 2, frameWidth, opening.top - bottom, frameDepth);
+        for (const u of [opening.left + frameWidth / 2, opening.right - frameWidth / 2])
+          frame('factory-window-jamb', u, (bottom + opening.top) / 2, frameWidth, opening.top - bottom, frameDepth);
         if (!opening.door) {
           frame(
             'factory-window-sill',
