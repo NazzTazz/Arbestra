@@ -73,3 +73,50 @@ it('shows the 32 most recent worksites, as the historical snapshot', () => {
   expect(worksites[0]!.createdAt).toBe(at(32));
   expect(worksites.some((row) => row.createdAt === at(0))).toBe(false);
 });
+
+it.each([
+  ['closed at level 1', 1, null, 'completed', false],
+  ['closed during the works', 1, 2, 'under-construction', false],
+  ['open as soon as level 2 is there', 2, null, 'completed', true],
+] as const)('keeps the market %s, whatever the last presentation read said', (_, level, targetLevel, status, open) => {
+  const hallId = '33333333-3333-4333-8333-333333333333';
+  const sync: SyncV2State = {
+    worldId,
+    villageId,
+    generation: 1,
+    scopes: new Map([
+      [
+        `village:${villageId}`,
+        scope([
+          [`identity:${villageId}`, { id: villageId, name: 'Fixture', anchorCellX: 0, anchorCellY: 0 }],
+          ['populationSummary:*', { id: '*', total: 0 }],
+          ['resources:wood', { code: 'wood', amount: 0, productionPerHour: 0, productionUpdatedAt: at(0) }],
+          ['resources:carrot', { code: 'carrot', amount: 0, productionPerHour: 0, productionUpdatedAt: null }],
+          [`buildings:${hallId}`, { id: hallId, type: 'town-hall', level, targetLevel, status }],
+        ]),
+      ],
+      ['knowledge:account', scope([['knowledgeScience:*', { id: '*', state: {} }]])],
+      [
+        `manifest:${worldId}`,
+        scope([
+          [
+            'gameManifest:*',
+            { id: '*', world: { widthCells: 64, heightCells: 64 }, buildingTypes: [], factoryEnabled: false },
+          ],
+        ]),
+      ],
+    ]),
+  };
+  const presentation = {
+    protocol: 2,
+    worldId,
+    villageId,
+    version: '0'.repeat(64),
+    observedAt: at(40),
+    cells: [],
+    travelRoutes: [],
+    region: {},
+    market: { unlocked: !open, deliveryMs: 0, commissionPercent: 30, resources: [] },
+  } as unknown as ResolvedVillagePresentation;
+  expect(villageStateFromSyncV2(sync, presentation, at(40))!.village.market!.unlocked).toBe(open);
+});
