@@ -232,6 +232,20 @@
   },
   {
     "method": "POST",
+    "url": "/api/auth/password-reset",
+    "actions": [],
+    "lot": "outside",
+    "role": "authentication-health-or-administration"
+  },
+  {
+    "method": "POST",
+    "url": "/api/auth/password-reset/confirm",
+    "actions": [],
+    "lot": "outside",
+    "role": "authentication-health-or-administration"
+  },
+  {
+    "method": "POST",
     "url": "/api/auth/register",
     "actions": [],
     "lot": "outside",

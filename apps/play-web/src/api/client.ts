@@ -2,6 +2,7 @@ import type {
   LoginRequest,
   SessionResponse,
   RegisterRequest,
+  PasswordResetConfirm,
   AvailableWorlds,
   JoinWorldRequest,
   JoinWorldResponse,
@@ -54,6 +55,26 @@ export async function register(credentials: RegisterRequest): Promise<SessionRes
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(credentials),
+    }),
+  );
+}
+/** The answer never tells whether the address has an account. */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const response = await fetch('/api/auth/password-reset', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!response.ok) await parseResponse(response);
+}
+export async function confirmPasswordReset(request: PasswordResetConfirm): Promise<SessionResponse> {
+  return parseResponse<SessionResponse>(
+    await fetch('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
     }),
   );
 }

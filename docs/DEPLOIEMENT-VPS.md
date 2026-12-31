@@ -133,6 +133,7 @@ GitHub Environments contient `VPS_HOST` (variable), `VPS_HOST_KEY` (entrée know
 - Web : `arbestra-web@alpha` / `@staging`, interface privée Docker-hôte 3101 / 3201, filtrée par UFW à l'IP de la passerelle. Aucun port API/PostgreSQL public.
 - Releases : `/srv/arbestra/<environnement>/releases/`, lien `current`, trois versions conservées.
 - Configuration : `/etc/arbestra/<environnement>.env`, migration séparée `*-migration.env`, secrets root uniquement.
+- Mot de passe oublié : `sudo python3 ops/deploy/configure-mail.py` demande l'adresse d'envoi et son mot de passe, vérifie la connexion, puis complète les deux environnements (`LOBBY_ORIGIN`, `PASSWORD_RESET_SECRET`, `SMTP_*`, `MAIL_FROM`), lus au démarrage de l'API. Sans ces valeurs, le lobby répond que l'envoi est indisponible. L'adresse doit appartenir à un domaine dont le SPF autorise le serveur d'envoi. Si le mail n'arrive pas, `dist/password-reset-link.js`, lancé dans `current/api` avec l'environnement de l'API, demande l'adresse du compte et donne son lien (une heure, un seul usage), à ne remettre qu'à la personne connue comme propriétaire du compte.
 - PostgreSQL : `arbestra_alpha` / `arbestra_staging`. Propriétaire de migration séparé du rôle applicatif, sans superuser ; le rôle applicatif n'a aucun droit DDL et ne peut pas se connecter à l'autre base.
 - Logs : `journalctl -u arbestra-api@staging`, `-u arbestra-generator@staging`, `-u arbestra-web@staging`. Ne pas publier les fichiers env ou les mots de passe.
 
