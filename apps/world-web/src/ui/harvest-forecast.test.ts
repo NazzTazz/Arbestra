@@ -10,6 +10,7 @@ import {
 } from '@arbestra/contracts';
 import {
   GestureForecasts,
+  GestureWave,
   PlannedTargets,
   dayText,
   depositStock,
@@ -419,5 +420,40 @@ describe('GestureForecasts', () => {
     expect(texts(forecasts.settle(receipt({ refused: [{ key: WOOD, reason: 'cancelled' }] }), ctx))).toEqual([
       'Annulé\n+0',
     ]);
+  });
+});
+
+describe('GestureWave', () => {
+  const trees = (...treeIndices: number[]) => ({
+    intent: intent({ wood: [WOOD], woodTrees: [{ featureId: WOOD, treeIndices }] }),
+  });
+  it('raises each amount once, as the gesture meets its target, and nothing more as it leaves', () => {
+    const wave = new GestureWave();
+    for (const index of [0, 1, 2]) {
+      const now = wave.meet(forecastGesture(trees(index), lookup()).labels);
+      expect(now.map((l) => [l.text, l.tree?.treeIndex])).toEqual([['+500', index]]);
+    }
+    expect(wave.meet(forecastGesture(trees(1), lookup()).labels)).toEqual([]);
+    const whole = forecastGesture(trees(0, 1, 2), lookup());
+    expect(wave.leave(whole)).toEqual({ rest: [], forecast: whole });
+  });
+  it('keeps the refusals for the end of the gesture', () => {
+    const wave = new GestureWave(),
+      queued = lookup({ tree: (_id, index) => tree({ queued: index === 1 ? 'cut' : null }) });
+    expect(wave.meet(forecastGesture(trees(1), queued).labels)).toEqual([]);
+    expect(texts(wave.meet(forecastGesture(trees(0), queued).labels))).toEqual(['+500']);
+    expect(texts(wave.leave(forecastGesture(trees(1, 0), queued)).rest)).toEqual(['Déjà prévu']);
+  });
+  it('lets the receipt correct what was shown, even when the village changed during the gesture', () => {
+    const wave = new GestureWave(),
+      felled = lookup({ tree: (_id, index) => tree(index === 0 ? { state: 'stump', remaining: 0 } : {}) });
+    wave.meet(forecastGesture(trees(0), lookup()).labels);
+    wave.meet(forecastGesture(trees(1), lookup()).labels);
+    const { forecast, rest } = wave.leave(forecastGesture(trees(0, 1), felled));
+    expect(rest).toEqual([]);
+    const accepted = receipt({
+      accepted: [{ key: WOOD, cellX: 3, cellY: 4, amount: 500, resource: 'wood', treeIndices: [1] }],
+    });
+    expect(texts(reconcileReceipt(forecast, accepted, ctx))).toEqual(['Ajusté\n+500']);
   });
 });

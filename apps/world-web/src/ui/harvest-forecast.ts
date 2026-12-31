@@ -13,7 +13,7 @@ import {
  * above the trees confirms that the command left, from what the client already
  * knows; the receipt then only corrects what differs. Everything here is
  * visual: nothing is credited and the server still decides. Pure, computed once
- * per gesture, never per frame.
+ * per target as the gesture meets it, then once as it leaves, never per frame.
  */
 
 export interface FeedbackSpec {
@@ -322,6 +322,39 @@ export function receiptLabels(receipt: HarvestReceipt, ctx: ReceiptContext): Fee
 
 const identity = (label: FeedbackSpec) => `${label.key}|${label.tree?.treeIndex ?? ''}`;
 const total = (labels: FeedbackSpec[]) => labels.reduce((sum, l) => sum + (l.amount ?? 0), 0);
+
+/**
+ * The labels of a gesture in progress: each amount rises as the gesture meets
+ * its target, in a wave (Tristan, 31 December), instead of all at its end. A
+ * refusal waits for the end: beside targets to take, it is left out in silence.
+ */
+export class GestureWave {
+  readonly #shown = new Map<string, FeedbackSpec>();
+  /** What to show now for the targets just met. */
+  meet(labels: readonly FeedbackSpec[]): FeedbackSpec[] {
+    const fresh = labels.filter((l) => l.resource !== 'error' && !this.#shown.has(identity(l)));
+    for (const label of fresh) this.#shown.set(identity(label), label);
+    return fresh;
+  }
+  /**
+   * The gesture leaves: what is left to show, and the forecast the receipt will
+   * correct, which holds what the player saw, even if the village changed since.
+   */
+  leave(forecast: Forecast): { forecast: Forecast; rest: FeedbackSpec[] } {
+    const known = new Set(forecast.labels.map(identity)),
+      whole = new Set(forecast.labels.filter((l) => !l.tree).map((l) => l.key));
+    return {
+      rest: forecast.labels.filter((l) => !this.#shown.has(identity(l))),
+      forecast: {
+        ...forecast,
+        labels: [
+          ...forecast.labels.map((l) => this.#shown.get(identity(l)) ?? l),
+          ...[...this.#shown.values()].filter((l) => !known.has(identity(l)) && !whole.has(l.key)),
+        ],
+      },
+    };
+  }
+}
 
 /** A label correcting `shown`, drawn above it: « Raison\n+0 » for a refusal, « Ajusté\n+N » for another amount. */
 function correction(actual: FeedbackSpec, shown: FeedbackSpec | undefined): FeedbackSpec {
