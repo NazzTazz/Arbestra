@@ -40,6 +40,13 @@ it('restores pixels after a page reload without invoking the renderer', async ()
   expect(mustNotRender).not.toHaveBeenCalled();
 });
 
+it.each(['resource:logs', 'infra:stone-1', 'stone_outcrop'])('restores %s after a page reload', async (code) => {
+  const disk = storage();
+  const render = vi.fn(async () => png);
+  await new BuildingThumbnailCache('v1', render, () => disk).get(code);
+  expect(new BuildingThumbnailCache('v1', render, () => disk).peek(code)).toBe(png);
+});
+
 it('regenerates a changed rendering revision and keeps building levels distinct', async () => {
   const disk = storage();
   await new BuildingThumbnailCache(

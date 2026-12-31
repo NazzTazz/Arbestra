@@ -3,7 +3,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TimberThatch } from './timber-thatch';
 import { factoryPlan } from './building-bake';
 import type { ConstructionCode, ConstructionLevel } from './construction-bake';
-import { bake, contacts, NEIGHBOUR, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
+import {
+  bake,
+  contacts,
+  floating,
+  NEIGHBOUR,
+  overflow,
+  stubCanvas,
+  type Baked,
+  type BakedPiece,
+} from './construction-checks';
 import { NEVER, PIECE_FLIGHT, PIECE_STRIDE, TRACK_STEP, type ConstructionMeshData } from './construction-format';
 
 /** The factory's own finished model, vertex positions by material. */
@@ -40,6 +49,12 @@ describe('construction assets', () => {
       const { positions, hits } = contacts(baked);
       expect(positions).toBeGreaterThanOrEqual(2 * baked.site.seconds * 10);
       expect(hits).toEqual([]);
+    });
+
+    it('never leaves a piece in the air', () => {
+      // Ten times a second.
+      const { most, when } = floating(baked, 10 * baked.site.seconds);
+      expect(most, `at ${when} s`).toBe(0);
     });
 
     it("keeps the scaffold and the builders short of a neighbour's wall, without any leap", () => {
