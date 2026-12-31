@@ -134,6 +134,21 @@ Le refus `OUTSIDE_INFRASTRUCTURE_REACH` (« Hors du périmètre historique du vi
 - **Décisions de Tristan du 30 octobre (soir)** : ancrages **magnétiques** pour la souris (§5.2) ; **validés** : l'accessoire orphelin part avec la dernière route de son village, braseros automatiques par village ; **acceptées** : les deux limites de S4a (emprise de ±1/8 qui peut déborder sur la case voisine d'un bâtiment, d'un gisement ou d'une eau ; `ACCESS_BLOCKED` non repris). **Souhait validé, à faire plus tard** : un accessoire manuel doit pouvoir **remplacer** un brasero automatique ; comportement provisoire : refus `ANCHOR_OCCUPIED` (retirer le brasero d'abord).
 - **Constat du 30 octobre** : poser un brasero par l'ancienne commande est lent (relecture complète de l'état, recalcul des chemins actifs pour un équipement bloquant, réponse en projection complète). S4 passe avant S3 et remplace ce chemin.
 
+### 5.0 Tous les accessoires au bord des routes (à terme)
+
+**Validé par Tristan le 31 décembre** : à terme, tous les accessoires créés pour les places se posent aussi dans le village, sur les ancrages existants des bords de route (par exemple des bancs le long des routes).
+
+Conséquence retenue pour la suite : **un seul catalogue d'accessoires**, commun aux places et aux routes (modèle, taille, prix), au lieu de deux listes.
+
+Constat dans le code (`road-anchors.ts`, migration 074) :
+- un ancrage de route est un coin de case, avec une emprise d'un quart de case ; il n'accepte que le brasero et ne retient aucune orientation ;
+- tiennent tels quels : haie seule, boule, bac carré bas ou haut ;
+- banc (0,45 case de long) : il lui faut une orientation et une emprise allongée le long de la route ;
+- les ancrages sont espacés d'une case : haies et bacs ne s'y raccordent pas entre eux ;
+- puits (0,48 case) et fontaine (0,98 case) dépassent l'emprise d'un coin.
+
+**Proposé** : d'abord les pièces d'un quart de case et le banc. **Ouvert** : où poser puits et fontaine hors d'une place. Rien n'est implémenté.
+
 ### 5.1 Livré en S4a, serveur et contrats (30 octobre) — à valider
 
 Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/road-anchors.ts` (types et fonctions exportés, commentés).
