@@ -29,7 +29,7 @@ export const RELEASE_NOTES: readonly Release[] = [
       },
       {
         title: 'Le monde se pousse du bout du doigt',
-        text: 'En prenant de la hauteur, vous trouverez une flèche sur chaque bord : la carte défile. Le monde est rond ; si vous insistez, vous rentrerez chez vous.',
+        text: 'En prenant de la hauteur, vous trouverez une flèche sur chaque bord : la carte défile. Enfin, il me semble.',
       },
     ],
   },
