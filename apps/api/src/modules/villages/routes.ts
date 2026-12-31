@@ -23,7 +23,7 @@ import { previewRoadCells, roadCellsCommandV2 } from './road-cells.js';
 import { demolitionCommandV2 } from './demolition.js';
 import { terrainEditsCommandV2 } from './terrain-edits.js';
 import { previewRoadAnchors, roadAnchorsCommandV2 } from './road-anchors.js';
-import { receiveExpedition } from '../science/expeditions.js';
+import { cancelExpedition, receiveExpedition } from '../science/expeditions.js';
 import { ExpeditionReceiptSchema, type ExpeditionIntent } from '@arbestra/contracts';
 import {
   HarvestCancelReceiptSchema,
@@ -531,6 +531,11 @@ export async function registerVillageRoutes(
       const account = await authenticate(db, request.cookies[config.cookieName]);
       const { worldSlug, villageId } = request.params as { worldSlug: string; villageId: string };
       const command = request.body as ScienceCommand;
+      if (command.action === 'cancel')
+        return reply
+          .status(200)
+          .serializer(reply.compileSerializationSchema(ExpeditionReceiptSchema))
+          .send(await cancelExpedition(db, account.id, worldSlug, villageId, command.commandId));
       if (command.action === 'survey' || command.action === 'explore') {
         if (!command.commandId)
           throw new HttpError(400, 'SCIENCE_COMMAND_ID_REQUIRED', 'Rechargez le client pour préparer une expédition.');

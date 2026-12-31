@@ -47,7 +47,12 @@ const base = {
   requestedTarget: point,
 };
 export const ExpeditionReceiptSchema = Type.Union([
-  Type.Object({ ...base, status: Type.Literal('pending') }),
+  Type.Object({
+    ...base,
+    status: Type.Literal('pending'),
+    /** No cartographer is awake at home: the order leaves with the first one that is (Tristan, 30 December). */
+    waiting: Type.Optional(Type.Literal(true)),
+  }),
   Type.Object({
     ...base,
     status: Type.Literal('admitted'),
@@ -63,6 +68,8 @@ export const ExpeditionReceiptSchema = Type.Union([
     status: Type.Union([Type.Literal('rejected'), Type.Literal('failed')]),
     code: Type.String(),
     message: Type.String(),
+    /** An order may have waited for hours before its refusal. */
+    answeredAt: Type.Optional(Type.String({ format: 'date-time' })),
   }),
 ]);
 export type ExpeditionReceipt = Static<typeof ExpeditionReceiptSchema>;

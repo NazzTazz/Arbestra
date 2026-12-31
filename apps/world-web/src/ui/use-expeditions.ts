@@ -180,5 +180,9 @@ export function useExpeditions(
       void send({ ...command, commandId: randomUUID() });
       return true;
     },
+    /** Withdraws an order that has not left. The answer tells what became of it. */
+    cancel: async (commandId: string): Promise<void> => {
+      if (villageId) receive(await sendExpedition(slug, villageId, { action: 'cancel', commandId }));
+    },
   };
 }

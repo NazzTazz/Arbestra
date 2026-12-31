@@ -231,7 +231,7 @@ it('leaves the routes that have no protocol header alone', async () => {
   const notRefused = async (request: InjectOptions) =>
     expect((await app.inject(request)).statusCode, JSON.stringify(request)).not.toBe(426);
   const headers = { cookie: 'session=' + token };
-  for (const action of ['survey', 'explore'])
+  for (const action of ['survey', 'explore', 'cancel'])
     await notRefused({
       method: 'POST',
       url: root + '/science',

@@ -92,15 +92,31 @@ export function mergeCohorts(cohorts: readonly Cohort[], referenced: ReadonlySet
   };
 }
 
+/** Cartographers an expedition order is waiting for: they take no other work (Tristan, 30 December).
+ * Kept beside the rows, which are written back to the table as they are. */
+const awaited = new WeakSet<object>();
+export const isAwaited = (cohort: object) => awaited.has(cohort);
+const EXPEDITION = 'expedition';
+
 /** Cohorts named by a stored reference keep their identity: a pending
- * initial departure, or the team a running workshop order continues with. */
-async function referencedCohorts(tx: Transaction<Database>, worldId: string, villageId: string) {
+ * initial departure, or the team a running workshop order continues with.
+ * Also marks the cartographers of a village whose expedition orders have not left. */
+async function referencedCohorts(
+  tx: Transaction<Database>,
+  worldId: string,
+  villageId: string,
+  cohorts: readonly Cohort[],
+) {
   const { rows } = await sql<{ id: string }>`
     select cohort_id::text as id from exploitation_orders
       where world_id=${worldId} and village_id=${villageId} and cohort_id is not null and initial_remaining>0
     union all select jsonb_array_elements_text(worker_ids) from processing_orders
-      where world_id=${worldId} and village_id=${villageId} and status not in ('completed','cancelled')`.execute(tx);
-  return new Set(rows.map((row) => row.id));
+      where world_id=${worldId} and village_id=${villageId} and status not in ('completed','cancelled')
+    union all select ${EXPEDITION} where exists(select 1 from expedition_submissions
+      where world_id=${worldId} and village_id=${villageId} and receipt->>'status'='pending')`.execute(tx);
+  const ids = new Set(rows.map((row) => row.id));
+  if (ids.delete(EXPEDITION)) for (const cohort of cohorts) if (cohort.cartographer) awaited.add(cohort);
+  return ids;
 }
 
 /** The same eligibility clock as departures, without assigning beds or writing cursors. */
@@ -113,10 +129,8 @@ export async function projectCohorts(tx: Transaction<Database>, worldId: string,
     .orderBy('id')
     .execute();
   // The same grouping as the next materialization: previewed IDs survive it.
-  return mergeCohorts(
-    cohorts.map((cohort) => projectCohort(cohort, through)),
-    await referencedCohorts(tx, worldId, villageId),
-  ).cohorts;
+  const projected = cohorts.map((cohort) => projectCohort(cohort, through));
+  return mergeCohorts(projected, await referencedCohorts(tx, worldId, villageId, projected)).cohorts;
 }
 
 /** A successful replacement departure makes idle former members eligible again.
@@ -183,7 +197,7 @@ export async function materializeCohorts(tx: Transaction<Database>, worldId: str
   for (const cohort of locked) {
     Object.assign(cohort, projectCohort(cohort, through));
   }
-  const merge = mergeCohorts(locked, await referencedCohorts(tx, worldId, villageId)),
+  const merge = mergeCohorts(locked, await referencedCohorts(tx, worldId, villageId, locked)),
     cohorts = merge.cohorts;
   if (merge.absorbed.length)
     await tx
@@ -321,11 +335,15 @@ export async function reconcileRestHousing(
   return housed;
 }
 
-export function eligibleWorkers(cohorts: Cohort[], durationMs: number): Cohort[] {
+/** `expedition`: the work is the one the awaited cartographers are kept for. */
+export function eligibleWorkers(cohorts: Cohort[], durationMs: number, expedition = false): Cohort[] {
   return cohorts
     .filter(
       (cohort) =>
-        withoutAssignment(cohort) && cohort.activity === 'idle' && canWorkFor(energyState(cohort), durationMs),
+        withoutAssignment(cohort) &&
+        cohort.activity === 'idle' &&
+        (expedition || !isAwaited(cohort)) &&
+        canWorkFor(energyState(cohort), durationMs),
     )
     .sort((a, b) => a.id.localeCompare(b.id));
 }

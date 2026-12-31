@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import type { ScienceCommand, ScienceState, VillageState } from '@arbestra/contracts';
-import { countdown, departureLines, followsSmoke, type Departure } from './cartographer';
+import {
+  cartographerCrew,
+  countdown,
+  crewText,
+  departureLines,
+  followsSmoke,
+  waitingDepartures,
+  type Departure,
+} from './cartographer';
 import { PanelClose } from './PanelClose';
 import { travelPause } from './visitors';
 
@@ -30,11 +38,14 @@ export function SciencePanel({
   serverNow,
   error,
   onSend,
+  onCancel,
   onCommand,
   onClose,
 }: {
   science: ScienceState;
-  village: Pick<VillageState['village'], 'id' | 'anchorCellX' | 'anchorCellY'>;
+  village: Pick<VillageState['village'], 'id' | 'anchorCellX' | 'anchorCellY'> & {
+    population: Pick<VillageState['village']['population'], 'cohorts'>;
+  };
   buildingId: string | null;
   pending: boolean;
   expeditions: readonly Departure[];
@@ -42,6 +53,8 @@ export function SciencePanel({
   error: string | null;
   /** Chooses on the map where a cartographer goes. */
   onSend: () => void;
+  /** Withdraws a departure that waits for a cartographer. */
+  onCancel: (commandId: string) => void;
   onCommand: (command: ScienceCommand) => void;
   onClose: () => void;
 }) {
@@ -176,9 +189,8 @@ export function SciencePanel({
       {science.levels.geography >= 1 && (
         <section className="science-expeditions">
           <h3>Cartographes et relevés</h3>
-          <p>
-            {science.cartographers} cartographe(s) formé(s) · {science.surveyedPlaces} lieux relevés
-          </p>
+          <p>Cartographes : {crewText(cartographerCrew({ village }, serverNow), science.cartographers)}</p>
+          <p>{science.surveyedPlaces} lieux relevés</p>
           {campus && (
             <button
               type="button"
@@ -201,6 +213,14 @@ export function SciencePanel({
           )}
           {departureLines(expeditions, serverNow).map((line) => (
             <p key={line}>{line}</p>
+          ))}
+          {waitingDepartures({ village }, expeditions, serverNow).map(({ commandId, when }) => (
+            <p key={commandId}>
+              Départ enregistré · {when}.{' '}
+              <button type="button" onClick={() => onCancel(commandId)}>
+                Annuler
+              </button>
+            </p>
           ))}
           <p>Une minute sur place, une seconde par case de trajet. Les nouvelles arrivent avec le cartographe.</p>
           {science.activities

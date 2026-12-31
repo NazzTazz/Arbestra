@@ -55,3 +55,27 @@ test('Astronomie 1 donne leur nom aux deux équateurs', async ({ page }, info) =
   await expect(compass.locator('.compass-needle')).toBeVisible();
   await page.screenshot({ path: info.outputPath('nommee.png') });
 });
+
+test('les chevrons des bords font défiler la région, au survol comme au doigt', async ({ page }) => {
+  const canvas = await openVillage(page),
+    edge = page.getByRole('button', { name: 'Défiler vers la droite' }),
+    place = () => canvas.evaluate((element) => (element.dataset.camera ?? '') + (element.dataset.viewTarget ?? ''));
+  await expect(edge).toBeHidden();
+  await showView(canvas, 'region');
+  await edge.hover();
+  const before = await place();
+  await expect.poll(place).not.toBe(before);
+  await page.mouse.move(640, 300);
+  await page.waitForTimeout(500);
+  const stopped = await place();
+  await page.waitForTimeout(500);
+  expect(await place()).toBe(stopped);
+
+  const touch = { pointerType: 'touch', pointerId: 2, isPrimary: true, button: 0 };
+  await edge.dispatchEvent('pointerdown', touch);
+  await expect.poll(place).not.toBe(stopped);
+  await edge.dispatchEvent('pointerup', touch);
+
+  await showView(canvas, 'village');
+  await expect(edge).toBeHidden();
+});

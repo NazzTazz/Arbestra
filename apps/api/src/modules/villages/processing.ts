@@ -7,6 +7,7 @@ import { HttpError } from '../../errors.js';
 import {
   assignWorkers,
   eligibleWorkers,
+  isAwaited,
   materializeCohorts,
   projectCohorts,
   releaseWorkers,
@@ -365,7 +366,8 @@ export async function completeProcessingAt(tx: Transaction<Database>, ctx: Conte
     .where('id', '=', order.id)
     .execute();
   if (status === 'running')
-    await startLot(tx, { ...ctx, through: at }, order, !workers.some((c) => c.pendingRelease !== null));
+    // A tired team hands over, and so does a cartographer an expedition is waiting for.
+    await startLot(tx, { ...ctx, through: at }, order, !workers.some((c) => c.pendingRelease !== null || isAwaited(c)));
 }
 
 /** The same mapper is used by legacy snapshots and selected V2 entities. */

@@ -9,6 +9,7 @@ export function SmokePanel({
   options,
   pending,
   onSend,
+  onCancel,
   onLook,
   onUniversity,
 }: {
@@ -16,6 +17,7 @@ export function SmokePanel({
   options: ReactNode;
   pending: boolean;
   onSend: (command: Extract<CartographerOffer, { kind: 'ready' }>['command']) => void;
+  onCancel: (commandId: string) => void;
   onLook: () => void;
   onUniversity: () => void;
 }) {
@@ -33,6 +35,7 @@ export function SmokePanel({
         options={options}
         pending={pending}
         onSend={onSend}
+        onCancel={onCancel}
         onUniversity={onUniversity}
       />
     </div>

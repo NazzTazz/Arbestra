@@ -60,6 +60,7 @@ import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { RegionCompass } from './ui/RegionCompass';
+import { RegionEdges } from './ui/RegionEdges';
 import { departureOptions, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
@@ -381,6 +382,11 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       pushNotification('Quatre départs se préparent déjà. Réessayez dans un instant.', 'warning');
     // An offering is chosen for one departure, the stop remains.
     else setLuggage({ ...NO_LUGGAGE, stop: luggage.stop });
+  }
+  function cancelDeparture(commandId: string) {
+    expeditions
+      .cancel(commandId)
+      .catch((e: unknown) => pushNotification(e instanceof Error ? e.message : 'Annulation impossible.', 'warning'));
   }
   const travelOptions = state && (
     <TravelOptions luggage={luggage} resources={state.village.resources} onChange={setLuggage} />
@@ -2382,6 +2388,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               serverNow={serverNow}
               error={error}
               onSend={choosePlace}
+              onCancel={cancelDeparture}
               onClose={() => setShowScience(false)}
               onCommand={(command) => {
                 if (!['population', 'exploration'].includes(modeRef.current) || arrivalActive) return;
@@ -2508,10 +2515,13 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           </WorldContextMenu>
         ) : null}
         {terrainView === 'region' && !arrivalActive && (
-          <RegionCompass
-            named={state.science?.globalModelAvailable === true}
-            watch={(listener) => terrainRef.current?.watchCompass(listener)}
-          />
+          <>
+            <RegionEdges onPan={(edge) => terrainRef.current?.panRegion(edge)} />
+            <RegionCompass
+              named={state.science?.globalModelAvailable === true}
+              watch={(listener) => terrainRef.current?.watchCompass(listener)}
+            />
+          </>
         )}
         {choosingPlace && (
           <div className="place-choice" role="status">
@@ -2538,6 +2548,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                   sendCartographer(command);
                   stopChoosing();
                 }}
+                onCancel={cancelDeparture}
                 onUniversity={() => {
                   stopChoosing();
                   setShowScience(true);
@@ -2556,6 +2567,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                 sendCartographer(command);
                 closePanels();
               }}
+              onCancel={cancelDeparture}
               onLook={lookAtSmoke}
               onUniversity={() => {
                 closePanels();
@@ -2707,6 +2719,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               cartographer={depositCartographer}
               travelOptions={travelOptions}
               onSend={sendCartographer}
+              onCancel={cancelDeparture}
               onUniversity={() => {
                 chooseMode('exploration');
                 setShowScience(true);
