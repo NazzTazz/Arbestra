@@ -1,8 +1,11 @@
 import {
   ROAD_ANCHORS_PER_COMMAND,
+  roadAccessoryTurns,
   roadAnchorAccessories,
   roadAnchorCells,
+  roadAnchorFacing,
   wrapCoordinate,
+  type RoadAccessoryKind,
   type RoadAnchor,
   type RoadAnchorPosition,
   type RoadAnchorSkip,
@@ -64,7 +67,7 @@ export class RoadAnchorIndex {
   readonly suppressed = new Set<string>();
   constructor(
     cells: readonly Cell[] | undefined,
-    stored: ReadonlyArray<Pick<RoadAnchor, 'vertexX' | 'vertexY' | 'accessory'>> | undefined,
+    stored: ReadonlyArray<Pick<RoadAnchor, 'vertexX' | 'vertexY' | 'accessory' | 'quarterTurns'>> | undefined,
     readonly world: World,
   ) {
     for (const c of cells ?? []) this.#roads.add(key(c.cellX, c.cellY));
@@ -75,6 +78,11 @@ export class RoadAnchorIndex {
   isAnchor(v: Vertex): boolean {
     for (const c of roadAnchorCells(v, this.world)) if (this.#roads.has(key(c.cellX, c.cellY))) return true;
     return false;
+  }
+  /** Where an accessory put there would look, turned from the road by `quarterTurns` (as the server does). */
+  facing(v: Vertex, kind: RoadAccessoryKind, quarterTurns: number): number {
+    if (!roadAccessoryTurns(kind)) return 0;
+    return (roadAnchorFacing(v, (c) => this.#roads.has(key(c.cellX, c.cellY)), this.world) + quarterTurns) % 4;
   }
   /** Place: an anchor without a shown accessory (a removed automatic brazier
    * included, restored for free); remove: an anchor showing one. */
@@ -137,7 +145,7 @@ interface Quote {
 }
 
 /**
- * Lighting tool, client gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md
+ * Accessory tool, client gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md
  * §5): press, drag, release designate highlighted anchors; the release sends
  * one V2 command (with the quote shown when placing). Same rules as the road
  * cell gesture (S2b/S2d): bounded sweep per pointer sample, coalesced quotes,
@@ -146,6 +154,9 @@ interface Quote {
 export class RoadAnchorGesture {
   readonly vertices = new Map<string, Vertex>();
   mode: RoadAnchorMode = 'place';
+  accessory: RoadAccessoryKind = 'brazier';
+  /** From the road, for an accessory with a front. */
+  quarterTurns = 0;
   drawing = false;
   busy = false;
   limited = false;
@@ -173,6 +184,11 @@ export class RoadAnchorGesture {
     this.notice = null;
     this.deps.changed?.();
   }
+  setAccessory(accessory: RoadAccessoryKind, quarterTurns = 0) {
+    this.setMode(this.mode);
+    this.accessory = accessory;
+    this.quarterTurns = roadAccessoryTurns(accessory) ? quarterTurns : 0;
+  }
   /** A press away from any anchor (null) starts the gesture without designating. */
   down(vertex: Vertex | null) {
     if (this.#disposed) return;
@@ -193,7 +209,7 @@ export class RoadAnchorGesture {
       for (let pass = 0; pass < ROAD_ANCHORS_PER_COMMAND / MAX_SWEEP_STEP + 1; pass++) if (!this.#extend(vertex)) break;
     this.drawing = false;
     if (!this.vertices.size) {
-      this.notice = this.mode === 'place' ? 'Aucun ancrage libre ici' : 'Aucun brasero ici';
+      this.notice = this.mode === 'place' ? 'Aucun ancrage libre ici' : 'Aucun accessoire ici';
       this.#reset();
       this.deps.changed?.();
       return;
@@ -268,7 +284,11 @@ export class RoadAnchorGesture {
   }
   #body(): RoadAnchorsPreviewRequest {
     const anchors = [...this.vertices.values()];
-    return this.mode === 'remove' ? { action: 'remove', anchors } : { action: 'place', accessory: 'brazier', anchors };
+    return this.mode === 'remove' ? { action: 'remove', anchors } : { ...this.#placed(), anchors };
+  }
+  #placed() {
+    const { accessory, quarterTurns } = this;
+    return { action: 'place' as const, accessory, ...(quarterTurns ? { quarterTurns } : {}) };
   }
   #schedulePreview() {
     if (this.#timer !== null || this.#disposed) return;
@@ -355,8 +375,7 @@ export class RoadAnchorGesture {
           ? { commandId: this.deps.uuid(), action: 'remove', anchors }
           : {
               commandId: this.deps.uuid(),
-              action: 'place',
-              accessory: 'brazier',
+              ...this.#placed(),
               anchors,
               expectedQuote: { stone: this.quote!.stone, wood: this.quote!.wood },
             });
@@ -409,9 +428,9 @@ export function skippedAnchorsLabel(skipped: readonly RoadAnchorSkip[] | undefin
 }
 export function anchorSummary(result: RoadAnchorsResult): string {
   const parts = [
-    result.placed && plural(result.placed, 'brasero posé', 'braseros posés'),
+    result.placed && plural(result.placed, 'accessoire posé', 'accessoires posés'),
     result.restored && plural(result.restored, 'brasero rétabli', 'braseros rétablis'),
-    result.removed && plural(result.removed, 'brasero retiré', 'braseros retirés'),
+    result.removed && plural(result.removed, 'accessoire retiré', 'accessoires retirés'),
   ].filter(Boolean);
   const skipped = skippedAnchorsLabel(result.skipped);
   return (

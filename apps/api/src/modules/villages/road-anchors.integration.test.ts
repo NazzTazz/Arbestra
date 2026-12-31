@@ -400,6 +400,64 @@ it('places, replays, removes and restores accessories on anchors, with V2 effect
   expect(visibleSyncV2Scope(orphaned.state.scopes.get(`village:${ids.village}`)!).has('roadAnchors:66,67')).toBe(false);
 }, 60000);
 
+it('turns each bench to the road, blocks its whole length, and removes it like any accessory', async () => {
+  // A straight road: the vertices above it look down (+y), those under it look up.
+  await roads(ids.village, ids.account, 'place', [cell(60, 80), cell(61, 80), cell(62, 80)]);
+  const { state: base } = await v2Base();
+  const gesture = { action: 'place', accessory: 'bench', anchors: [vertex(61, 80), vertex(62, 81)] };
+  const quote = await preview(gesture);
+  expect(quote.quote).toEqual({ stone: 0, wood: 6 });
+  const placed = await post('/road-anchors', { commandId: randomUUID(), ...gesture, expectedQuote: quote.quote });
+  expect(placed.statusCode, placed.body).toBe(200);
+  const applied = applySyncV2Batch(base, placed.json<RoadAnchorsConfirmationV2>().effects);
+  const visible = visibleSyncV2Scope(applied.state.scopes.get(`village:${ids.village}`)!);
+  expect(visible.get('roadAnchors:61,80')).toMatchObject({ accessory: 'bench', quarterTurns: 1 });
+  expect(visible.get('roadAnchors:62,81')).toMatchObject({ accessory: 'bench', quarterTurns: 3 });
+  // Half a cell along the road.
+  const [x, y] = [61 * 8 - 4, 80 * 8 - 4];
+  expect((await navigationEquipment()).filter(([id]) => String(id).startsWith('anchor:61:80'))).toEqual([
+    ['anchor:61:80', x, y],
+    ['anchor:61:80:1', x - 1, y],
+    ['anchor:61:80:2', x + 1, y],
+  ]);
+  // Another accessory there is refused; a turned planter has no front.
+  const other = await preview({ action: 'place', accessory: 'bush-cube', anchors: [vertex(61, 80)] });
+  expect(other).toMatchObject({ valid: false, code: 'ANCHOR_OCCUPIED' });
+  const turned = await post('/road-anchors', {
+    commandId: randomUUID(),
+    action: 'place',
+    accessory: 'bench',
+    quarterTurns: 1,
+    anchors: [vertex(60, 80)],
+    expectedQuote: { stone: 0, wood: 3 },
+  });
+  expect(turned.statusCode, turned.body).toBe(200);
+  const planter = await post('/road-anchors', {
+    commandId: randomUUID(),
+    action: 'place',
+    accessory: 'planter-low',
+    quarterTurns: 1,
+    anchors: [vertex(63, 81)],
+    expectedQuote: { stone: 2, wood: 0 },
+  });
+  expect(planter.statusCode, planter.body).toBe(200);
+  const stored = await db
+    .selectFrom('roadAnchors')
+    .select(['vertexX', 'accessory', 'quarterTurns'])
+    .where('worldId', '=', ids.world)
+    .where('vertexX', 'in', [60, 63])
+    .orderBy('vertexX')
+    .execute();
+  // Vertex 60 touches the road by its right side only: it looks right, then a quarter turn.
+  expect(stored).toEqual([
+    { vertexX: 60, accessory: 'bench', quarterTurns: 1 },
+    { vertexX: 63, accessory: 'planter-low', quarterTurns: 0 },
+  ]);
+  // The road goes, and every accessory with it.
+  await roads(ids.village, ids.account, 'remove', [cell(60, 80), cell(61, 80), cell(62, 80)]);
+  expect(await anchors()).toEqual([]);
+}, 60000);
+
 it('skips invalid anchors, refuses without writing when all are invalid, and guards engaged passages', async () => {
   // Own road (60,70)-(61,70); a neighbour's elbow at (68..69, 70..71).
   await roads(ids.village, ids.account, 'place', [cell(60, 70), cell(61, 70)]);

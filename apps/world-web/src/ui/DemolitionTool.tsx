@@ -150,7 +150,7 @@ export function DemolitionTool({
                 counts.buildings && plural(counts.buildings, 'bâtiment', 'bâtiments'),
                 counts.gardens && plural(counts.gardens, 'case de jardin', 'cases de jardin'),
                 counts.roads && plural(counts.roads, 'case de route', 'cases de route'),
-                counts.braziers && plural(counts.braziers, 'brasero', 'braseros'),
+                counts.braziers && plural(counts.braziers, 'accessoire', 'accessoires'),
               ]
                 .filter(Boolean)
                 .join(' · ')

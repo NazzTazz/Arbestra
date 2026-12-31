@@ -656,7 +656,7 @@ export async function readRegisteredPrivateChanges(
       // for this stream: the reader filters by owner.
       const rows = await tx
         .selectFrom('roadAnchors')
-        .select(['vertexX', 'vertexY', 'accessory', 'revision'])
+        .select(['vertexX', 'vertexY', 'accessory', 'quarterTurns', 'revision'])
         .where('worldId', '=', worldId)
         .where('villageId', '=', villageId)
         .where(
@@ -665,7 +665,12 @@ export async function readRegisteredPrivateChanges(
         .orderBy('vertexX')
         .orderBy('vertexY')
         .execute();
-      const upsert = rows.map((row) => ({ id: `${row.vertexX},${row.vertexY}`, ...row }));
+      // Left out when 0: a page opened before the update keeps reading its braziers.
+      const upsert = rows.map(({ quarterTurns, ...row }) => ({
+        id: `${row.vertexX},${row.vertexY}`,
+        ...row,
+        ...(quarterTurns ? { quarterTurns } : {}),
+      }));
       changes.push({ component, upsert, remove: absent(ids, upsert, (row) => row.id) });
     } else if (component === 'expeditionReceipts') {
       changes.push(await readExpeditionReceiptChange(tx, context, ids));

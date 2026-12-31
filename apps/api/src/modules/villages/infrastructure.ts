@@ -6,7 +6,7 @@ import {
   infrastructureSidewalkSurface,
   subCellKey,
   roadAnchorAccessories,
-  roadAnchorSubPoint,
+  roadAccessorySubPoints,
   type RoadAnchorAccessory,
   type InfrastructurePlan,
 } from '@arbestra/contracts';
@@ -51,10 +51,17 @@ export async function worldActivePaths(tx: Transaction<Database>, worldId: strin
   return trades.map((p) => p.path);
 }
 /** Accessories shown on the anchors of each village's road cells (stored, and
- * automatic braziers not suppressed), as legacy equipment at their vertex.
+ * automatic braziers not suppressed), as legacy equipment at their vertex;
+ * a bench takes two more boxes beside it.
  * Linear in the cells and rows; ids `anchor:x:y` keep the order stable. */
 type AnchorCell = { villageId: string; cellX: number; cellY: number };
-type AnchorRow = { villageId: string; vertexX: number; vertexY: number; accessory: RoadAnchorAccessory };
+type AnchorRow = {
+  villageId: string;
+  vertexX: number;
+  vertexY: number;
+  accessory: RoadAnchorAccessory;
+  quarterTurns: number;
+};
 export function roadAnchorEquipment(
   cells: readonly AnchorCell[],
   rows: readonly AnchorRow[],
@@ -71,12 +78,14 @@ export function roadAnchorEquipment(
   const equipment: InfrastructurePlan['equipment'] = [];
   for (const [, value] of [...byVillage].sort(([a], [b]) => a.localeCompare(b)))
     for (const accessory of roadAnchorAccessories(value.cells, value.rows, world))
-      equipment.push({
-        id: `anchor:${accessory.vertexX}:${accessory.vertexY}`,
-        ...roadAnchorSubPoint(accessory, world),
-        quarterTurns: 0,
-        version: 1,
-      });
+      roadAccessorySubPoints(accessory, world).forEach((point, i) =>
+        equipment.push({
+          id: `anchor:${accessory.vertexX}:${accessory.vertexY}${i ? `:${i}` : ''}`,
+          ...point,
+          quarterTurns: 0,
+          version: 1,
+        }),
+      );
   return equipment;
 }
 /** Nearby physical obstacles participate in routing without granting edit rights. */
@@ -131,8 +140,8 @@ export async function readNavigationInfrastructure(
     .orderBy('roadCells.cellY')
     .execute();
   // Accessories on the anchors of these road cells block passage (Tristan,
-  // 30 October): each one joins the plan as an equipment of the legacy ±1/8
-  // cell footprint at its vertex. Without accessories, nothing is added and
+  // 30 October): each one joins the plan as equipment of the legacy ±1/8
+  // cell footprint. Without accessories, nothing is added and
   // every network fingerprint is unchanged (S4a, §5.1).
   const anchorRows = roadCells.length
     ? await tx
@@ -140,7 +149,13 @@ export async function readNavigationInfrastructure(
         .innerJoin('villages', (join) =>
           join.onRef('villages.id', '=', 'roadAnchors.villageId').onRef('villages.worldId', '=', 'roadAnchors.worldId'),
         )
-        .select(['roadAnchors.villageId', 'roadAnchors.vertexX', 'roadAnchors.vertexY', 'roadAnchors.accessory'])
+        .select([
+          'roadAnchors.villageId',
+          'roadAnchors.vertexX',
+          'roadAnchors.vertexY',
+          'roadAnchors.accessory',
+          'roadAnchors.quarterTurns',
+        ])
         .where('roadAnchors.worldId', '=', village.worldId)
         .where(
           sql<boolean>`least(abs(anchor_cell_x-${village.anchorCellX}),${village.widthCells}-abs(anchor_cell_x-${village.anchorCellX})) <= 64`,

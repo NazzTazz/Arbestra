@@ -169,7 +169,7 @@ export async function loadNavigationContext(
       if (roadCells.length) {
         const anchors = await tx
           .selectFrom('roadAnchors')
-          .select(['villageId', 'vertexX', 'vertexY', 'accessory'])
+          .select(['villageId', 'vertexX', 'vertexY', 'accessory', 'quarterTurns'])
           .where('worldId', '=', worldId)
           .orderBy('vertexX')
           .orderBy('vertexY')

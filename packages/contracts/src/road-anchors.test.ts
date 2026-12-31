@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   automaticRoadBraziers,
+  roadAccessoryReach,
+  roadAccessorySubPoints,
   roadAnchorAccessories,
   roadAnchorCells,
+  roadAnchorFacing,
   roadAnchorSubPoint,
   roadAnchorsRequestIsValid,
   roadCellAnchors,
@@ -50,6 +53,37 @@ describe('road anchors', () => {
     ]);
   });
 
+  it('turns a bench to the road, whichever side it borders', () => {
+    const facing = (...list: Array<[number, number]>) => {
+      const roads = new Set(list.map(([x, y]) => `${x}:${y}`));
+      return roadAnchorFacing({ vertexX: 0, vertexY: 5 }, (c) => roads.has(`${c.cellX}:${c.cellY}`), world);
+    };
+    // Vertex (0,5) touches cells 15 and 0 across the seam, 4 and 5.
+    expect(facing([0, 4], [0, 5])).toBe(0);
+    expect(facing([15, 5], [0, 5])).toBe(1);
+    expect(facing([15, 4], [15, 5])).toBe(2);
+    expect(facing([15, 4], [0, 4])).toBe(3);
+    expect(facing([0, 5])).toBe(0);
+    expect(facing([15, 4], [0, 4], [15, 5], [0, 5])).toBe(0);
+  });
+
+  it('covers a bench with overlapping boxes along the road, and anything else with one', () => {
+    const at = { vertexX: 0, vertexY: 5 };
+    expect(roadAccessorySubPoints({ ...at, kind: 'planter-low' }, world)).toEqual([{ x: 124, y: 36 }]);
+    expect(roadAccessorySubPoints({ ...at, kind: 'bench' }, world)).toEqual([
+      { x: 124, y: 36 },
+      { x: 124, y: 35 },
+      { x: 124, y: 37 },
+    ]);
+    expect(roadAccessorySubPoints({ ...at, kind: 'bench', quarterTurns: 3 }, world)).toEqual([
+      { x: 124, y: 36 },
+      { x: 123, y: 36 },
+      { x: 125, y: 36 },
+    ]);
+    expect(roadAccessoryReach({ kind: 'bench', quarterTurns: 1 })).toEqual({ x: 0.25, y: 0.125 });
+    expect(roadAccessoryReach({ kind: 'bush-round', quarterTurns: 1 })).toEqual({ x: 0.125, y: 0.125 });
+  });
+
   it('validates the command body', () => {
     const anchors = vertices([1, 2]);
     const commandId = '00000000-0000-4000-8000-000000000000';
@@ -67,7 +101,7 @@ describe('road anchors', () => {
       roadAnchorsRequestIsValid({
         commandId,
         action: 'place',
-        accessory: 'bush',
+        accessory: 'fountain',
         anchors,
         expectedQuote: { stone: 0, wood: 0 },
       }),

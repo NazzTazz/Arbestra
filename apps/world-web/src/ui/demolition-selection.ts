@@ -19,7 +19,7 @@ export interface DemolitionIndex {
   garden: (key: string) => boolean;
   /** True when the cell carries a road cell of the village. */
   road: (key: string) => boolean;
-  /** Braziers shown at the cell's four corners, manual or automatic, as `x:y` vertex keys. */
+  /** Accessories shown at the cell's four corners (automatic braziers included), as `x:y` vertex keys. */
   braziers: (key: string) => readonly string[];
 }
 
@@ -51,9 +51,9 @@ export function demolitionIndex(
   }
   const roads = new Set((state.roadCells ?? []).map(cellKey));
   const shown = new Set(
-    roadAnchorAccessories(state.roadCells ?? [], state.roadAnchors ?? [], world)
-      .filter((v) => v.kind === 'brazier')
-      .map((v) => `${v.vertexX}:${v.vertexY}`),
+    roadAnchorAccessories(state.roadCells ?? [], state.roadAnchors ?? [], world).map(
+      (v) => `${v.vertexX}:${v.vertexY}`,
+    ),
   );
   return {
     world,

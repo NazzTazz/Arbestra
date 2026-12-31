@@ -5,6 +5,7 @@ import {
   infrastructureSurface,
   pixelKey,
   roadAnchorCells,
+  type RoadAnchorAccessory,
   wrapCoordinate,
   wrappedDistance,
   type InfrastructurePlan,
@@ -220,7 +221,7 @@ interface PlannedVillage {
   report: RoadConversionReport;
   create: LegacyRoadCell[];
   /** Final accessory per written vertex, with the row it replaces. */
-  anchors: Array<Vertex & { accessory: 'brazier' | 'none'; before: 'brazier' | 'none' | null }>;
+  anchors: Array<Vertex & { accessory: RoadAnchorAccessory; before: RoadAnchorAccessory | null }>;
   credit: number;
 }
 /** Cells and vertices claimed earlier in the same run, by village: the count
@@ -309,7 +310,7 @@ async function planVillage(
       if (claimed && claimed !== villageId) foreignCells.add(cellKey(c));
     }
   }
-  const rows = new Map<string, { villageId: string; accessory: 'brazier' | 'none' }>();
+  const rows = new Map<string, { villageId: string; accessory: RoadAnchorAccessory }>();
   if (vertices.size) {
     const list = [...vertices.values()];
     for (const row of await tx
@@ -333,13 +334,13 @@ async function planVillage(
     return { own, foreign: foreign || (row !== undefined && row.villageId !== villageId), row };
   };
   const writes = new Map<string, PlannedVillage['anchors'][number]>();
-  const shown = (v: Vertex): 'brazier' | 'none' => {
+  const shown = (v: Vertex): RoadAnchorAccessory => {
     const planned = writes.get(vertexKey(v));
     if (planned) return planned.accessory;
     const { own, row } = inspect(v);
     return row && row.villageId === villageId ? row.accessory : own === 3 ? 'brazier' : 'none';
   };
-  const write = (v: Vertex, accessory: 'brazier' | 'none') => {
+  const write = (v: Vertex, accessory: RoadAnchorAccessory) => {
     const row = rows.get(vertexKey(v));
     writes.set(vertexKey(v), { ...v, accessory, before: row && row.villageId === villageId ? row.accessory : null });
   };
@@ -601,7 +602,7 @@ export async function revertLegacyRoadConversion(tx: Transaction<Database>): Pro
           sql<boolean>`(cell_x,cell_y) in (select * from unnest(${created.map((c) => c.cellX)}::int[],${created.map((c) => c.cellY)}::int[]))`,
         )
         .execute();
-    for (const a of b.anchors as Array<Vertex & { before: 'brazier' | 'none' | null }>) {
+    for (const a of b.anchors as Array<Vertex & { before: RoadAnchorAccessory | null }>) {
       if (a.before === null)
         await tx
           .deleteFrom('roadAnchors')

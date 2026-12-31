@@ -3,7 +3,10 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import {
   ROAD_ACCESSORY_PRICES,
   pathPassageIntersectsBox,
+  roadAccessoryReach,
+  roadAccessoryTurns,
   roadAnchorCells,
+  roadAnchorFacing,
   roadCellAnchors,
   type RoadAccessoryKind,
   type RoadAnchorAccessory,
@@ -59,14 +62,19 @@ const unnestCells = (cells: readonly Cell[]) =>
 const unnestVertices = (vertices: readonly Vertex[]) =>
   sql<boolean>`(vertex_x,vertex_y) in (select * from unnest(${vertices.map((v) => v.vertexX)}::int[],${vertices.map((v) => v.vertexY)}::int[]))`;
 
-/** Footprint of an accessory: the ±1/8 cell box of a legacy equipment,
- * centred on the vertex. */
-export function anchorBlocksPath(path: readonly TravelCell[], vertex: Vertex, world: World): boolean {
+/** Whether an accessory on this vertex would stand on a path. */
+export function anchorBlocksPath(
+  path: readonly TravelCell[],
+  vertex: Vertex,
+  world: World,
+  accessory: { kind: RoadAccessoryKind; quarterTurns?: number } = { kind: 'brazier' },
+): boolean {
+  const reach = roadAccessoryReach(accessory);
   return pathPassageIntersectsBox(
     path,
     { cellX: vertex.vertexX - 0.5, cellY: vertex.vertexY - 0.5 },
-    0.125,
-    0.125,
+    reach.x,
+    reach.y,
     world,
   );
 }
@@ -98,7 +106,7 @@ interface Prepared {
   quote: RoadAnchorsQuote;
   result: RoadAnchorsResult;
   /** Rows to insert or overwrite with this state. */
-  write: Array<Vertex & { accessory: RoadAnchorAccessory; insert: boolean }>;
+  write: Array<Vertex & { accessory: RoadAnchorAccessory; quarterTurns: number; insert: boolean }>;
   /** Own rows to delete. */
   remove: Vertex[];
 }
@@ -156,17 +164,21 @@ async function prepareRoadAnchors(
       } else if (row && row.accessory !== 'none') {
         // A manual accessory: on a re-entrant corner the vertex must stay
         // empty, so the row becomes `none`; elsewhere it disappears.
-        if (automatic) write.push({ ...v, accessory: 'none', insert: false });
+        if (automatic) write.push({ ...v, accessory: 'none', quarterTurns: 0, insert: false });
         else remove.push(v);
         result.removed++;
       } else if (!row && automatic) {
-        write.push({ ...v, accessory: 'none', insert: true });
+        write.push({ ...v, accessory: 'none', quarterTurns: 0, insert: true });
         result.removed++;
       } else result.unchanged++;
     }
     return { quote: { stone: 0, wood: 0 }, result, write, remove };
   }
   const accessory: RoadAccessoryKind = named.accessory;
+  const turn = (v: Vertex) =>
+    roadAccessoryTurns(accessory)
+      ? (roadAnchorFacing(v, (c) => roads.get(cellKey(c)) === villageId, world) + (named.quarterTurns ?? 0)) % 4
+      : 0;
   const refused = new Map<string, RoadAnchorSkipCode>();
   const appears: Vertex[] = [];
   const planned: Array<{ v: Vertex; kind: 'placed' | 'restored'; insert: boolean }> = [];
@@ -191,7 +203,8 @@ async function prepareRoadAnchors(
   if (appears.length) {
     const paths = await worldActivePaths(tx, worldId);
     for (const v of appears)
-      if (paths.some((path) => anchorBlocksPath(path, v, world))) refused.set(vertexKey(v), 'ENGAGED_PASSAGE');
+      if (paths.some((path) => anchorBlocksPath(path, v, world, { kind: accessory, quarterTurns: turn(v) })))
+        refused.set(vertexKey(v), 'ENGAGED_PASSAGE');
   }
   const skipped: RoadAnchorSkip[] = [];
   for (const v of anchors) {
@@ -207,7 +220,7 @@ async function prepareRoadAnchors(
       remove.push(v);
       result.restored++;
     } else {
-      write.push({ ...v, accessory, insert });
+      write.push({ ...v, accessory, quarterTurns: turn(v), insert });
       result.placed++;
       result.stone += price.stone;
       result.wood += price.wood;
@@ -261,6 +274,8 @@ function canonical(request: RoadAnchorsRequest) {
     ? {
         action: request.action,
         accessory: request.accessory,
+        // Left out when 0: the receipts written before it stay readable.
+        ...(request.quarterTurns ? { quarterTurns: request.quarterTurns } : {}),
         anchors,
         expectedQuote: { stone: request.expectedQuote.stone, wood: request.expectedQuote.wood },
       }
@@ -332,22 +347,32 @@ async function writeRoadAnchors(
           vertexX: w.vertexX,
           vertexY: w.vertexY,
           accessory: w.accessory,
+          quarterTurns: w.quarterTurns,
           createdAt: through,
           updatedAt: through,
         })),
       )
       .execute();
-  for (const accessory of ['brazier', 'none'] as const) {
-    const updates = prepared.write.filter((w) => !w.insert && w.accessory === accessory);
-    if (updates.length)
-      await tx
-        .updateTable('roadAnchors')
-        .set({ accessory, revision: sql`revision + 1`, updatedAt: through })
-        .where('worldId', '=', worldId)
-        .where('villageId', '=', villageId)
-        .where(unnestVertices(updates))
-        .execute();
+  // One update per state: a gesture writes one accessory, a bench in four directions at most.
+  const updates = new Map<string, Prepared['write']>();
+  for (const w of prepared.write) {
+    if (w.insert) continue;
+    const state = `${w.accessory}:${w.quarterTurns}`;
+    updates.set(state, [...(updates.get(state) ?? []), w]);
   }
+  for (const group of updates.values())
+    await tx
+      .updateTable('roadAnchors')
+      .set({
+        accessory: group[0]!.accessory,
+        quarterTurns: group[0]!.quarterTurns,
+        revision: sql`revision + 1`,
+        updatedAt: through,
+      })
+      .where('worldId', '=', worldId)
+      .where('villageId', '=', villageId)
+      .where(unnestVertices(group))
+      .execute();
   if (prepared.remove.length)
     await tx
       .deleteFrom('roadAnchors')

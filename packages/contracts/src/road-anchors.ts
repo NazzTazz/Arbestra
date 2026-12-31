@@ -1,6 +1,7 @@
 import './formats.js';
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { PLAZA_ELEMENT_WIDTHS, type PlazaElementKind } from './plazas.js';
 
 /** Anchors and accessories of the road cells (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5,
  * O4 decided by Tristan on 30 October).
@@ -13,7 +14,8 @@ import { Value } from '@sinclair/typebox/value';
  *
  * For a village, an anchor exists while one of **its** road cells touches the
  * vertex. Accessories live only on anchors (no brazier elsewhere), and block
- * passage: their footprint is the same ±1/8 cell box as a legacy equipment.
+ * passage: their footprint is made of the ±1/8 cell boxes of a legacy equipment,
+ * one on the vertex, or a row of them for a bench.
  *
  * - **Automatic brazier**: a re-entrant (concave) corner of the village's road
  *   cells, i.e. a vertex with exactly three of its four cells being road cells
@@ -24,7 +26,16 @@ import { Value } from '@sinclair/typebox/value';
  *   brazier. A `none` row exists only where it suppresses something.
  * - An accessory leaves with the last road cell of its village touching the
  *   vertex (road cell removal deletes the row). */
-export const ROAD_ACCESSORY_KINDS = ['brazier'] as const;
+/** The accessories of the squares (`plazas.ts`, one catalogue) that a cell corner can take:
+ * those of a quarter of a cell, and the bench, laid along the road. */
+export const ROAD_ACCESSORY_KINDS = [
+  'brazier',
+  'bush-cube',
+  'bush-round',
+  'planter-low',
+  'planter-high',
+  'bench',
+] as const satisfies readonly PlazaElementKind[];
 export const RoadAccessoryKindSchema = Type.Union(ROAD_ACCESSORY_KINDS.map((value) => Type.Literal(value)));
 export type RoadAccessoryKind = (typeof ROAD_ACCESSORY_KINDS)[number];
 /** Stored state of an anchor: an accessory, or `none` (emptied by the village). */
@@ -32,12 +43,19 @@ export const RoadAnchorAccessorySchema = Type.Union([RoadAccessoryKindSchema, Ty
 export type RoadAnchorAccessory = Static<typeof RoadAnchorAccessorySchema>;
 /** Most anchors one gesture may name (proposed). */
 export const ROAD_ANCHORS_PER_COMMAND = 64;
-/** Price of a manual accessory, the price of the legacy manual brazier
- * (2 stones, 1 wood). Restoring an automatic brazier is free; removing
+/** Price of a manual accessory. The brazier keeps the price of the legacy manual
+ * one (2 stones, 1 wood); the others are proposed. Restoring an automatic brazier is free; removing
  * refunds nothing (default rule of the game). */
 export const ROAD_ACCESSORY_PRICES: Record<RoadAccessoryKind, { stone: number; wood: number }> = {
   brazier: { stone: 2, wood: 1 },
+  'bush-cube': { stone: 0, wood: 1 },
+  'bush-round': { stone: 0, wood: 1 },
+  'planter-low': { stone: 2, wood: 0 },
+  'planter-high': { stone: 4, wood: 0 },
+  bench: { stone: 0, wood: 3 },
 };
+/** Longer than an anchor: it has a front, and lies along the road. */
+export const roadAccessoryTurns = (kind: RoadAccessoryKind): boolean => PLAZA_ELEMENT_WIDTHS[kind] > 1 / 4;
 
 const coordinate = Type.Integer({ minimum: 0, maximum: 1_000_000 });
 export const RoadAnchorPositionSchema = Type.Object(
@@ -46,6 +64,7 @@ export const RoadAnchorPositionSchema = Type.Object(
 );
 export type RoadAnchorPosition = Static<typeof RoadAnchorPositionSchema>;
 const anchors = Type.Array(RoadAnchorPositionSchema, { minItems: 1, maxItems: ROAD_ANCHORS_PER_COMMAND });
+const quarterTurns = Type.Integer({ minimum: 0, maximum: 3 });
 export const RoadAnchorsQuoteSchema = Type.Object(
   { stone: Type.Integer({ minimum: 0 }), wood: Type.Integer({ minimum: 0 }) },
   { additionalProperties: false },
@@ -55,7 +74,8 @@ export type RoadAnchorsQuote = Static<typeof RoadAnchorsQuoteSchema>;
  * - `place`: an empty anchor receives the accessory (price per anchor); an
  *   anchor whose automatic brazier was removed by the village gets it back for
  *   free when the accessory is a brazier (`restored`); an anchor already
- *   showing the accessory is `unchanged`.
+ *   showing the accessory is `unchanged`. A bench faces the road;
+ *   `quarterTurns` turns it from there.
  * - `remove`: a manual accessory is removed, an automatic brazier is
  *   suppressed (persisted); an empty anchor is `unchanged`. */
 export const RoadAnchorsRequestSchema = Type.Union([
@@ -64,6 +84,7 @@ export const RoadAnchorsRequestSchema = Type.Union([
       commandId: Type.String({ format: 'uuid' }),
       action: Type.Literal('place'),
       accessory: RoadAccessoryKindSchema,
+      quarterTurns: Type.Optional(quarterTurns),
       anchors,
       expectedQuote: RoadAnchorsQuoteSchema,
     },
@@ -78,7 +99,12 @@ export type RoadAnchorsRequest = Static<typeof RoadAnchorsRequestSchema>;
 /** Read-only quote: the same body without identifier or quote. */
 export const RoadAnchorsPreviewRequestSchema = Type.Union([
   Type.Object(
-    { action: Type.Literal('place'), accessory: RoadAccessoryKindSchema, anchors },
+    {
+      action: Type.Literal('place'),
+      accessory: RoadAccessoryKindSchema,
+      quarterTurns: Type.Optional(quarterTurns),
+      anchors,
+    },
     { additionalProperties: false },
   ),
   Type.Object({ action: Type.Literal('remove'), anchors }, { additionalProperties: false }),
@@ -141,6 +167,8 @@ export const RoadAnchorSchema = Type.Object(
     vertexX: Type.Integer({ minimum: 0 }),
     vertexY: Type.Integer({ minimum: 0 }),
     accessory: RoadAnchorAccessorySchema,
+    /** Its front, from +x towards +y. Absent: 0. */
+    quarterTurns: Type.Optional(quarterTurns),
     revision: Type.Integer({ minimum: 1 }),
   },
   { additionalProperties: false },
@@ -183,6 +211,38 @@ export function roadAnchorSubPoint(vertex: RoadAnchorPosition, world: World): { 
     y: wrap(vertex.vertexY * 8 - 4, world.heightCells * 8),
   };
 }
+/** Where an accessory put on an anchor looks: to the village's road, across the
+ * side of the cells it borders. 0 is +x, then +y, −x, −y; 0 too where the road
+ * is on every side. */
+export function roadAnchorFacing(vertex: RoadAnchorPosition, isRoad: (cell: Cell) => boolean, world: World): number {
+  let x = 0,
+    y = 0;
+  roadAnchorCells(vertex, world).forEach((cell, i) => {
+    if (!isRoad(cell)) return;
+    x += i % 2 ? 1 : -1;
+    y += i > 1 ? 1 : -1;
+  });
+  if (x && Math.abs(x) >= Math.abs(y)) return x > 0 ? 0 : 2;
+  return y ? (y > 0 ? 1 : 3) : 0;
+}
+type Placed = RoadAnchorPosition & { kind: RoadAccessoryKind; quarterTurns?: number };
+const alongX = (quarterTurns = 0) => quarterTurns % 2 === 1;
+/** Half sides of an accessory's footprint, in cells. */
+export function roadAccessoryReach({ kind, quarterTurns }: Omit<Placed, keyof RoadAnchorPosition>) {
+  if (!roadAccessoryTurns(kind)) return { x: 1 / 8, y: 1 / 8 };
+  return alongX(quarterTurns) ? { x: 1 / 4, y: 1 / 8 } : { x: 1 / 8, y: 1 / 4 };
+}
+/** The equipment boxes (±1/8 cell) that cover an accessory, the one on its vertex
+ * first. Those of a bench overlap: no path slips between two of them. */
+export function roadAccessorySubPoints(accessory: Placed, world: World): Array<{ x: number; y: number }> {
+  const centre = roadAnchorSubPoint(accessory, world);
+  if (!roadAccessoryTurns(accessory.kind)) return [centre];
+  const [dx, dy] = alongX(accessory.quarterTurns) ? [1, 0] : [0, 1];
+  return [0, -1, 1].map((step) => ({
+    x: wrap(centre.x + step * dx, world.widthCells * 8),
+    y: wrap(centre.y + step * dy, world.heightCells * 8),
+  }));
+}
 /** Re-entrant corners of one village's road cells: vertices with exactly three
  * of their four cells being road cells. Linear in the cells. */
 export function automaticRoadBraziers(cells: readonly Cell[], world: World): RoadAnchorPosition[] {
@@ -204,20 +264,28 @@ export interface RoadAnchorAccessoryView extends RoadAnchorPosition {
   kind: RoadAccessoryKind;
   /** An automatic brazier (re-entrant corner), not stored. */
   automatic: boolean;
+  /** Absent: 0. */
+  quarterTurns?: number;
 }
 /** Accessories one village shows: its stored accessories, plus its automatic
  * braziers where it stored nothing (a `none` row suppresses one). What S4b
  * renders and what navigation treats as obstacles. Sorted by vertex. */
 export function roadAnchorAccessories(
   cells: readonly Cell[],
-  stored: ReadonlyArray<Pick<RoadAnchor, 'vertexX' | 'vertexY' | 'accessory'>>,
+  stored: ReadonlyArray<Pick<RoadAnchor, 'vertexX' | 'vertexY' | 'accessory' | 'quarterTurns'>>,
   world: World,
 ): RoadAnchorAccessoryView[] {
   const rows = new Map(stored.map((row) => [cellKey(row.vertexX, row.vertexY), row]));
   const result: RoadAnchorAccessoryView[] = [];
   for (const row of stored)
     if (row.accessory !== 'none')
-      result.push({ vertexX: row.vertexX, vertexY: row.vertexY, kind: row.accessory, automatic: false });
+      result.push({
+        vertexX: row.vertexX,
+        vertexY: row.vertexY,
+        kind: row.accessory,
+        automatic: false,
+        ...(row.quarterTurns ? { quarterTurns: row.quarterTurns } : {}),
+      });
   for (const vertex of automaticRoadBraziers(cells, world))
     if (!rows.has(cellKey(vertex.vertexX, vertex.vertexY)))
       result.push({ ...vertex, kind: 'brazier', automatic: true });

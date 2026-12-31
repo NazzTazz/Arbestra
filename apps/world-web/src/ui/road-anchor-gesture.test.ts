@@ -128,6 +128,23 @@ function harness(designable: (vertex: Vertex) => boolean, previewResult: Partial
 }
 
 describe('RoadAnchorGesture', () => {
+  it('turns a bench from the road, and drops the turn with another accessory', async () => {
+    // A straight road: a bench above it looks down, one under it looks up.
+    const index = new RoadAnchorIndex([cell(5, 5), cell(6, 5)], [row(6, 5, 'bench')], world);
+    expect([index.facing(v(6, 5), 'bench', 0), index.facing(v(6, 6), 'bench', 0)]).toEqual([1, 3]);
+    expect([index.facing(v(6, 6), 'bench', 1), index.facing(v(6, 6), 'bush-cube', 1)]).toEqual([0, 0]);
+    expect(index.designable(v(6, 5), 'place')).toBe(false);
+    const h = harness(() => true);
+    h.gesture.setAccessory('bench', 3);
+    h.gesture.down(v(4, 4));
+    h.gesture.up(v(4, 4));
+    await h.flush();
+    const placed = { action: 'place', accessory: 'bench', quarterTurns: 3, anchors: [v(4, 4)] };
+    expect(h.preview).toHaveBeenCalledWith(placed);
+    expect(h.command.mock.calls[0]![0]).toMatchObject(placed);
+    h.gesture.setAccessory('planter-high', 3);
+    expect(h.gesture.quarterTurns).toBe(0);
+  });
   it('places a brazier on a click, with the quote shown', async () => {
     const h = harness(() => true);
     h.gesture.down(v(4, 4));
@@ -141,7 +158,7 @@ describe('RoadAnchorGesture', () => {
       anchors: [v(4, 4)],
       expectedQuote: { stone: 2, wood: 1 },
     });
-    expect(h.gesture.notice).toBe('1 brasero posé');
+    expect(h.gesture.notice).toBe('1 accessoire posé');
     expect(h.cleared).toHaveBeenCalled();
   });
   it('sweeps the anchors crossed by a drag, keeps the designable ones, bounded per sample and per gesture', async () => {
@@ -184,7 +201,7 @@ describe('RoadAnchorGesture', () => {
       expectedQuote: { stone: 2, wood: 1 },
     });
     expect(anchorSummary({ placed: 2, restored: 0, removed: 0, unchanged: 0, stone: 4, wood: 2, skipped })).toBe(
-      '2 braseros posés · 1 sauté (trajet en cours) · −4 ◆ · −2 ▰',
+      '2 accessoires posés · 1 sauté (trajet en cours) · −4 ◆ · −2 ▰',
     );
   });
   it('restores a removed automatic brazier for free through the same gesture', async () => {
@@ -205,7 +222,7 @@ describe('RoadAnchorGesture', () => {
     h.gesture.setMode('remove');
     h.gesture.down(v(9, 9));
     h.gesture.up(v(9, 9));
-    expect(h.gesture.notice).toBe('Aucun brasero ici');
+    expect(h.gesture.notice).toBe('Aucun accessoire ici');
     h.gesture.down(v(3, 1));
     h.gesture.up(v(3, 1));
     await h.flush();
@@ -215,7 +232,7 @@ describe('RoadAnchorGesture', () => {
       action: 'remove',
       anchors: [v(3, 1)],
     });
-    expect(h.gesture.notice).toBe('1 brasero retiré');
+    expect(h.gesture.notice).toBe('1 accessoire retiré');
   });
   it('aborts a placement whose every anchor is refused, and keeps an uncertain outcome for an identical retry', async () => {
     const refusedAll = harness(() => true, { valid: false, message: 'Aucune route ici.' });

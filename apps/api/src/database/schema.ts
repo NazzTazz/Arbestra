@@ -725,6 +725,7 @@ export interface Database {
     vertexY: number;
     anchorKey: ColumnType<string, never, never>;
     accessory: RoadAnchorAccessory;
+    quarterTurns: Generated<number>;
     revision: Generated<number>;
     createdAt: ColumnType<Date, Date | string | undefined, Date | string>;
     updatedAt: ColumnType<Date, Date | string | undefined, Date | string>;

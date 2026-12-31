@@ -3,6 +3,7 @@ import {
   roadAnchorAccessories,
   roadAnchorSubPoint,
   wrapCoordinate,
+  type RoadAccessoryKind,
   type RoadAnchor,
   type RoadAnchorAccessoryView,
 } from '@arbestra/contracts';
@@ -16,7 +17,7 @@ import { brazierMasonry, VillageBraziers, type BrazierEntry } from './village-br
 import type { WorldSpace } from './world-space';
 
 type Cell = { cellX: number; cellY: number };
-type Stored = ReadonlyArray<Pick<RoadAnchor, 'vertexX' | 'vertexY' | 'accessory'>>;
+type Stored = ReadonlyArray<Pick<RoadAnchor, 'vertexX' | 'vertexY' | 'accessory' | 'quarterTurns'>>;
 /** Height of the ground at a continuous cell position, null where not yet published. */
 export type AnchorGround = (x: number, y: number) => number | null;
 
@@ -41,6 +42,8 @@ export class RoadAnchorBraziers {
   #world = '';
   #ground: string | undefined = undefined;
   #views: RoadAnchorAccessoryView[] = [];
+  /** The other accessories of the same anchors (`RoadAccessories`); a new list when they change. */
+  accessories: readonly RoadAnchorAccessoryView[] = [];
   /** Anchors hidden because a legacy fire stands there (browser check). */
   hiddenByLegacy = 0;
   constructor(scene: Scene) {
@@ -62,7 +65,9 @@ export class RoadAnchorBraziers {
     if (sameAccessories && placement === this.#ground) return 0;
     if (!sameAccessories) {
       const shape = { widthCells: space.width, heightCells: space.height };
-      const views = roadAnchorAccessories(cells ?? [], stored ?? [], shape);
+      const all = roadAnchorAccessories(cells ?? [], stored ?? [], shape),
+        views = all.filter((v) => v.kind === 'brazier');
+      this.accessories = all.filter((v) => v.kind !== 'brazier');
       this.#views = legacy?.size ? views.filter((v) => !nearLegacy(v, legacy, shape)) : views;
       this.hiddenByLegacy = views.length - this.#views.length;
       this.#cells = cells;
@@ -221,14 +226,21 @@ export class RoadAnchorMarkers {
   }
 }
 
+/** What the ghost shows: an accessory, and how to make its shape (null while its model loads). */
+export interface GhostAccessory {
+  kind: RoadAccessoryKind;
+  rotation: number;
+  shape: () => Mesh | null;
+}
 /**
- * Translucent brazier following the pointer of the lighting tool: faint where
- * it floats, clearer once it snaps to an anchor where it can be placed. One
- * mesh moved per pointer sample; nothing else is rebuilt.
+ * Translucent accessory following the pointer of the tool: faint where it
+ * floats, clearer once it snaps to an anchor where it can be placed. One mesh
+ * moved per pointer sample; a shape is made once per kind.
  */
 export class RoadAnchorGhost {
-  readonly #mesh: Mesh;
+  readonly #shapes = new Map<RoadAccessoryKind, Mesh>();
   readonly #material: StandardMaterial;
+  #mesh: Mesh;
   constructor(scene: Scene) {
     this.#material = new StandardMaterial('road-anchor-ghost', scene);
     this.#material.specularColor = Color3.Black();
@@ -236,6 +248,7 @@ export class RoadAnchorGhost {
     this.#material.emissiveColor = Color3.FromHexString('#bfe6ff');
     this.#mesh = brazierMasonry(scene, this.#material, 'road-anchor-ghost');
     this.#mesh.setEnabled(false);
+    this.#shapes.set('brazier', this.#mesh);
   }
   get shown() {
     return this.#mesh.isEnabled();
@@ -244,21 +257,33 @@ export class RoadAnchorGhost {
     return this.#mesh.position;
   }
   /** Shows the ghost at `point` (local plane), or hides it with null. */
-  set(point: { x: number; y: number; z: number } | null, snapped: boolean) {
-    if (!point) {
-      this.#mesh.setEnabled(false);
-      return;
-    }
+  set(point: { x: number; y: number; z: number } | null, snapped: boolean, accessory?: GhostAccessory) {
+    const mesh = point && this.#shape(accessory);
+    if (mesh !== this.#mesh) this.#mesh.setEnabled(false);
+    if (!mesh) return;
+    this.#mesh = mesh;
     this.#material.alpha = snapped ? 0.6 : 0.25;
-    this.#mesh.position.set(point.x, point.y, point.z);
-    this.#mesh.setEnabled(true);
+    mesh.position.set(point.x, point.y, point.z);
+    mesh.rotation.y = accessory?.rotation ?? 0;
+    mesh.setEnabled(true);
+  }
+  #shape(accessory: GhostAccessory | undefined): Mesh | null {
+    const kind = accessory?.kind ?? 'brazier',
+      known = this.#shapes.get(kind);
+    if (known) return known;
+    const made = accessory!.shape();
+    if (!made) return null;
+    made.material = this.#material;
+    made.isPickable = false;
+    this.#shapes.set(kind, made);
+    return made;
   }
   shift(x: number, z: number) {
     this.#mesh.position.x -= x;
     this.#mesh.position.z -= z;
   }
   dispose() {
-    this.#mesh.dispose();
+    for (const mesh of this.#shapes.values()) mesh.dispose();
     this.#material.dispose();
   }
 }

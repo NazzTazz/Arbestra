@@ -3,7 +3,7 @@ import type { ObservationPose } from '@arbestra/contracts';
 import type { SceneTransport } from './scene-transport';
 import type { StarterGhost } from '../spawn-map/starter-controller';
 import type { InfrastructureGesture } from './infrastructure-renderer';
-import type { InfrastructureOperation, SubPoint } from '@arbestra/contracts';
+import type { InfrastructureOperation, RoadAccessoryKind, SubPoint } from '@arbestra/contracts';
 import type { RepresentativeInfo } from './village-workers';
 import type { InhabitantCameraMode } from './inhabitant-camera';
 import type { VillageArrival } from './village-arrival';
@@ -113,6 +113,7 @@ export interface TerrainHandle {
   roadAnchorGhost: (
     point: { x: number; y: number } | null,
     snapped: { vertexX: number; vertexY: number } | null,
+    accessory?: { kind: RoadAccessoryKind; quarterTurns: number },
   ) => void;
   roadAnchorPreviewAdd: (vertices: readonly { vertexX: number; vertexY: number }[], refused?: boolean) => void;
   roadAnchorPreviewTone: (tone: 'place' | 'remove' | 'invalid') => void;
@@ -389,7 +390,7 @@ export function VillageScene({
       roadCellsPreviewClear: () => sceneRef.current?.roadCellsPreviewClear(),
       roadAnchorMarkers: (vertices, removing, snapped) =>
         sceneRef.current?.roadAnchorMarkers(vertices, removing, snapped),
-      roadAnchorGhost: (point, snapped) => sceneRef.current?.roadAnchorGhost(point, snapped),
+      roadAnchorGhost: (point, snapped, accessory) => sceneRef.current?.roadAnchorGhost(point, snapped, accessory),
       roadAnchorPreviewAdd: (vertices, refused) => sceneRef.current?.roadAnchorPreviewAdd(vertices, refused),
       roadAnchorPreviewTone: (tone) => sceneRef.current?.roadAnchorPreviewTone(tone),
       roadAnchorPreviewClear: () => sceneRef.current?.roadAnchorPreviewClear(),
