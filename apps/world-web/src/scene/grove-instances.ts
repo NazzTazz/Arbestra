@@ -1,5 +1,6 @@
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
-import type { GroveSlot, TreePiece } from './grove-trees';
+import { WOOD_PER_TREE } from '@arbestra/contracts';
+import { trunkTop, type GroveExtras, type GroveSlot, type TreePiece } from './grove-trees';
 
 /** Where a grove tree stands, in the coordinates of its chunk root (scene units). */
 export interface SlotPlacement {
@@ -37,23 +38,40 @@ type Ref = { piece: TreePiece; i: number };
 
 /** Below this share a trunk still shows, so a felled tree with wood left is never invisible. */
 const LYING_MIN = 0.12;
+/** Below this share a puddle would hide under its stump. */
+const PUDDLE_MIN = 0.45;
+const NO_EXTRAS: Pick<GroveExtras, 'rotten' | 'young'> = { rotten: false, young: false };
+const puddleShare = (slot: GroveSlot) => Math.max(PUDDLE_MIN, Math.min(1, slot.trunk / WOOD_PER_TREE));
+/** Height gained per unit along x and z. */
+export interface Slope {
+  x: number;
+  z: number;
+}
 
 /**
  * The thin instances of one grove, three per tree: its trunk (upright while
- * standing, lying while felled), its foliage and its stump. A tree's state
- * shows by writing its own three instances (a hidden one is scaled to nothing
- * at the tree's foot, so the grove's bounds stay local): a change of tree
- * costs O(changed trees), never a rebuild of the grove (AGENTS.md, Performance).
+ * standing, lying while felled), its foliage and its stump. A grove with a
+ * rotten trunk has one more per tree, the puddle; one with a young tree, two
+ * more, the sapling and the shrub. A tree's state shows by writing its own
+ * instances (a hidden one is scaled to nothing at the tree's foot, so the
+ * grove's bounds stay local): a change of tree costs O(changed trees), never a
+ * rebuild of the grove (AGENTS.md, Performance).
  */
 export class GroveInstances {
   readonly pieces = new Map<TreePiece, GrovePiece>();
-  readonly #refs: Array<{ fut: Ref; feuillage: Ref; stump: Ref }> = [];
+  readonly #refs: Array<{ fut: Ref; feuillage: Ref; stump: Ref; mush?: Ref; sapling?: Ref; shrub?: Ref }> = [];
   readonly #placements: SlotPlacement[];
   readonly #applied: string[];
   #slots: readonly GroveSlot[];
   /** Tree looks written since construction, for tests and diagnostics. */
   writes = 0;
-  constructor(slots: readonly GroveSlot[], placement: (slot: GroveSlot) => SlotPlacement) {
+  /** `slope`: the ground at a tree's foot, read when a puddle is drawn there only. */
+  constructor(
+    slots: readonly GroveSlot[],
+    placement: (slot: GroveSlot) => SlotPlacement,
+    extras: Pick<GroveExtras, 'rotten' | 'young'> = NO_EXTRAS,
+    private readonly slope: (slot: GroveSlot) => Slope = () => ({ x: 0, z: 0 }),
+  ) {
     this.#slots = slots;
     const counts = new Map<TreePiece, number>();
     const take = (piece: TreePiece): Ref => {
@@ -66,6 +84,8 @@ export class GroveInstances {
         fut: take(`${slot.variant}-fut`),
         feuillage: take(`${slot.variant}-feuillage`),
         stump: take(slot.stumpPiece),
+        ...(extras.rotten ? { mush: take('tronc-pourri') } : {}),
+        ...(extras.young ? { sapling: take('pousse-plant'), shrub: take('pousse-arbuste') } : {}),
       });
     for (const [piece, count] of counts)
       this.pieces.set(piece, {
@@ -77,7 +97,7 @@ export class GroveInstances {
         visible: new Uint8Array(count),
       });
     for (const [j, refs] of this.#refs.entries())
-      for (const ref of [refs.fut, refs.feuillage, refs.stump]) {
+      for (const ref of Object.values(refs)) {
         const piece = this.pieces.get(ref.piece)!;
         piece.slots[ref.i] = slots[j]!.index;
         piece.trees[ref.i] = slots[j]!.treeIndex;
@@ -90,7 +110,13 @@ export class GroveInstances {
   }
   /** The look a tree is drawn with: changes exactly when one of its instances must be rewritten. */
   static key(slot: GroveSlot, look: TreeLook): string {
-    return `${slot.state}:${slot.state === 'felled' ? Math.max(LYING_MIN, slot.lying).toFixed(3) : ''}:${look.masked ? 1 : 0}:${look.tint ? 1 : 0}`;
+    const length =
+      slot.state === 'felled'
+        ? Math.max(LYING_MIN, slot.lying).toFixed(3)
+        : slot.state === 'rotten'
+          ? puddleShare(slot).toFixed(3)
+          : '';
+    return `${slot.state}:${length}:${look.masked ? 1 : 0}:${look.tint ? 1 : 0}`;
   }
   /**
    * Draws each tree whose look changed since the last call (`slots` in the
@@ -105,6 +131,8 @@ export class GroveInstances {
       turn = new Quaternion(),
       side = new Quaternion(),
       lying = new Quaternion(),
+      tilt = new Quaternion(),
+      normal = new Vector3(),
       matrix = new Matrix();
     Quaternion.RotationAxisToRef(Vector3.RightReadOnly, Math.PI / 2, side);
     const write = (ref: Ref, shown: boolean, rotation: Quaternion, colour: readonly number[]) => {
@@ -146,7 +174,26 @@ export class GroveInstances {
       position.set(at.x, at.y, at.z);
       write(refs.feuillage, standing && !wanted.masked, turn, colour);
       scaling.set(tree.scale, tree.heightScale, tree.scale);
-      write(refs.stump, felled || slot.state === 'stump', turn, colour);
+      write(refs.stump, slot.stump !== null, turn, colour);
+      for (const [ref, state] of [
+        [refs.sapling, 'sapling'],
+        [refs.shrub, 'shrub'],
+      ] as const) {
+        if (!ref) continue;
+        scaling.set(tree.scale, tree.heightScale, tree.scale);
+        write(ref, slot.state === state, turn, colour);
+      }
+      if (refs.mush) {
+        const rotten = slot.state === 'rotten';
+        // Where the trunk lay, as long as its wood lost, flat on the slope.
+        if (rotten) {
+          const slope = this.slope(slot);
+          Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, normal.set(-slope.x, 1, -slope.z).normalize(), tilt);
+          tilt.multiplyToRef(turn, lying);
+          scaling.set(tree.scale, 1, trunkTop(slot.variant) * tree.heightScale * puddleShare(slot));
+        }
+        write(refs.mush, rotten, rotten ? lying : turn, colour);
+      }
     }
     return touched;
   }

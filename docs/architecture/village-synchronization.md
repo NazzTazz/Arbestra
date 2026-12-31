@@ -171,6 +171,12 @@ Optimisation Voirie complémentaire du 11 octobre : readInfrastructureSpatialSta
 
 Confirmation Voirie, 11 octobre : une modification du plan ne reconstruit plus les unités sol RC1, car buildRc1TerrainUnit ignore les décorations de route ; leurs terrasses restent invalidantes. Le réseau de navigation consomme un raster effectif canonique et partage la préparation des obstacles/maillage et les tests de passages. Les seuls booléens du champ fin peuvent être repris sur world.id, dimensions et TravelGround.revision ; aucune permission ni occupation dynamique n’est reprise par ce cache borné. Écritures et révisions autoritaires restent revalidées sous leurs verrous. Server-Timing road_tx/road_sync distingue transaction de commande et projection postcommit ; road_sync est nul pour la confirmation ciblée. La projection SSE complète et le premier calcul froid demeurent des coûts explicites. Preuves actuelles dans la contre-recette.
 
+## Demandes de bois tombées — 30 décembre
+
+La migration 096 ajoute la composante privée `woodDroppedRequests` (clé = ligne de `wood_dropped_requests`), publiée par le déclencheur générique de la 053. Un snapshot liste les 64 plus récentes des 30 derniers jours. Un delta rend chaque clé demandée, 1 024 au plus, avec la case du bosquet ; une clé trop ancienne ou absente rend `remove`. Une ligne qui sort de la fenêtre n'est pas annoncée : le client applique lui-même les 30 jours et les 64 lignes.
+
+Le passage du temps sur les arbres (pourrissement, étapes) **ne publie rien**. Le client reçoit `workedAt`, `generation` et `hold` de chaque arbre et calcule l'étape à l'heure du serveur. Un onglet resté ouvert sur une version antérieure à la 096 ne connaît pas ces champs : il doit être rechargé.
+
 ## Reçus d'expédition — 12 octobre
 
 La migration 042 ajoute `expedition-receipt` au flux existant. Version propre au reçu, sans progression de `syncRevision` ; HTTP/GET/SSE partagent le même contrat. Un listener PostgreSQL dédié par instance réveille uniquement les abonnements du monde/village concernés après commit. Les payloads NOTIFY ne portent que les identifiants, les reçus autorisés sont relus en base. Les réveils pendant une lecture sont rattrapés à la sortie ; une seule lecture de reçus et une seule projection peuvent être en vol chacune. La lecture compacte peut donc livrer un terminal pendant que la projection attend son SQL. Buffer et nettoyage conservés, secours toutes les 2 s.

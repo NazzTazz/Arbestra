@@ -19,6 +19,7 @@ import {
 } from '../population/projection.js';
 import { housingCapacity, HOUSING_BUILDING_TYPES } from '../population/housing.js';
 import type { VillageEconomy } from './reconcile-economy.js';
+import { droppedRequestReferences, readDroppedRequestChange } from '../deposits/dropped-requests.js';
 import { readExtractionPools } from '../deposits/extraction-pools.js';
 import { readExtractions } from '../deposits/stone-extractions.js';
 import { readWorksites } from '../deposits/worksites.js';
@@ -68,6 +69,7 @@ export const privateReaderComponents = new Set<SyncV2Change['component']>([
   'expeditionReceipts',
   'harvestReceipts',
   'visitors',
+  'woodDroppedRequests',
 ]);
 
 /** Enumeration is reserved for an explicit scope snapshot. Ordinary deltas
@@ -145,7 +147,7 @@ function privateReferenceQueries(
     from road_cells where world_id=${worldId} and village_id=${villageId}`);
   queries.push(sql<SyncEntityReference>`select 'roadAnchors'::text as component,anchor_key as key
     from road_anchors where world_id=${worldId} and village_id=${villageId}`);
-  queries.push(...receiptReferenceQueries(context), visitorReferences(context));
+  queries.push(...receiptReferenceQueries(context), visitorReferences(context), droppedRequestReferences(context));
   queries.push(sql<SyncEntityReference>`select 'tradeJourneys'::text as component,id::text as key from trade_journeys
     where world_id=${worldId} and (village_id=${villageId} or destination_village_id=${villageId})
     and returns_at > ${context.through}`);
@@ -535,6 +537,8 @@ export async function readRegisteredPrivateChanges(
       if (ids.length > 1024) throw new RangeError('Too many visitor ids');
       const rows = await readVisitors(tx, context, ids);
       changes.push({ component, upsert: rows, remove: absent(ids, rows, (row) => row.id) });
+    } else if (component === 'woodDroppedRequests') {
+      changes.push(await readDroppedRequestChange(tx, context, ids));
     } else if (component === 'scienceContributions') {
       if (ids.length > 4096) throw new RangeError('Too many science contribution ids');
       const rows = await tx

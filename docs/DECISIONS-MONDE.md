@@ -151,7 +151,7 @@ Décisions recopiées mot pour mot depuis les specs livrées, avant leur retrait
 **2026-10-02**, [SPEC-SOL-2026-10-02-CLOTURE-RECOLTE-BOIS](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-SOL-2026-10-02-CLOTURE-RECOLTE-BOIS.md)
 
 - \| Travail simultané \| Validé : une mission active par village et par bosquet. Plusieurs villages peuvent travailler sur le même bosquet ; chaque mission réserve son lot dans la transaction serveur sous verrou du bosquet. Refuser une deuxième mission active du même village sur cette cible et tout lot dépassant le stock disponible non réservé. \| (l. 107)
-- N'importe quel joueur peut défricher une case éligible ; ne pas réserver la commande au propriétaire de la case et ne pas imposer l'attente de toutes les missions actives comme condition produit. Le propriétaire de la case est le village dont l'hôtel de ville est le plus proche, dans le même monde et en respectant les coutures toriques. (l. 122)
+- N'importe quel joueur peut défricher une case éligible ; ne pas réserver la commande au propriétaire de la case et ne pas imposer l'attente de toutes les missions actives comme condition produit. Le propriétaire de la case est le village dont l'hôtel de ville est le plus proche, dans le même monde et en respectant les coutures toriques. (l. 122) *Limitée le 29 décembre 2026 : la coupe reste ouverte à tous, le retrait définitif demande un bâtiment du village à 8 cases ou moins (docs/SPEC-BOIS-REPOUSSE-2026-12-29.md)*
 
 **2026-10-08**, [SPEC-WORLD-GENERATOR-ALPHA](https://github.com/NazzTazz/Arbestra/blob/a84c7865d0521c8b2338a147d04dc22c029ef5d8/docs/SPEC-WORLD-GENERATOR-ALPHA.md)
 

@@ -27,7 +27,17 @@ import { DemolitionTool } from './ui/DemolitionTool';
 import type { RepresentativeInfo } from './scene/village-workers';
 import type { InhabitantCameraMode } from './scene/inhabitant-camera';
 import { constructionContext, upgradePreview, sameUpgradeQuote, type UpgradePreview } from './ui/construction-intent';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { BuildingType, DepositDetails, Garden, VillageState } from '@arbestra/contracts';
 import type { TerrainHandle } from './scene/VillageScene';
 import type { TerrainViewMode } from './scene/BabylonVillageScene';
@@ -54,6 +64,7 @@ import { ExploitationPalette, type ExploitationIntentState, type ExploitationSet
 import { previewExploitation } from './api/client';
 import type { ExploitationRequest, ExploitationPreview } from '@arbestra/contracts';
 import { type GameNotification } from './ui/NotificationStack';
+import { browserSaidStore, droppedRequestNews } from './ui/dropped-requests';
 import { OracleJournal } from './ui/OracleJournal';
 import { SmokeBadge, SmokePanel } from './ui/SmokePanel';
 import { smokeHeading } from './scene/horizon-smoke-heading';
@@ -214,6 +225,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   const [depositDetails, setDepositDetails] = useState<DepositDetails | null>(null);
   const terrainRef = useRef<TerrainHandle>(null);
   const [depositLoading, setDepositLoading] = useState(false);
+  /** A tree of the open sheet changed stage: nothing else renders it again. */
+  const [, redrawSheet] = useReducer((stages: number) => stages + 1, 0);
   const [showWorksites, setShowWorksites] = useState(false);
   const depositRequest = useRef(0);
   /** The request the open sheet last sent: another number means its reading is still to be asked for. */
@@ -475,6 +488,14 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         .catch(() => greeted.current.delete(visitor.id));
     }
   }, [state, initialReady, arrivalActive, villageV2.villageReady, greetVisitor, pushNotification]);
+  // Wood orders that lost their object: a word of the Oracle, once, never a page of the Grimoire.
+  const [saidDrops] = useState(browserSaidStore);
+  useEffect(() => {
+    const dropped = state?.village.woodDroppedRequests;
+    if (!state || !dropped || !initialReady || arrivalActive || !villageV2.villageReady || document.hidden) return;
+    for (const tale of droppedRequestNews(state.village.id, dropped, Date.now() + offsetRef.current, saidDrops))
+      pushNotification(`Oracle — ${tale}`, 'default', 8_000);
+  }, [state, initialReady, arrivalActive, villageV2.villageReady, saidDrops, pushNotification]);
   // Road cells are V2-native: the tool waits for the V2 village session.
   const roadCellsApi = useMemo(
     () => (villageV2.villageReady ? { command: villageV2.roadCells, preview: villageV2.previewRoadCells } : null),
@@ -630,6 +651,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     slug: worldSlug,
     woodMode: exploitationSettings.woodMode,
     receipts: villageV2.harvestReceipts,
+    serverNow: () => Date.now() + offsetRef.current,
     enabled:
       worldMode === 'exploitation' &&
       exploitationCategory === 'exploit' &&
@@ -688,6 +710,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
       choice,
       terrainRef.current?.viewCenter() ?? { cellX: current.village.anchorCellX, cellY: current.village.anchorCellY },
       terrainRef.current?.naturalFeatures() ?? current.region.features,
+      Date.now() + offsetRef.current,
     );
     if (target) terrainRef.current?.focusCell(target);
     else
@@ -2203,6 +2226,9 @@ export function App({ starter }: { starter?: StarterController } = {}) {
             onFeatureSelected={(id, anchor) => {
               if (modeRef.current === 'exploitation') inspectFeature(id, anchor);
             }}
+            onWoodStage={(featureId) => {
+              if (featureId === selectedFeatureId) redrawSheet();
+            }}
             onVisitorSelected={openVisitor}
             calledVisitorId={selectedVisitorId}
             smokeDirection={smoke?.direction ?? null}
@@ -2718,6 +2744,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
               unmapped={depositUnmapped}
               cartographer={depositCartographer}
               travelOptions={travelOptions}
+              serverNow={serverNow}
               onSend={sendCartographer}
               onCancel={cancelDeparture}
               onUniversity={() => {

@@ -45,6 +45,7 @@ import * as scienceStagesMigration from './migrations/092_science_stages.js';
 import * as scienceVisitWelcomeMigration from './migrations/093_science_visit_welcome.js';
 import * as scienceVisitRumourMigration from './migrations/094_science_visit_rumour.js';
 import * as scienceSmokeMigration from './migrations/095_science_smoke.js';
+import * as woodRegrowthMigration from './migrations/096_wood_regrowth.js';
 import * as levelingMigration from './migrations/047_leveling.js';
 import * as populationGrowthMigration from './migrations/043_population_growth.js';
 import * as asyncExpeditionsMigration from './migrations/042_async_expeditions.js';
@@ -198,6 +199,7 @@ const migrationProvider: MigrationProvider = {
       '093_science_visit_welcome': scienceVisitWelcomeMigration,
       '094_science_visit_rumour': scienceVisitRumourMigration,
       '095_science_smoke': scienceSmokeMigration,
+      '096_wood_regrowth': woodRegrowthMigration,
     };
   },
 };

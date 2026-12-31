@@ -1,4 +1,4 @@
-import { withinDepositRange } from '@arbestra/contracts';
+import { planQueue, targetDesignations, withinBuildReach, withinDepositRange } from '@arbestra/contracts';
 import { prepared } from '../../database/prepared.js';
 import { sql, type Transaction, type Selectable } from 'kysely';
 import type { DepositDetails, Extraction, StoneDeposit } from '@arbestra/contracts';
@@ -97,14 +97,20 @@ async function readProtectedClearings(tx: Transaction<Database>, village: Extrac
 }
 
 /** Reuse only within one selection, before any geometry/economic mutation. */
-export async function readDepositAccessContext(tx: Transaction<Database>, village: ExtractionVillage) {
+export async function readDepositAccessContext(
+  tx: Transaction<Database>,
+  village: ExtractionVillage,
+): Promise<DepositAccessContext> {
   const [footprints, clearings] = await Promise.all([
     readRangeFootprints(tx, village),
     readProtectedClearings(tx, village),
   ]);
   return { footprints, clearings };
 }
-type DepositAccessContext = Awaited<ReturnType<typeof readDepositAccessContext>>;
+export interface DepositAccessContext {
+  footprints: Awaited<ReturnType<typeof readRangeFootprints>>;
+  clearings: Awaited<ReturnType<typeof readProtectedClearings>>;
+}
 
 export function safeAmount(value: string | number): number {
   const amount = Number(value);
@@ -235,7 +241,7 @@ export async function readExtractions(
   }));
 }
 
-async function access(
+export async function depositAccess(
   tx: Transaction<Database>,
   village: ExtractionVillage,
   deposit: StoneDeposit,
@@ -243,6 +249,9 @@ async function access(
 ) {
   const { footprints, clearings } = context ?? (await readDepositAccessContext(tx, village));
   return {
+    /** Where the village may remove a tree for good: its building reach,
+     * measured from the case (docs/SPEC-BOIS-REPOUSSE-2026-12-29.md §2.8). */
+    inBuildReach: withinBuildReach(deposit, footprints, village),
     inRange:
       withinDepositRange(footprints, deposit, village) ||
       (await hasRecognizedDepositAccess(tx, village.worldId, village.villageId, deposit)),
@@ -269,10 +278,14 @@ export async function readDepositAccess(
   context?: DepositAccessContext,
 ) {
   const deposit = await readStoneDeposit(tx, village.worldId, featureId);
-  return { deposit, eligibility: await access(tx, village, deposit, context) };
+  return { deposit, eligibility: await depositAccess(tx, village, deposit, context) };
 }
 
-function refusal(deposit: StoneDeposit, eligibility: Awaited<ReturnType<typeof access>>, stump = false): string | null {
+function refusal(
+  deposit: StoneDeposit,
+  eligibility: Awaited<ReturnType<typeof depositAccess>>,
+  stump = false,
+): string | null {
   if (deposit.state === 'depleted' || (!stump && deposit.remainingAmount === 0)) return 'DEPOSIT_DEPLETED';
   if (!eligibility.inRange) return 'DEPOSIT_OUT_OF_RANGE';
   if (eligibility.protected) return 'DEPOSIT_PROTECTED';
@@ -312,7 +325,7 @@ export async function stoneDepositDetails(
   });
   return {
     serverTime: economy.through.toISOString(),
-    // The grove's sheet shows each tree touched (no regrowth any more).
+    // The grove's sheet shows each tree touched.
     deposit:
       deposit.resourceCode === 'wood' && !deposit.cleared
         ? { ...deposit, ...(await readWoodlandTreeStates(tx, village.worldId, featureId)) }
@@ -336,7 +349,14 @@ export async function startStoneExtraction(
   workerCount: number,
   /** One way, from `villageTripMs`: no route is searched or kept (decision 27). */
   transportMs = 0,
-  worksite?: { id: string; amount: number; treeIndex?: number; preferredCohortId?: string },
+  worksite?: {
+    id: string;
+    amount: number;
+    treeIndex?: number;
+    preferredCohortId?: string;
+    /** A removal ordered before the regrowth keeps the range of the cut. */
+    legacyRemoval?: boolean;
+  },
 ): Promise<string> {
   if (!Number.isInteger(workerCount) || workerCount < 1 || workerCount > STONE_EXTRACTION_MAX_WORKERS)
     throw new HttpError(400, 'EXTRACTION_WORKER_COUNT_INVALID', 'Effectif d’extraction invalide.');
@@ -375,20 +395,17 @@ export async function startStoneExtraction(
   if (deposit.resourceCode === 'wood') {
     if (worksite?.treeIndex !== undefined) tree = { treeIndex: worksite.treeIndex, amount: worksite.amount };
     else {
-      const work = await nextWoodWork(
-        tx,
-        village.worldId,
-        featureId,
-        'cut',
-        await readWoodlandTrees(tx, village.worldId, featureId),
-        deposit.availableAmount,
-      );
+      const trees = await readWoodlandTrees(tx, village.worldId, featureId, null, economy.through);
+      const work = nextWoodWork(trees, { cut: trees.all, remove: [] }, economy.through, deposit.availableAmount);
       if (work.kind === 'lot') tree = { treeIndex: work.treeIndex, amount: work.amount };
     }
   }
   const stump = tree?.amount === 0;
-  const reason = refusal(deposit, await access(tx, village, deposit), stump);
+  const eligibility = await depositAccess(tx, village, deposit);
+  const reason = refusal(deposit, eligibility, stump);
   if (reason) throw new HttpError(409, reason, 'Ce gisement ne peut pas être exploité actuellement.');
+  if (stump && !eligibility.inBuildReach && !worksite?.legacyRemoval)
+    throw new HttpError(409, 'TREE_REMOVAL_OUT_OF_REACH', 'Ce bosquet est trop loin du village pour être défriché.');
   if (deposit.resourceCode === 'wood' && !tree)
     throw new HttpError(409, 'DEPOSIT_FULLY_COMMITTED', 'Lot indisponible.');
   if (stump && workerCount !== STUMP_REMOVAL_WORKERS)
@@ -411,6 +428,8 @@ export async function startStoneExtraction(
   if (candidates.reduce((total, cohort) => total + cohort.memberCount, 0) < workerCount)
     throw new HttpError(409, 'WORKERS_UNAVAILABLE', 'Habitants disponibles et reposés insuffisants.');
   await stoneExtractionTestHooks.beforeRecord?.(tx, deposit);
+  // Before the lot is recorded: a removal under way is one of another lot.
+  if (tree) await reserveWoodLot(tx, village.worldId, featureId, tree, economy.through);
   const extraction = await tx
     .insertInto('depositExtractions')
     .values({
@@ -434,8 +453,7 @@ export async function startStoneExtraction(
     .executeTakeFirstOrThrow();
   await assignWorkers(tx, candidates, workerCount, { harvestId: null, extractionId: extraction.id });
   if (worksite) await clearWorksiteRotation(tx, village.worldId, village.villageId, worksite.id);
-  if (tree) await reserveWoodLot(tx, village.worldId, featureId, tree, economy.through);
-  else {
+  if (!tree) {
     const reserved = await tx
       .updateTable('stoneDeposits')
       .set({
@@ -537,27 +555,22 @@ export async function completeStoneExtractionAt(
       .executeTakeFirstOrThrow();
     const target = await tx
       .selectFrom('extractionWorksiteTargets')
-      .select(['status', 'treeIndices', 'clearTreeIndices'])
+      .select(['status', 'treeIndices', 'clearTreeIndices', 'designations'])
       .where('worksiteId', '=', extraction.worksiteId)
       .where('featureId', '=', extraction.featureId)
       .executeTakeFirstOrThrow();
     const afterDeposit = await readStoneDeposit(tx, worldId, extraction.featureId);
-    // Wood: its designated trees cut to nothing (cutting) or removed down to
-    // their stumps (clearing, or the trees a queued target clears), or the case cleared.
+    // Wood: every tree of its queue cut to nothing (cutting) or removed
+    // (clearing), or the case cleared. An order that lost its object is left to
+    // the next admission, which tells the player and completes the target.
+    const woodFinished = async () => {
+      const trees = await readWoodlandTrees(tx, worldId, extraction.featureId, null, through),
+        plan = planQueue(targetDesignations(target, site.mode), trees.all, trees.records, through.getTime());
+      return !plan.dropped.length && nextWoodWork(trees, plan, through).kind === 'done';
+    };
     const finished =
       extraction.resourceCode === 'wood'
-        ? afterDeposit.cleared ||
-          (
-            await nextWoodWork(
-              tx,
-              worldId,
-              extraction.featureId,
-              site.mode === 'clear' ? 'clear' : 'cut',
-              await readWoodlandTrees(tx, worldId, extraction.featureId, target.treeIndices),
-              undefined,
-              target.clearTreeIndices,
-            )
-          ).kind === 'done'
+        ? afterDeposit.cleared || (await woodFinished())
         : afterDeposit.remainingAmount <= 0;
     if (target.status === 'pending' && finished) {
       await tx

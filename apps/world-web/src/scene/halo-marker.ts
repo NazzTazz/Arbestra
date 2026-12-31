@@ -54,6 +54,8 @@ export const HALO_MARKER = {
   },
   /** Clearing tint (the board's red). */
   clearColour: '#ff5a4a',
+  /** A tree too far to cut until a cartographer has surveyed its place. */
+  surveyColour: '#6fb6ff',
 } as const;
 
 /** Half-size of the marker quad for a reference ring radius: room for the outer wave. */

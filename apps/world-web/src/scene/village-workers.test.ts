@@ -2417,3 +2417,31 @@ it.each(['back', 'home'] as const)(
     }
   },
 );
+
+it('stump removal: the villager works at the stump itself, without a chopping block or a pile', () => {
+  const stump = { x: 1.9, z: 8.6 },
+    asked: string[] = [],
+    f = fixture(() => true, {
+      fellTree: () => {
+        throw new Error('a removal fells nothing');
+      },
+      removalSpot: (_feature, lot) => {
+        asked.push(lot);
+        return stump;
+      },
+    });
+  try {
+    f.view.sync(woodTeam('stump', 1, 0), epoch);
+    const away: number[] = [];
+    for (let t = 0; t <= 60_000; t += 33) {
+      f.view.animate(epoch + t, true);
+      const { x, z } = f.view.figures[0]!.root.position;
+      if (t > 30_000) away.push(Math.hypot(x - stump.x, z - stump.z));
+    }
+    expect(Math.max(...away)).toBeLessThan(0.75);
+    expect(new Set(asked)).toEqual(new Set(['stump']));
+    expect(f.scene.meshes.filter((m) => /^(work-block|wood-pile|wood-tree)-stump/.test(m.name))).toEqual([]);
+  } finally {
+    f.dispose();
+  }
+});

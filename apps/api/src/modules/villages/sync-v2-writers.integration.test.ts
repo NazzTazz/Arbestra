@@ -17,6 +17,7 @@ import {
   harvestReceiptSyncSource,
   installReceiptSync,
 } from '../../database/migrations/079_receipt_sync_v2.js';
+import { droppedRequestSyncSource, installDroppedRequestSync } from '../../database/migrations/096_wood_regrowth.js';
 import { privateReaderComponents, retiredPrivateComponents } from './sync-v2-readers.js';
 
 const url = testDatabaseUrl(),
@@ -33,13 +34,14 @@ const pool = new pg.Pool({
 const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
 const world = randomUUID();
 // Later migrations add sources through the same writer (073: road cells, 074: road anchors,
-// 079: expedition and harvest receipts).
+// 079: expedition and harvest receipts, 096: dropped wood requests).
 const sources = [
   ...privateSyncSources,
   roadCellSyncSource,
   roadAnchorSyncSource,
   expeditionReceiptSyncSource,
   harvestReceiptSyncSource,
+  droppedRequestSyncSource,
 ] as const;
 beforeAll(async () => {
   // leveling_jobs keeps its 053 trigger until the lot I cleanup drops the table;
@@ -76,6 +78,7 @@ beforeAll(async () => {
   await installRoadCellSync(db);
   await installRoadAnchorSync(db);
   await installReceiptSync(db);
+  await installDroppedRequestSync(db);
 }, 60000);
 afterAll(async () => {
   await db.destroy();

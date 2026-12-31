@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { prepared } from '../../database/prepared.js';
 import { sql, type Transaction } from 'kysely';
 import {
+  planQueue,
+  targetDesignations,
+  treeCrop,
   villageTripMs,
   type ExtractionWorksite,
   type StartExtractionWorksiteRequest,
@@ -14,13 +17,16 @@ import { materializeCohorts, workingTeam } from '../population/work.js';
 import { millisecondsUntilRested } from '../population/energy.js';
 import { consumeInitialWorkers, worksiteOrderBudget } from '../villages/exploitation-budget.js';
 import type { VillageEconomy } from '../villages/reconcile-economy.js';
-import { nextWoodWork, readWoodlandTrees, woodDesignations } from './woodland.js';
+import { nextWoodWork, readWoodlandTrees, woodDesignations, type WoodWork } from './woodland.js';
+import { applyQueuePlan, gestureShare } from './wood-queue.js';
 import {
+  depositAccess,
+  readDepositAccessContext,
   readExtractions,
   readStoneDeposit,
   startStoneExtraction,
-  stoneDepositDetails,
   stoneExtractionDuration,
+  type DepositAccessContext,
   STUMP_REMOVAL_MS,
   STUMP_REMOVAL_WORKERS,
 } from './stone-extractions.js';
@@ -183,29 +189,41 @@ export async function createWorksite(
     .executeTakeFirstOrThrow();
   if (acceptedFeatureIds.length) {
     const designations = resourceCode === 'wood' ? woodDesignations(request.featureIds, request.woodTrees) : null;
-    await tx
-      .insertInto('extractionWorksiteTargets')
-      .values(
-        acceptedFeatureIds.map((accepted, ordinal) => {
-          const featureId = (typeof accepted === 'string' ? accepted : accepted.featureId).toLowerCase();
-          const treeIndices =
-            typeof accepted === 'string' ? designations?.get(featureId) : (accepted.treeIndices ?? undefined);
-          return {
-            worksiteId: created.id,
-            worldId: economy.worldId,
-            villageId: economy.villageId,
-            featureId,
-            ordinal,
-            status: 'pending' as const,
-            admittedAt: null,
-            thresholdReachedAt: null,
-            completedAt: null,
-            reason: null,
-            treeIndices: resourceCode === 'wood' ? (treeIndices ?? null) : null,
-          };
-        }),
-      )
-      .execute();
+    const targets = [];
+    for (const [ordinal, accepted] of acceptedFeatureIds.entries()) {
+      const featureId = (typeof accepted === 'string' ? accepted : accepted.featureId).toLowerCase();
+      const treeIndices =
+        (resourceCode === 'wood' &&
+          (typeof accepted === 'string' ? designations?.get(featureId) : accepted.treeIndices)) ||
+        null;
+      // One share in the mode of the worksite: no gesture of the queue, never withdrawn.
+      const share =
+        resourceCode === 'wood'
+          ? await gestureShare(
+              tx,
+              economy,
+              featureId,
+              await readWoodlandTrees(tx, economy.worldId, featureId, null, economy.through),
+              { commandId: null, mode: request.mode === 'clear' ? 'clear' : 'cut', at: economy.through },
+              { treeIndices },
+            )
+          : null;
+      targets.push({
+        worksiteId: created.id,
+        worldId: economy.worldId,
+        villageId: economy.villageId,
+        featureId,
+        ordinal,
+        status: 'pending' as const,
+        admittedAt: null,
+        thresholdReachedAt: null,
+        completedAt: null,
+        reason: null,
+        treeIndices,
+        designations: share ? JSON.stringify([share]) : null,
+      });
+    }
+    await tx.insertInto('extractionWorksiteTargets').values(targets).execute();
   }
   return created.id;
 }
@@ -362,6 +380,9 @@ export async function admitWorksites(
     .limit(MAX_ACTIVE_WORKSITES)
     .execute();
   if (!sites.length) return;
+  const space = { ...village, worldId: economy.worldId, villageId: economy.villageId };
+  // Read at the first removal: no departure below moves a building or a clearing.
+  let accessContext: DepositAccessContext | undefined;
   // One reading for all sites: a departure below only adds a lot to its own
   // site, already passed, and nothing here completes one.
   const active = new Set(
@@ -493,7 +514,9 @@ export async function admitWorksites(
         a.ordinal - b.ordinal ||
         a.featureId.localeCompare(b.featureId),
     );
-    let next: { featureId: string; amount: number; treeIndex?: number; transportMs: number } | undefined;
+    let next:
+      | { featureId: string; amount: number; treeIndex?: number; legacyRemoval?: boolean; transportMs: number }
+      | undefined;
     let waitingStock = false,
       waitingAccess = false;
     let waitingTarget: { featureId: string } | null = null;
@@ -513,18 +536,37 @@ export async function admitWorksites(
         continue;
       }
       // Wood: one tree per lot, in the designated order; a clearing then
-      // removes each stump (docs/SPEC-BOIS-ARBRE-UNITE.md). Stone: the deposit.
+      // removes each tree without wood (docs/SPEC-BOIS-ARBRE-UNITE.md), where
+      // the village has the right to. Stone: the deposit.
+      const woodWork = async (): Promise<WoodWork & { legacyRemoval?: boolean }> => {
+        const trees = await readWoodlandTrees(tx, economy.worldId, target.featureId, null, economy.through),
+          now = economy.through.getTime(),
+          shares = targetDesignations(target, site.mode);
+        let plan = planQueue(shares, trees.all, trees.records, now);
+        const legacy = new Set(plan.legacy),
+          clearing = new Set(plan.remove);
+        let canRemove: ((treeIndex: number) => boolean) | undefined;
+        // The right is read for a removal, and before cutting a tree to clear that grew back.
+        if (
+          plan.cut.length
+            ? plan.cut.some((index) => clearing.has(index) && treeCrop(trees.records.get(index), now) > 0)
+            : plan.remove.length
+        ) {
+          accessContext ??= await readDepositAccessContext(tx, space);
+          const right = await depositAccess(tx, space, deposit, accessContext);
+          canRemove = (treeIndex) =>
+            !right.protected && (right.inBuildReach || (right.inRange && legacy.has(treeIndex)));
+          const barred = new Set(plan.remove.filter((index) => !canRemove!(index)));
+          if (barred.size) plan = planQueue(shares, trees.all, trees.records, now, barred);
+        }
+        // The trees that rotted or grew since their gesture leave the queue here, once.
+        if (plan.changed) Object.assign(target, await applyQueuePlan(tx, economy, target, plan, trees.all));
+        const work = nextWoodWork(trees, plan, economy.through, deposit.availableAmount, canRemove);
+        return work.kind === 'lot' && work.amount === 0 ? { ...work, legacyRemoval: legacy.has(work.treeIndex) } : work;
+      };
       const work =
         site.resourceCode === 'wood'
-          ? await nextWoodWork(
-              tx,
-              economy.worldId,
-              target.featureId,
-              site.mode === 'clear' ? 'clear' : 'cut',
-              await readWoodlandTrees(tx, economy.worldId, target.featureId, target.treeIndices),
-              deposit.availableAmount,
-              target.clearTreeIndices,
-            )
+          ? await woodWork()
           : deposit.remainingAmount <= 0
             ? ({ kind: 'done' } as const)
             : deposit.availableAmount < 1
@@ -547,23 +589,15 @@ export async function admitWorksites(
         waitingTarget ??= { featureId: target.featureId };
         continue;
       }
-      if (work.amount === 0) {
-        // The stump of a clearing: the access is checked here, not by a refusal.
-        const details = await stoneDepositDetails(
-          tx,
-          { ...village, worldId: economy.worldId, villageId: economy.villageId },
-          economy,
-          target.featureId,
-        );
-        if (!details.eligibility.inRange || details.eligibility.protected) {
-          waitingAccess = true;
-          continue;
-        }
+      if (work.kind === 'access') {
+        waitingAccess = true;
+        continue;
       }
       next = {
         featureId: target.featureId,
         amount: work.amount,
         ...('treeIndex' in work ? { treeIndex: work.treeIndex } : {}),
+        ...('legacyRemoval' in work && work.legacyRemoval ? { legacyRemoval: true } : {}),
         // As the crow flies, whatever stands on the way: no target is unreachable (decision 27).
         transportMs: villageTripMs(hall, target, village),
       };
@@ -775,6 +809,7 @@ export async function admitWorksites(
           id: site.id,
           amount: next.amount,
           ...(next.treeIndex !== undefined ? { treeIndex: next.treeIndex } : {}),
+          ...(next.legacyRemoval ? { legacyRemoval: true } : {}),
           ...(budget.preferredCohortId ? { preferredCohortId: budget.preferredCohortId } : {}),
         },
       );
@@ -789,7 +824,12 @@ export async function admitWorksites(
       await tx
         .updateTable('extractionWorksites')
         .set({
-          waitReason: ['DEPOSIT_OUT_OF_RANGE', 'DEPOSIT_PROTECTED', 'DEPOSIT_INTERIOR'].includes(refused.code)
+          waitReason: [
+            'DEPOSIT_OUT_OF_RANGE',
+            'DEPOSIT_PROTECTED',
+            'DEPOSIT_INTERIOR',
+            'TREE_REMOVAL_OUT_OF_REACH',
+          ].includes(refused.code)
             ? 'access'
             : refused.code === 'WORKERS_UNAVAILABLE'
               ? 'workers-resting'

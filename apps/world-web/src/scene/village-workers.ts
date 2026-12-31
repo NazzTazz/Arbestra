@@ -152,6 +152,8 @@ export interface WorkerHooks {
    */
   fellTree?: (featureId: string, near: WorkerPoint, lotId: string) => FelledTree | null;
   releaseTree?: (lotId: string) => void;
+  /** Foot of what a removal lot (no wood reserved) takes out of the ground: the villager works there. */
+  removalSpot?: (featureId: string, lotId: string) => WorkerPoint | null;
   /**
    * Room for the felling layout: real trunks (the felled tree excepted),
    * buildings, water and equipment; paths allowed, no exclusion around the
@@ -327,7 +329,7 @@ interface WoodProps {
 }
 /** What a wood site's layout found, for the debug overlay. */
 interface WoodPlanState {
-  kind: 'nul' | 'arbre-seul' | 'binome' | 'binome-sans-place';
+  kind: 'nul' | 'souche' | 'arbre-seul' | 'binome' | 'binome-sans-place';
   /** Fall heading in degrees, null without a tree. */
   fall: number | null;
   /** Seconds from W0: when the feller reached its post, when the tree falls, and now. */
@@ -347,6 +349,8 @@ interface WoodPlan {
   /** Saw pair 0, when it fells and cuts up the tree itself. */
   pair0: number[];
 }
+/** From the foot of a stump to the villager who takes it out. */
+const REMOVAL_REACH = 0.55;
 /** Trunk radius of a kit tree at scale 1: a tree lying without its foliage rests on it. */
 const KIT_TRUNK_RADIUS = 0.19;
 /** A strike visibly shakes the standing tree, damped in 0.4 s (Tristan: the shake must show). */
@@ -1300,7 +1304,8 @@ export class VillageWorkers {
     const m = g.mission;
     if (m.resource === 'garden' || m.resource === 'idle' || m.resource === 'survey' || m.resource === 'trade') return;
     // Posts move around the real tree before the saws and blocks are placed.
-    const plan = m.resource === 'wood' ? this.#woodPlan(g, felled) : null;
+    const removal = this.#removalPlan(g),
+      plan = m.resource === 'wood' && !removal ? this.#woodPlan(g, felled) : null;
     const sawPairs = new Map<number, WorkerPoint[]>();
     for (const s of g.layout.stations)
       if (s.role === 'saw' && (g.layout.variant !== 'compact' || s.pair === 0)) {
@@ -1364,6 +1369,7 @@ export class VillageWorkers {
     const owned = new Set<string>();
     for (const [i, s] of g.layout.stations.entries())
       if (
+        !removal &&
         (['wood-chop', 'break', 'carry'].includes(s.role) ||
           (m.resource === 'wood' && m.count <= 2 && i === 0) ||
           (m.resource === 'stone' && m.count === 1)) &&
@@ -1385,8 +1391,43 @@ export class VillageWorkers {
         block.metadata = { station: i };
         g.blocks.push(block);
       }
-    if (m.resource === 'wood') g.wood = this.#woodProps(g, plan);
+    if (m.resource === 'wood' && !removal) g.wood = this.#woodProps(g, plan);
     g.root.setEnabled(false);
+  }
+  /**
+   * A removal works at the stump itself: no chopping block, no tree to fell, no
+   * pile. The first free side, starting from the way in; none free, that side
+   * all the same, for the work must show where the stump is.
+   */
+  #removalPlan(g: Group): boolean {
+    const { mission, layout } = g;
+    if (mission.resource !== 'wood' || mission.reserved !== 0 || !mission.featureId) return false;
+    const spot = this.hooks.removalSpot?.(mission.featureId, mission.id);
+    if (!spot) return false;
+    const base = { x: spot.x - g.root.position.x, z: spot.z - g.root.position.z },
+      way = Math.atan2(layout.approach.x - base.x, layout.approach.z - base.z);
+    if (layout.variant === 'blocked') layout.variant = 'front';
+    for (const [n, station] of layout.stations.entries()) {
+      const posts = Array.from({ length: 16 }, (_, i) => {
+        // Nearest to the way in first: 0, 1, -1, 2, -2...
+        const angle = way + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) + n * 4) * (Math.PI / 8);
+        return { x: base.x + Math.sin(angle) * REMOVAL_REACH, z: base.z + Math.cos(angle) * REMOVAL_REACH };
+      });
+      const post = posts.find((p) => this.#stageFree(g, p, 0.2)) ?? posts[0]!;
+      station.x = post.x;
+      station.z = post.z;
+      station.workAt = post;
+      station.facing = Math.atan2(base.x - post.x, base.z - post.z);
+    }
+    this.#woodPlans.set(mission.id, { kind: 'souche', fall: null });
+    return true;
+  }
+  /** Room for a post of the site, in its local units. */
+  #stageFree(g: Group, p: WorkerPoint, radius: number): boolean {
+    const point = { x: p.x + g.root.position.x, z: p.z + g.root.position.z };
+    return this.hooks.stageFree
+      ? this.hooks.stageFree(point, radius)
+      : this.hooks.free(point, radius, g.mission.featureId, true);
   }
   /**
    * The whole wood site works around the real grove tree (layout from the
@@ -1423,10 +1464,7 @@ export class VillageWorkers {
     }
     const base = { x: tree.x - root.x, z: tree.z - root.z },
       add = (p: WorkerPoint, d: WorkerPoint, k: number) => ({ x: p.x + d.x * k, z: p.z + d.z * k }),
-      free = (p: WorkerPoint, r = 0.2) =>
-        this.hooks.stageFree
-          ? this.hooks.stageFree({ x: p.x + root.x, z: p.z + root.z }, r)
-          : this.hooks.free({ x: p.x + root.x, z: p.z + root.z }, r, featureId, true);
+      free = (p: WorkerPoint, r = 0.2) => this.#stageFree(g, p, r);
     const towards = (from: WorkerPoint, to: WorkerPoint) => {
       const length = Math.hypot(to.x - from.x, to.z - from.z) || 1;
       return { x: (to.x - from.x) / length, z: (to.z - from.z) / length };

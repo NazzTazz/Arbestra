@@ -1,10 +1,12 @@
 import {
   canonicalWoodTrees,
-  nextStump,
+  nextRemoval,
   nextWoodLot,
   treeWood,
+  TRUNK_GONE_MS,
   WOOD_PER_TREE,
   woodlandTreeIndices,
+  type QueuePlan,
   type TreeRecord,
   type WoodlandTreeState,
   type WoodTreeDesignation,
@@ -15,10 +17,17 @@ import { HttpError } from '../../errors.js';
 
 /** The tree as the wood harvest unit (docs/SPEC-BOIS-ARBRE-UNITE.md). A case
  * (woodland_deposits) holds the sum of its trees: remaining, reserved and cut
- * wood are kept on it in the same statement as the tree they change, under the
+ * wood are kept on it in the same transaction as the tree they change, under the
  * case lock, so readers and the journal keep working per case. Nothing here
- * regrows or writes on a read: only the village owning a lot debits it, at its
- * deadline, and the last stump removed clears the case. */
+ * writes on a read: only the village owning a lot debits it, at its deadline,
+ * and the last stump removed clears the case.
+ *
+ * Trees rot and grow back (docs/SPEC-BOIS-REPOUSSE-2026-12-29.md) without any
+ * write either: their stage is deduced from `worked_at` at the economic bound
+ * (`treeWood`). The rows and their case catch up when the next lot leaves: the
+ * regrown tree is stored at 500 again, the wood lost in a rotten trunk is
+ * written off. Null `worked_at` reads as `updated_at`, so every update of a tree
+ * settles it. */
 
 /** Trees a command designates, by case (slice 2c): each designated case must
  * also be selected, its trees kept in the player's order. A selected case
@@ -61,43 +70,59 @@ export function rc1AbsentTrees(row: {
   return [...row.removedIndices, ...(row.stumps ?? []).filter((index) => own.has(index))];
 }
 
-/** Per-tree state of a wood case for readers (slice 2d): the trees with a row
- * only (felled, reserved, stump, removed stump), the lots due and not yet
- * debited by their village shown as cut, exactly like `resource_deposits`. */
-export function woodlandTreeStatesSql(worldId: Expression<unknown> | string, featureId: Expression<unknown> | string) {
-  return sql<RawWoodlandTreeState[] | null>`(select jsonb_agg(jsonb_build_object(
-      'treeIndex',t.tree_index,
-      'remainingAmount',t.remaining_amount-coalesce(due.amount,0),
-      'reservedAmount',t.reserved_amount-coalesce(due.amount,0),
-      'felledAt',t.felled_at,
-      'stumpRemoved',t.stump_removed_at is not null or coalesce(due.stump,false)) order by t.tree_index)
-    from woodland_trees t left join lateral (
-      select sum(e.reserved_amount)::integer as amount,bool_or(e.reserved_amount=0) as stump from deposit_extractions e
+/** Lots of a tree (`t`) not yet debited by their village, seen at `at`: the wood
+ * due, its latest deadline, and the removal under way or due. The same reading
+ * as the `resource_deposits` view (096). */
+const undebitedLots = (at: Expression<unknown>) => sql`lateral (
+      select coalesce(sum(e.reserved_amount) filter (where e.reserved_amount>0 and e.completes_at<=${at}),0)::integer as due,
+        max(e.completes_at) filter (where e.reserved_amount>0 and e.completes_at<=${at}) as latest,
+        coalesce(bool_or(e.reserved_amount=0),false) as removal,
+        coalesce(bool_or(e.reserved_amount=0 and e.completes_at<=${at}),false) as removed
+      from deposit_extractions e
       where e.world_id=t.world_id and e.feature_id=t.feature_id and e.tree_index=t.tree_index
-        and e.resource_code='wood' and e.wood_debited_at is null
-        and e.completes_at<=coalesce(nullif(current_setting('arbestra.economy_through',true),'')::timestamptz,statement_timestamp())
-    ) due on true
+        and e.resource_code='wood' and e.wood_debited_at is null) l`;
+/** Fields of a `TreeRecord` from a tree `t` and its undebited lots `l`: the lots
+ * due count as cut, at their own deadline. */
+const foldedTree = sql`'treeIndex',t.tree_index,
+      'remainingAmount',t.remaining_amount-l.due,
+      'reservedAmount',t.reserved_amount-l.due,
+      'workedAt',greatest(coalesce(t.worked_at,t.updated_at),l.latest),
+      'generation',t.generation,
+      'hold',case when l.removal then 'removal' when l.due>0 then 'debit' end`;
+const economyClock = sql`coalesce(nullif(current_setting('arbestra.economy_through',true),'')::timestamptz,statement_timestamp())`;
+
+/** Per-tree state of a wood case for readers (slice 2d): the trees with a row
+ * only (felled, reserved, growing back, removed stump), the lots due and not yet
+ * debited by their village shown as cut, and a removal due as done, exactly like
+ * `resource_deposits`. Dates, never a stage: the client deduces it. */
+export function woodlandTreeStatesSql(worldId: Expression<unknown> | string, featureId: Expression<unknown> | string) {
+  return sql<RawWoodlandTreeState[] | null>`(select jsonb_agg(jsonb_build_object(${foldedTree},
+      'felledAt',t.felled_at,
+      'stumpRemoved',t.stump_removed_at is not null or l.removed) order by t.tree_index)
+    from woodland_trees t cross join ${undebitedLots(economyClock)}
     where t.world_id=${worldId} and t.feature_id=${featureId})`;
 }
-export interface RawWoodlandTreeState {
-  treeIndex: number;
-  remainingAmount: number;
-  reservedAmount: number;
-  felledAt: string;
-  stumpRemoved: boolean;
+/** As `jsonb` gives it: dates with the offset of the session. */
+interface RawTreeRecord extends Omit<TreeRecord, 'hold'> {
+  hold: 'removal' | 'debit' | null;
 }
+export interface RawWoodlandTreeState extends RawTreeRecord {
+  felledAt: string;
+}
+const treeRecord = ({ hold, workedAt, ...tree }: RawTreeRecord): TreeRecord => ({
+  ...tree,
+  workedAt: new Date(workedAt).toISOString(),
+  ...(hold ? { hold } : {}),
+});
 /** `{ trees }` for a deposit projection, nothing when every tree stands untouched. */
 export function woodlandTreesField(raw: readonly RawWoodlandTreeState[] | null | undefined): {
   trees?: WoodlandTreeState[];
 } {
   if (!raw?.length) return {};
   return {
-    trees: raw.map((tree) => ({
-      treeIndex: tree.treeIndex,
-      remainingAmount: tree.remainingAmount,
-      reservedAmount: tree.reservedAmount,
-      felledAt: new Date(tree.felledAt).toISOString(),
-      stumpRemoved: tree.stumpRemoved,
+    trees: raw.map(({ felledAt, ...tree }) => ({
+      ...treeRecord(tree),
+      felledAt: new Date(felledAt).toISOString(),
     })),
   };
 }
@@ -112,15 +137,20 @@ export interface WoodlandTrees {
   all: number[];
   /** Trees a target aims at: its own designation, or every tree. */
   designated: number[];
+  /** Its touched trees, the lots due at `at` counted as cut. */
   records: Map<number, TreeRecord>;
 }
 
-/** Read-only. Writers hold the case lock before calling it. */
+/** Read-only. Writers hold the case lock before calling it. The lots due are
+ * those of `at`, not of the transaction's bound: a completion runs at the
+ * deadline of its lot. A removal due stays a `hold` until its village debits it:
+ * nobody else clears the case. */
 export async function readWoodlandTrees(
   tx: Transaction<Database>,
   worldId: string,
   featureId: string,
-  designation?: readonly number[] | null,
+  designation: readonly number[] | null | undefined,
+  at: Date,
 ): Promise<WoodlandTrees> {
   const row = await sql<{
     variantSeed: number;
@@ -128,12 +158,13 @@ export async function readWoodlandTrees(
     sourceKey: string | null;
     treeIndices: number[] | null;
     removedIndices: number[] | null;
-    trees: Array<{ treeIndex: number; remainingAmount: number; reservedAmount: number; stumpRemoved: boolean }>;
+    trees: RawTreeRecord[];
   }>`select f.variant_seed,(select d.initial_amount from woodland_deposits d
         where d.world_id=f.world_id and d.feature_id=f.id) as initial_amount,r.source_key,r.tree_indices,r.removed_indices,
-      coalesce((select jsonb_agg(jsonb_build_object('treeIndex',t.tree_index,'remainingAmount',t.remaining_amount,
-        'reservedAmount',t.reserved_amount,'stumpRemoved',t.stump_removed_at is not null) order by t.tree_index)
-        from woodland_trees t where t.world_id=f.world_id and t.feature_id=f.id),'[]') as trees
+      coalesce((select jsonb_agg(jsonb_build_object(${foldedTree},'stumpRemoved',t.stump_removed_at is not null)
+          order by t.tree_index)
+        from woodland_trees t cross join ${undebitedLots(sql`${at}::timestamptz`)}
+        where t.world_id=f.world_id and t.feature_id=f.id),'[]') as trees
     from world_features f left join world_rc1_resources r on r.world_id=f.world_id and r.feature_id=f.id
     where f.world_id=${worldId} and f.id=${featureId}`.execute(tx);
   const found = row.rows[0];
@@ -154,80 +185,70 @@ export async function readWoodlandTrees(
   return {
     all,
     designated: designation ? designation.filter((i) => members.has(i)) : all,
-    records: new Map(found.trees.map((t) => [t.treeIndex, t])),
+    records: new Map(found.trees.map((t) => [t.treeIndex, treeRecord(t)])),
   };
 }
 
-/** Wood left on the designated trees of a case (an estimate: lots of other
- * villages due and not yet debited still count). */
+/** Wood on the designated trees of a case at `at`. */
 export async function designatedWood(
   tx: Transaction<Database>,
   worldId: string,
   featureId: string,
   designation: readonly number[],
+  at: Date,
 ) {
-  const trees = await readWoodlandTrees(tx, worldId, featureId, designation);
-  return trees.designated.reduce((sum, index) => sum + treeWood(trees.records.get(index)).remaining, 0);
-}
-
-/** Trees whose stump a lot is removing right now, any village. */
-async function stumpsInProgress(tx: Transaction<Database>, worldId: string, featureId: string) {
-  const rows = await tx
-    .selectFrom('depositExtractions')
-    .select('treeIndex')
-    .where('worldId', '=', worldId)
-    .where('featureId', '=', featureId)
-    .where('resourceCode', '=', 'wood')
-    .where('status', '=', 'in-progress')
-    .where('treeIndex', 'is not', null)
-    .where('reservedAmount', '=', '0')
-    .execute();
-  return new Set(rows.map((r) => r.treeIndex!));
+  const trees = await readWoodlandTrees(tx, worldId, featureId, designation, at);
+  return trees.designated.reduce((sum, index) => sum + treeWood(trees.records.get(index), at.getTime()).remaining, 0);
 }
 
 export type WoodWork =
-  /** A lot of wood (1 to 100) on one tree, or the removal of one stump (0). */
+  /** A lot of wood (1 to 100) on one tree, or the removal of one without wood (0). */
   | { kind: 'lot'; treeIndex: number; amount: number }
-  /** Wood left on the designated trees is reserved by other lots. */
+  /** What is left on the queued trees is held by other lots. */
   | { kind: 'wait' }
-  /** Nothing left to do on the designated trees for this mode. */
+  /** Only removals the village has no right to are left. */
+  | { kind: 'access' }
+  /** Nothing left to do on the queued trees. */
   | { kind: 'done' };
 
-/** Next work on a case: wood first, then the stumps to clear one by one: all
- * designated trees in `clear` mode; in `cut` mode, those of `clearTrees` (a
- * queued target mixing both, slice 2e). With `caseAvailable` (the case's free
+/** Next work of a queued case at `at` (`planQueue`): the wood of its trees
+ * first, then its removals one by one. With `caseAvailable` (the case's free
  * wood, as departures check it), a lot never takes more than the case holds:
- * admission and departure share one bound, so a lot admitted is a lot that can leave. */
-export async function nextWoodWork(
-  tx: Transaction<Database>,
-  worldId: string,
-  featureId: string,
-  mode: 'cut' | 'clear',
-  trees: WoodlandTrees,
+ * admission and departure share one bound, so a lot admitted is a lot that can
+ * leave. `canRemove`: the right of the village on a tree; all of them without it. */
+export function nextWoodWork(
+  { records }: Pick<WoodlandTrees, 'records'>,
+  plan: Pick<QueuePlan, 'cut' | 'remove'>,
+  at: Date,
   caseAvailable?: number,
-  clearTrees?: readonly number[] | null,
-): Promise<WoodWork> {
-  const lot = nextWoodLot(trees.designated, trees.records);
+  canRemove?: (treeIndex: number) => boolean,
+): WoodWork {
+  const now = at.getTime(),
+    lot = nextWoodLot(plan.cut, records, now);
   if (lot) {
     if (caseAvailable === undefined) return { kind: 'lot', ...lot };
     const amount = Math.min(lot.amount, Math.floor(caseAvailable));
     return amount >= 1 ? { kind: 'lot', treeIndex: lot.treeIndex, amount } : { kind: 'wait' };
   }
-  if (trees.designated.some((i) => treeWood(trees.records.get(i)).remaining > 0)) return { kind: 'wait' };
-  const clearing =
-    mode === 'clear'
-      ? trees.designated
-      : clearTrees?.length
-        ? trees.designated.filter((i) => clearTrees.includes(i))
-        : [];
-  if (!clearing.length) return { kind: 'done' };
-  const stump = nextStump(clearing, trees.records, await stumpsInProgress(tx, worldId, featureId));
-  if (stump !== null) return { kind: 'lot', treeIndex: stump, amount: 0 };
-  return clearing.some((i) => treeWood(trees.records.get(i)).state !== 'removed') ? { kind: 'wait' } : { kind: 'done' };
+  if (plan.cut.some((i) => treeWood(records.get(i), now).remaining > 0)) return { kind: 'wait' };
+  const removal = nextRemoval(plan.remove, records, now, canRemove);
+  if (removal === 'access') return { kind: 'access' };
+  if (removal !== null) return { kind: 'lot', treeIndex: removal, amount: 0 };
+  return plan.remove.some((i) => treeWood(records.get(i), now).state !== 'removed')
+    ? { kind: 'wait' }
+    : { kind: 'done' };
 }
 
-/** Reserves a lot on its tree and on the case. The caller holds the case lock;
- * the tree row is taken after it. The first lot fells a standing tree. */
+/** Reserves a lot on its tree and on the case, before the lot is recorded. The
+ * caller holds the case lock; the tree row is taken after it. The tree is read
+ * again at `through`: one that rotted, grew back or was taken meanwhile refuses
+ * the departure (409), it does not fail the wake.
+ *
+ * Wood: the first lot fells a standing tree. A tree adult again starts its next
+ * generation, and the case gains what it regained: 500, less the rest of a
+ * trunk that had rotted, still counted there. Removal (0): the wood lost in a
+ * rotten trunk leaves the case, credited to nobody, and the tree is dated from
+ * its exhaustion; both revisions move, so that everyone sees the tree held. */
 export async function reserveWoodLot(
   tx: Transaction<Database>,
   worldId: string,
@@ -235,48 +256,94 @@ export async function reserveWoodLot(
   lot: { treeIndex: number; amount: number },
   through: Date,
 ) {
-  if (lot.amount === 0) {
-    // A stump removal reserves no wood: its in-progress lot marks the stump busy.
-    const stump = await tx
-      .selectFrom('woodlandTrees')
-      .select('treeIndex')
+  const { treeIndex, amount } = lot;
+  const row = (
+    await sql<{ stored: number; tree: RawTreeRecord }>`select t.remaining_amount as stored,
+        jsonb_build_object(${foldedTree},'stumpRemoved',t.stump_removed_at is not null) as tree
+      from woodland_trees t cross join ${undebitedLots(sql`${through}::timestamptz`)}
+      where t.world_id=${worldId} and t.feature_id=${featureId} and t.tree_index=${treeIndex}
+      for update of t`.execute(tx)
+  ).rows[0];
+  const record = row && treeRecord(row.tree),
+    stored = row?.stored ?? WOOD_PER_TREE,
+    wood = treeWood(record, through.getTime());
+  const free =
+    amount > 0
+      ? wood.available >= amount
+      : record !== undefined &&
+        wood.state !== 'removed' &&
+        wood.remaining === 0 &&
+        record.reservedAmount === 0 &&
+        !record.hold;
+  if (!free) throw new HttpError(409, 'DEPOSIT_FULLY_COMMITTED', 'Lot indisponible.');
+  /** What the stored wood of the case catches up with. */
+  let gained = 0;
+  if (!record)
+    await tx
+      .insertInto('woodlandTrees')
+      .values({
+        worldId,
+        featureId,
+        treeIndex,
+        remainingAmount: WOOD_PER_TREE,
+        reservedAmount: amount,
+        felledAt: through,
+        workedAt: through,
+        updatedAt: through,
+      })
+      .execute();
+  else {
+    if (wood.regrown) gained = WOOD_PER_TREE - stored;
+    else if (amount === 0) gained = -stored;
+    const tree = await tx
+      .updateTable('woodlandTrees')
+      .set({
+        ...(wood.regrown
+          ? {
+              remainingAmount: WOOD_PER_TREE,
+              reservedAmount: amount,
+              generation: sql`generation + 1`,
+              felledAt: through,
+              workedAt: through,
+            }
+          : amount > 0
+            ? { reservedAmount: sql`reserved_amount + ${amount}`, workedAt: sql`coalesce(worked_at, updated_at)` }
+            : stored > 0
+              ? {
+                  remainingAmount: 0,
+                  workedAt: new Date(Math.min(Date.parse(record.workedAt) + TRUNK_GONE_MS, through.getTime())),
+                }
+              : { workedAt: sql`coalesce(worked_at, updated_at)` }),
+        revision: sql`revision + 1`,
+        updatedAt: through,
+      })
       .where('worldId', '=', worldId)
       .where('featureId', '=', featureId)
-      .where('treeIndex', '=', lot.treeIndex)
-      .where('remainingAmount', '=', 0)
-      .where('reservedAmount', '=', 0)
+      .where('treeIndex', '=', treeIndex)
       .where('stumpRemovedAt', 'is', null)
-      .forUpdate()
       .executeTakeFirst();
-    if (!stump) throw new Error('Woodland stump reservation invariant failed');
-    return;
+    if (Number(tree.numUpdatedRows) !== 1) throw new Error('Woodland tree reservation invariant failed');
   }
-  const tree =
-    await sql`insert into woodland_trees(world_id,feature_id,tree_index,remaining_amount,reserved_amount,felled_at,updated_at)
-    values(${worldId},${featureId},${lot.treeIndex},${WOOD_PER_TREE},${lot.amount},${through},${through})
-    on conflict(world_id,feature_id,tree_index) do update set reserved_amount=woodland_trees.reserved_amount+excluded.reserved_amount,
-      revision=woodland_trees.revision+1,updated_at=excluded.updated_at
-    where woodland_trees.stump_removed_at is null
-      and woodland_trees.remaining_amount-woodland_trees.reserved_amount>=excluded.reserved_amount`.execute(tx);
-  if (Number(tree.numAffectedRows) !== 1) throw new Error('Woodland tree reservation invariant failed');
   const reserved = await tx
     .updateTable('woodlandDeposits')
     .set({
-      reservedAmount: sql`reserved_amount + ${lot.amount}::bigint`,
+      remainingAmount: sql`remaining_amount + ${gained}::bigint`,
+      reservedAmount: sql`reserved_amount + ${amount}::bigint`,
       revision: sql`revision + 1`,
       updatedAt: sql`statement_timestamp()`,
     })
     .where('worldId', '=', worldId)
     .where('featureId', '=', featureId)
     .where('cleared', '=', false)
-    .where(sql<boolean>`remaining_amount - reserved_amount >= ${lot.amount}::bigint`)
+    .where(sql<boolean>`remaining_amount + ${gained}::bigint - reserved_amount >= ${amount}::bigint`)
     .executeTakeFirst();
   if (Number(reserved.numUpdatedRows) !== 1) throw new Error('Woodland reservation invariant failed');
 }
 
 /** The owner debits its own lot at its deadline: the tree loses the wood (or its
- * stump), the case its sum, the cut counter gains the lot. A lot already folded
- * by the former shared materialization only credits its village. Clears the
+ * stump), the case its sum, the cut counter gains the lot. The tree is dated from
+ * the latest of its lots: villages debit theirs late, in any order. A lot already
+ * folded by the former shared materialization only credits its village. Clears the
  * case when its last stump is gone. The caller holds the village and case locks. */
 export async function debitWoodLot(
   tx: Transaction<Database>,
@@ -301,10 +368,16 @@ export async function debitWoodLot(
           ? {
               remainingAmount: sql`remaining_amount - ${amount}`,
               reservedAmount: sql`reserved_amount - ${amount}`,
+              workedAt: sql`greatest(coalesce(worked_at, updated_at), ${through}::timestamptz)`,
               revision: sql`revision + 1`,
               updatedAt: through,
             }
-          : { stumpRemovedAt: through, revision: sql`revision + 1`, updatedAt: through },
+          : {
+              stumpRemovedAt: through,
+              workedAt: sql`coalesce(worked_at, updated_at)`,
+              revision: sql`revision + 1`,
+              updatedAt: through,
+            },
       )
       .where('worldId', '=', worldId)
       .where('featureId', '=', featureId)
@@ -345,9 +418,13 @@ export async function debitWoodLot(
 /** A case becomes buildable once no tree and no stump is left on it: it is
  * cleared, its trunks leave the navigation and its occupancy goes. */
 async function clearWhenBare(tx: Transaction<Database>, worldId: string, featureId: string, through: Date) {
-  const trees = await readWoodlandTrees(tx, worldId, featureId);
-  if (trees.all.every((i) => treeWood(trees.records.get(i)).state === 'removed'))
-    await clearCase(tx, worldId, featureId, through);
+  if (await isBare(tx, worldId, featureId, through)) await clearCase(tx, worldId, featureId, through);
+}
+
+/** Every place of the case emptied, its removals debited by their village. */
+async function isBare(tx: Transaction<Database>, worldId: string, featureId: string, at: Date) {
+  const { all, records } = await readWoodlandTrees(tx, worldId, featureId, null, at);
+  return all.every((i) => treeWood(records.get(i), at.getTime()).state === 'removed');
 }
 
 async function clearCase(tx: Transaction<Database>, worldId: string, featureId: string, through: Date) {
@@ -384,8 +461,7 @@ export async function clearWoodland(tx: Transaction<Database>, worldId: string, 
     .executeTakeFirst();
   if (!wood) throw new HttpError(404, 'WOODLAND_NOT_FOUND', 'Bosquet introuvable.');
   if (wood.cleared) return;
-  const trees = await readWoodlandTrees(tx, worldId, featureId);
-  if (!trees.all.every((i) => treeWood(trees.records.get(i)).state === 'removed'))
+  if (!(await isBare(tx, worldId, featureId, through)))
     throw new HttpError(
       409,
       'WOODLAND_NOT_CLEARABLE',

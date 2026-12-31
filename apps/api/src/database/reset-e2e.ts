@@ -101,6 +101,7 @@ export async function resetE2eState(databaseUrl = testDatabaseUrl()): Promise<vo
         .execute();
       await transaction.deleteFrom('extractionWorksites').where('worldId', '=', DEVELOPMENT_IDS.world).execute();
       await transaction.deleteFrom('extractionPools').where('worldId', '=', DEVELOPMENT_IDS.world).execute();
+      await transaction.deleteFrom('woodDroppedRequests').where('worldId', '=', DEVELOPMENT_IDS.world).execute();
       await transaction.deleteFrom('exploitationOrders').where('worldId', '=', DEVELOPMENT_IDS.world).execute();
       await transaction.deleteFrom('buildingCommandReceipts').where('worldId', '=', DEVELOPMENT_IDS.world).execute();
       await transaction.deleteFrom('buildingHiddenSupplies').where('worldId', '=', DEVELOPMENT_IDS.world).execute();

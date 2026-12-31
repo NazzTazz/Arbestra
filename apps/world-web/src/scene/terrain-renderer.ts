@@ -67,7 +67,10 @@ interface ChunkRead {
  * 256 blocks of four chunks arriving together were signed in one frame, tens of ms. */
 const SIGN_MS = 2,
   SIGN_BLOCKS = 4;
-const blockOf = (chunk: TerrainChunk, cell: { cellX: number; cellY: number }): string =>
+const blockOf = (
+  chunk: Pick<TerrainChunk, 'originCellX' | 'originCellY'>,
+  cell: { cellX: number; cellY: number },
+): string =>
   `${Math.floor((cell.cellX - chunk.originCellX) / UNIT) * UNIT}:${Math.floor((cell.cellY - chunk.originCellY) / UNIT) * UNIT}`;
 function byBlock<T extends { cellX: number; cellY: number }>(chunk: TerrainChunk, items: T[]): Map<string, T[]> {
   const blocks = new Map<string, T[]>();
@@ -170,8 +173,11 @@ export class TerrainRenderer {
    * A grove whose meshes are current (same trees, same places) arrives again,
    * maybe with other tree states: the scene redraws only the trees that
    * changed (docs/SPEC-BOIS-ARBRE-UNITE.md Â§2), the unit is not rebuilt.
+   * `at`: the instant its trees were read at.
    */
-  onWoodlandUnchanged: ((feature: NaturalFeature) => void) | null = null;
+  onWoodlandUnchanged: ((feature: NaturalFeature, at: number) => void) | null = null;
+  /** The server's clock (epoch ms), which the stages of the trees follow; the scene knows its offset. */
+  serverNow: () => number = () => Date.now();
   /**
    * A ground unit starts or stops being drawn (published, its chunk hidden,
    * shown or evicted), by its lowest cell. The regional sheet sinks under the
@@ -186,7 +192,7 @@ export class TerrainRenderer {
     private readonly waterMaterial: StandardMaterial,
     private readonly feature: (f: NaturalFeature) => Mesh[],
     private readonly decor: (c: TerrainChunk, x: number, y: number) => Mesh[],
-    private readonly woodland: (features: NaturalFeature[]) => Mesh[],
+    private readonly woodland: (features: NaturalFeature[], at: number) => Mesh[],
     private readonly focus: () => TravelCell = () => space.origin,
     private readonly now: () => number = () => performance.now(),
   ) {}
@@ -637,23 +643,70 @@ export class TerrainRenderer {
         );
       }
     woods.sort((a, b) => a.cellY - b.cellY || a.cellX - b.cellX || a.id.localeCompare(b.id));
+    // Signed and built at one instant: a stage passed in between comes back as due.
+    const at = woods.length ? this.serverNow() : 0;
     for (let i = 0; i < woods.length; i++) {
       const batch = woods.slice(i, i + 1);
       const { x, y } = featureCenter(batch[0]!);
       // Geometry only: a tree felled, cut or removed redraws its own instances.
       add(
         `woodland:${batch[0]!.id}`,
-        woodlandSignature(batch[0]!),
+        woodlandSignature(batch[0]!, at),
         false,
         1,
         x,
         y,
-        () => this.woodland(batch),
-        () => this.onWoodlandUnchanged?.(batch[0]!),
+        () => this.woodland(batch, at),
+        () => this.onWoodlandUnchanged?.(batch[0]!, at),
       );
     }
     for (const block of blocks) resident.blocks.add(block);
     return keys;
+  }
+  /**
+   * A built grove whose trees changed stage with time alone (grove-stages.ts):
+   * signed again on its own, without reading its chunk. Rebuilt like any other
+   * unit if its meshes no longer fit, else only its trees are redrawn. Out of
+   * view, or without the ground it stands on (a chunk the store let go of), it
+   * is signed when its chunk comes back: built now, it would be empty and pass
+   * for current.
+   */
+  refreshWoodland(feature: NaturalFeature): void {
+    const chunkKey = this.store.key(feature.cellX, feature.cellY),
+      key = `woodland:${feature.id}`,
+      id = `${chunkKey}/${key}`,
+      resident = this.residents.get(chunkKey),
+      unit = resident?.units.get(key);
+    // A rebuild already waiting holds a feature at least as recent.
+    if (!resident || !unit || this.#jobs.has(id)) return;
+    const block = blockOf(resident.chunk, feature);
+    if (!this.#visible.has(chunkKey) || !this.store.ground(feature.cellX, feature.cellY)) {
+      resident.blocks.delete(block);
+      return;
+    }
+    const at = this.serverNow(),
+      signature = woodlandSignature(feature, at);
+    if (unit.signature === signature) {
+      this.onWoodlandUnchanged?.(feature, at);
+      return;
+    }
+    const [dx, dy] = block.split(':').map(Number) as [number, number],
+      x = resident.chunk.originCellX + dx + (UNIT - 1) / 2,
+      y = resident.chunk.originCellY + dy + (UNIT - 1) / 2;
+    this.#enqueue({
+      id,
+      rank: 0,
+      chunkKey,
+      key,
+      block,
+      x,
+      y,
+      signature,
+      ground: false,
+      priority: 1,
+      distance: this.#distance(x, y, this.focus()),
+      build: () => this.woodland([feature], at),
+    });
   }
   /** The build order as one number: in view first, then a live edit, the ground under the focus,
    * the distance by blocks, the kind, the chunk's turn in the demand. */

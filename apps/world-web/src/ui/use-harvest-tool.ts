@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { HarvestIntent, HarvestReceipt, VillageState } from '@arbestra/contracts';
+import { withinBuildReach, type HarvestIntent, type HarvestReceipt, type VillageState } from '@arbestra/contracts';
 import { ApiError, cancelHarvestIntent, sendHarvestIntent } from '../api/client';
 import { randomUUID } from '../random-uuid';
 import type { Cell } from '../scene/construction-selection';
@@ -10,13 +10,16 @@ import { designateTree, type DesignatedTree } from './wood-designation';
 import {
   GestureForecasts,
   PlannedTargets,
+  depositStock,
   forecastGesture,
+  wholeCaseQueued,
   woodFeedbackAmounts,
   type FeedbackSpec,
   type ForecastLookup,
   type ReceiptContext,
 } from './harvest-forecast';
 import { queuedMode, woodQueue } from '../scene/wood-queue';
+import { reachSources } from './terraform-refusals';
 export type HarvestFilter = 'gardens' | 'wood' | 'stone';
 export type { DesignatedTree };
 export { woodFeedbackAmounts };
@@ -74,6 +77,7 @@ export function useHarvestTool({
   slug,
   woodMode = 'cut',
   receipts,
+  serverNow,
   onAccepted,
   onFarResource,
 }: {
@@ -88,6 +92,8 @@ export function useHarvestTool({
    * the worker writes it (null while its first snapshot is not loaded).
    */
   receipts: ReadonlyArray<HarvestReceipt> | null;
+  /** The server's time: it alone tells the stage of a tree. */
+  serverNow: () => number;
   onAccepted: () => void;
   /** The one resource touched is unknown or too far: a cartographer is needed, its sheet says so. */
   onFarResource: (featureId: string) => void;
@@ -112,10 +118,12 @@ export function useHarvestTool({
     accepted = useRef<Array<{ until: number; trees: DesignatedTree[]; targets: HarvestReceipt['accepted'] }>>([]),
     forecasts = useRef(new GestureForecasts()),
     holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const current = useRef({ state, scene, enabled, filter, woodMode, onAccepted, onFarResource });
-  current.current = { state, scene, enabled, filter, woodMode, onAccepted, onFarResource };
-  /** Resources in unknown lands met by the gesture in progress. */
+  const current = useRef({ state, scene, enabled, filter, woodMode, serverNow, onAccepted, onFarResource });
+  current.current = { state, scene, enabled, filter, woodMode, serverNow, onAccepted, onFarResource };
+  /** Resources in unknown lands, or too far until surveyed, met by the gesture in progress. */
   const unknown = useRef(new Set<string>());
+  /** First tree too far to cut that the swipe in progress crossed. */
+  const passed = useRef<DesignatedTree | null>(null);
   const storageKey = state ? `arbestra:harvest-intents:${state.world.id}:${state.village.id}` : null;
   const context = useRef(storageKey);
   context.current = storageKey;
@@ -174,7 +182,13 @@ export function useHarvestTool({
     const worksites = village.village.worksites,
       wood = woodQueue(worksites),
       stone = new Set<string>(),
-      groves = new Map<string, ReturnType<TerrainHandle['groveTrees']>>();
+      groves = new Map<string, ReturnType<TerrainHandle['groveTrees']>>(),
+      now = current.current.serverNow();
+    const treesOf = (featureId: string) => {
+      if (!groves.has(featureId)) groves.set(featureId, scene?.groveTrees(featureId) ?? null);
+      return groves.get(featureId) ?? null;
+    };
+    let sources: Cell[] | null = null;
     for (const site of worksites ?? [])
       if (site.resourceCode === 'stone' && (site.poolResource || site.status === 'running' || site.status === 'paused'))
         for (const target of site.targets) if (target.status === 'pending') stone.add(target.featureId);
@@ -183,15 +197,17 @@ export function useHarvestTool({
       feature: (id) => {
         const feature = village.region.features.find((f) => f.id === id);
         return feature?.deposit
-          ? { cellX: feature.cellX, cellY: feature.cellY, remaining: feature.deposit.remainingAmount }
+          ? { cellX: feature.cellX, cellY: feature.cellY, ...depositStock(feature.deposit, now) }
           : null;
       },
       tree: (featureId, treeIndex) => {
-        if (!groves.has(featureId)) groves.set(featureId, scene?.groveTrees(featureId) ?? null);
-        const row = groves.get(featureId)?.find((r) => r.treeIndex === treeIndex);
-        return row ? { remaining: row.remaining, queued: row.queued } : null;
+        const row = treesOf(featureId)?.find((r) => r.treeIndex === treeIndex);
+        return row ? { state: row.state, remaining: row.remaining, adultAt: row.adultAt, queued: row.queued } : null;
       },
+      inBuildReach: (cell) => withinBuildReach(cell, (sources ??= reachSources(village)), village.world),
       caseQueued: (featureId, mode) => {
+        const trees = treesOf(featureId);
+        if (trees) return wholeCaseQueued(trees, mode);
         const queued = queuedMode(wood, featureId, null);
         return mode === 'clear' ? queued === 'clear' : queued !== null;
       },
@@ -385,7 +401,7 @@ export function useHarvestTool({
     cell: Cell | null,
     newGesture = false,
     previewOnly = false,
-    tree?: { featureId: string; treeIndex: number | null },
+    tree?: { featureId: string; treeIndex: number | null; far?: 'tap' | 'swipe' | null },
   ) {
     if (previewOnly || !current.current.enabled) return;
     const village = current.current.state;
@@ -407,11 +423,27 @@ export function useHarvestTool({
         setCancelResult(null);
         persist();
         void drain();
-      } else publish();
+      } else {
+        // A swipe that met nothing but trees too far says so once, on the first; it opens no sheet.
+        const tree = item && passed.current;
+        if (tree)
+          show([
+            {
+              key: tree.featureId,
+              cellX: tree.cellX,
+              cellY: tree.cellY,
+              text: 'Trop loin',
+              resource: 'error',
+              ...(tree.treeIndex === null ? {} : { tree: { featureId: tree.featureId, treeIndex: tree.treeIndex } }),
+            },
+          ]);
+        publish();
+      }
       return;
     }
     if (newGesture) {
       unknown.current.clear();
+      passed.current = null;
       draft.current = {
         intent: {
           commandId: randomUUID(),
@@ -434,9 +466,11 @@ export function useHarvestTool({
       scene.current?.featuresAt(cell) ?? village.region.features.filter((f) => cellKey(f) === cellKey(cell));
     // Wood is designated tree by tree: the scene names the tree under the gesture.
     if (tree) {
-      if (selected === 'wood') changed = designateTree(item, { ...tree, ...cell });
-      if (changed && features().some((f) => f.id === tree.featureId && f.deposit === null))
-        unknown.current.add(tree.featureId);
+      const { featureId, treeIndex, far } = tree;
+      // Too far to cut: a tap opens the sheet, which offers a cartographer; a swipe passes over it.
+      if (far === 'tap') unknown.current.add(featureId);
+      else if (far) passed.current ??= { featureId, treeIndex, ...cell };
+      else if (selected === 'wood') changed = designateTree(item, { featureId, treeIndex, ...cell });
       if (changed) publish();
       return;
     }

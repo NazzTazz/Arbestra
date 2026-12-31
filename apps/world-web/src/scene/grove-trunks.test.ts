@@ -37,6 +37,8 @@ const tree = (treeIndex: number, remainingAmount: number, stumpRemoved = false):
   reservedAmount: 0,
   felledAt: '2026-10-29T10:00:00.000Z',
   stumpRemoved,
+  workedAt: '2026-10-29T10:00:00.000Z',
+  generation: 0,
 });
 
 function source(features: NaturalFeature[]) {
@@ -75,13 +77,18 @@ it('takes a trunk out of the way when its stump is removed, recomputing that gro
   s.version++;
   expect(index.trunksAt({ cellX: 5, cellY: 4 }, 1)).toHaveLength(3);
   expect(index.computed).toBe(2);
+  // Trees still there block the way at every stage, months later too.
+  s.features = [grove('a', 5, [tree(10, 300), { ...tree(11, 0), generation: 2 }]), grove('b', 8)];
+  s.version++;
+  expect(index.trunksAt({ cellX: 5, cellY: 4 }, 1)).toHaveLength(3);
+  expect(index.computed).toBe(2);
   // The stump of tree 11 removed: its trunk leaves; grove b is not recomputed.
   s.features = [grove('a', 5, [tree(10, 300), tree(11, 0, true)]), grove('b', 8)];
   s.version++;
   expect(index.trunksAt({ cellX: 5, cellY: 4 }, 1).map((t) => t.index)).toEqual([0, 2]);
   expect(index.trunksAt({ cellX: 8, cellY: 4 }, 1)).toHaveLength(3);
   expect(index.computed).toBe(3);
-  expect(s.chunkReads).toBe(3);
+  expect(s.chunkReads).toBe(4);
   // A toric rebase moves every trunk: all groves are placed again.
   index.trunksAt({ cellX: 5, cellY: 4 }, 2);
   expect(index.computed).toBe(5);

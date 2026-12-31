@@ -1134,6 +1134,9 @@ export async function scienceSnapshot(
       .select([
         sql<number>`count(*) filter (where surveyed)::integer`.as('count'),
         sql<Date | null>`max(observed_at)`.as('at'),
+        // The same places as `hasRecognizedDepositAccess`.
+        sql<TravelCell[] | null>`json_agg(json_build_object('cellX', cell_x, 'cellY', cell_y) order by cell_x, cell_y)
+          filter (where surveyed and source_activity_id is not null)`.as('surveyed'),
       ])
       .where('worldId', '=', economy.worldId)
       .where('accountId', '=', accountId)
@@ -1241,6 +1244,7 @@ export async function scienceSnapshot(
       })),
       cartographers: cohorts.reduce((n, c) => n + c.memberCount, 0),
       surveyedPlaces: facts.places,
+      surveyed: (levels.geography && places.surveyed) || [],
       solarObservations: {
         since: science.observationsSince?.toISOString() ?? null,
         readyAt: science.observationsSince

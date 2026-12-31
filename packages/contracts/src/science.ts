@@ -104,6 +104,8 @@ export const ScienceStateSchema = Type.Object({
   ),
   cartographers: Type.Integer({ minimum: 0 }),
   surveyedPlaces: Type.Integer({ minimum: 0 }),
+  /** Places a cartographer surveyed: their deposits may be worked at any distance. Absent from older servers. */
+  surveyed: Type.Optional(Type.Array(PointSchema)),
   solarObservations: Type.Object({
     since: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
     readyAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),

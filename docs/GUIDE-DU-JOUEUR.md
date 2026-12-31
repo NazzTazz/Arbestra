@@ -68,8 +68,13 @@ Tout se passe en mode Exploitation, onglet **Exploiter** : choisissez Jardins, B
 
 ### Bois
 - Un arbre donne 500 bois, par lots de 100. Un lot demande 10 minutes à un habitant, 1 minute à dix.
-- **Un arbre coupé ne repousse pas.** Il laisse une souche.
-- Un **appui long** bascule entre **coupe** et **défrichage**. Le défrichage prend le bois, puis retire la souche : un habitant, une minute par souche.
+- **Un arbre coupé repousse au même endroit.** Son tronc vidé laisse une souche, qui devient un plant après 2 jours, un arbuste après 8 jours, puis un arbre adulte de 500 bois après 28 jours. Seul l'adulte se coupe.
+- **Un tronc abandonné pourrit.** Trois jours après la dernière coupe, son bois est perdu pour tout le monde. Deux jours plus tard, il ne reste que la souche, et la repousse commence. Un nouveau lot fait repartir les trois jours ; un ordre qui attend encore n'y change rien.
+- La fiche du bosquet donne l'étape de chaque arbre, le jour où un tronc pourrira et celui où un arbre sera adulte.
+- Un **appui long** bascule entre **coupe** et **défrichage**. Le défrichage prend le bois, puis retire la souche : un habitant, une minute par souche. Il retire aussi les troncs pourris, les plants et les arbustes. **Rien ne repousse à cet endroit.**
+- On coupe jusqu'à 16 cases d'un bâtiment du village, mais on ne défriche que jusqu'à 8 cases. Sans cercle au pied, un arbre est hors d'atteinte.
+- En coupe, un **cercle bleu** marque un arbre trop loin : il faut d'abord qu'un cartographe relève le lieu (Géographie 1). Touchez-le pour l'y envoyer.
+- Un plant ou un arbuste promis au défrichage qui devient adulte avant l'arrivée des habitants reste debout. L'Oracle vous le dit une fois, comme pour un tronc qui a pourri avant d'être fini.
 - Pour construire sur une case boisée, il faut la défricher entièrement.
 - « Annuler » reste affiché 15 secondes après le geste.
 
@@ -173,7 +178,7 @@ On voit leurs bâtiments de l'extérieur et leurs convois. On ne voit ni leurs s
 
 ## 11. Ce qui n'existe pas encore
 
-Armée et combat, monnaie, messages entre joueurs, repousse des arbres, second village, remboursement d'une démolition. L'Oracle répond que cela n'existe pas aujourd'hui, sans promettre de date.
+Armée et combat, monnaie, messages entre joueurs, second village, remboursement d'une démolition. L'Oracle répond que cela n'existe pas aujourd'hui, sans promettre de date.
 
 ## 12. Ce que l'Oracle ne révèle pas
 

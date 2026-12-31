@@ -81,7 +81,7 @@ export async function cancelHarvestIntentIn(
     // Refused as a whole: nothing was queued. Not processed yet: its wood never will be.
     receipt = submission.receipt
       ? { commandId, trees: [] }
-      : { commandId, beforeQueue: true, trees: await designatedBefore(tx, scope.worldId, submission.request) };
+      : { commandId, beforeQueue: true, trees: await designatedBefore(tx, economy, submission.request) };
   }
   await tx
     .insertInto('harvestIntentCancellations')
@@ -91,14 +91,14 @@ export async function cancelHarvestIntentIn(
 }
 
 /** Trees a gesture designated, before it was processed: its wood is never queued. */
-async function designatedBefore(tx: Transaction<Database>, worldId: string, request: HarvestIntent) {
+async function designatedBefore(tx: Transaction<Database>, economy: VillageEconomy, request: HarvestIntent) {
   const designated = new Map(canonicalWoodTrees(request.woodTrees)?.map((d) => [d.featureId, d.treeIndices]));
   const trees: HarvestCancelReceipt['trees'] = [];
   for (const featureId of [...new Set(request.wood.map((id) => id.toLowerCase()))].sort()) {
     let indices = designated.get(featureId);
     if (!indices)
       try {
-        indices = (await readWoodlandTrees(tx, worldId, featureId)).all;
+        indices = (await readWoodlandTrees(tx, economy.worldId, featureId, null, economy.through)).all;
       } catch (error) {
         if (error instanceof HttpError && error.statusCode === 404) continue;
         throw error;
@@ -108,10 +108,10 @@ async function designatedBefore(tx: Transaction<Database>, worldId: string, requ
   return trees;
 }
 
-/** Whether a tree has work left in a mode: its wood (cut), or also its stump (clear). */
-function hasWork(trees: WoodlandTrees, treeIndex: number, mode: WoodMode) {
-  const { state } = treeWood(trees.records.get(treeIndex));
-  return mode === 'cut' ? state === 'standing' || state === 'felled' : state !== 'removed';
+/** Whether a tree has work left in a mode: its wood (cut), or also its removal (clear). */
+function hasWork(trees: WoodlandTrees, treeIndex: number, mode: WoodMode, at: Date) {
+  const { state, remaining } = treeWood(trees.records.get(treeIndex), at.getTime());
+  return mode === 'cut' ? remaining > 0 : state !== 'removed';
 }
 
 async function withdraw(
@@ -153,7 +153,7 @@ async function withdraw(
   const receipt: HarvestCancelReceipt = { commandId, trees: [] };
   for (const share of accepted) {
     const featureId = share.key;
-    const trees = await readWoodlandTrees(tx, economy.worldId, featureId);
+    const trees = await readWoodlandTrees(tx, economy.worldId, featureId, null, economy.through);
     const taken = new Set(
       busy.flatMap((lot) => (lot.featureId === featureId && lot.treeIndex !== null ? [lot.treeIndex] : [])),
     );
@@ -193,12 +193,12 @@ async function withdraw(
     for (const treeIndex of share.treeIndices ?? trees.all) {
       const after: WoodMode = queue?.clearTreeIndices?.includes(treeIndex) ? 'clear' : 'cut';
       receipt.trees.push(
-        queued(treeIndex) && (taken.has(treeIndex) || hasWork(trees, treeIndex, after))
+        queued(treeIndex) && (taken.has(treeIndex) || hasWork(trees, treeIndex, after, economy.through))
           ? { featureId, treeIndex, outcome: 'queued', mode: after }
           : // Withdrawn while a lot works on it: only that lot is delivered.
             found && taken.has(treeIndex)
             ? { featureId, treeIndex, outcome: 'in-progress' }
-            : found && hasWork(trees, treeIndex, mode)
+            : found && hasWork(trees, treeIndex, mode, economy.through)
               ? { featureId, treeIndex, outcome: 'removed' }
               : { featureId, treeIndex, outcome: 'not-queued' },
       );

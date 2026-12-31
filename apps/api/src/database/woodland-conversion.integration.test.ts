@@ -203,6 +203,15 @@ it('converts cut, starter, treeless and procedural cases into trees of 500, once
         { treeIndex: 1, remainingAmount: 0, reservedAmount: 0 },
         { treeIndex: 2, remainingAmount: 500, reservedAmount: 100 },
       ]);
+      // The conversion does not date its trees (096): `updated_at` stands for the last lot.
+      expect(
+        await tx
+          .selectFrom('woodlandTrees')
+          .select(['workedAt', 'generation'])
+          .distinct()
+          .where('featureId', '=', halfCut)
+          .execute(),
+      ).toEqual([{ workedAt: null, generation: 0 }]);
       expect(
         (
           await tx

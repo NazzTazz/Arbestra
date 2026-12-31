@@ -6,17 +6,17 @@ import {
   designatedQueue,
   extractionPoolCaps,
   extractionPoolSettings,
+  planQueue,
   targetDesignations,
   type ExtractionPool,
   type ExtractionPoolCommand,
-  type QueueDesignation,
-  type WoodMode,
 } from '@arbestra/contracts';
 import type { Database } from '../../database/schema.js';
 import type { VillageEconomy } from '../villages/reconcile-economy.js';
 import { HttpError } from '../../errors.js';
 import { createWorksite, WAKE_EXTRACTION_WORKSITE_TASK } from './worksites.js';
 import { readWoodlandTrees } from './woodland.js';
+import { applyQueuePlan, gestureShare, queueColumns, type QueueGesture } from './wood-queue.js';
 
 type Resource = 'wood' | 'stone';
 export async function ensureExtractionPool(tx: Transaction<Database>, ctx: VillageEconomy, resource: Resource) {
@@ -168,28 +168,21 @@ export async function wakeExtractionPool(tx: Transaction<Database>, ctx: Village
       .execute();
 }
 
-/** The queue of a wood case from its shares; reads the case's trees only
- * when a share clears it whole. */
-async function woodQueue(tx: Transaction<Database>, worldId: string, featureId: string, shares: QueueDesignation[]) {
-  const all = shares.some((share) => share.mode === 'clear' && share.treeIndices === null)
-    ? (await readWoodlandTrees(tx, worldId, featureId)).all
-    : [];
-  return designatedQueue(shares, all);
-}
-
 /** Queues targets in the resource's common queue. A wood target records the
  * share of the gesture that queued it (slice 2e), so that cancelling a gesture
  * withdraws its own trees only. A case already queued gains the newly
  * designated trees after its own, in their order; a case designated whole
  * takes all of its trees; a clearing takes further the trees queued for their
- * wood (docs/SPEC-BOIS-ARBRE-UNITE.md). Without gesture, the share has no
- * command: it is never withdrawn. */
+ * wood (docs/SPEC-BOIS-ARBRE-UNITE.md). A tree of an earlier order that rotted
+ * or grew since leaves it first: it is ordered again as it is now. Without
+ * gesture, the share has no command: it is never withdrawn. `whole`: the
+ * gesture named no tree of the case, although those it adds are listed. */
 export async function appendPoolTargets(
   tx: Transaction<Database>,
   ctx: VillageEconomy,
   resource: Resource,
-  targets: ReadonlyArray<string | { featureId: string; treeIndices?: number[] | null }>,
-  gesture: { commandId: string | null; mode: WoodMode } = { commandId: null, mode: 'cut' },
+  targets: ReadonlyArray<string | { featureId: string; treeIndices?: number[] | null; whole?: boolean }>,
+  gesture: QueueGesture = { commandId: null, mode: 'cut', at: ctx.through },
 ) {
   const pool = await ensureExtractionPool(tx, ctx, resource);
   await syncPoolSites(tx, ctx, pool);
@@ -214,41 +207,28 @@ export async function appendPoolTargets(
     )
     .where('status', '=', 'pending')
     .execute();
-  const wanted = targets.map((target) =>
-    typeof target === 'string'
-      ? { featureId: target, treeIndices: null }
-      : { featureId: target.featureId, treeIndices: resource === 'wood' ? (target.treeIndices ?? null) : null },
-  );
-  const share = (treeIndices: number[] | null): QueueDesignation => ({
-    commandId: gesture.commandId,
-    mode: gesture.mode,
-    treeIndices,
-  });
-  const fresh: Array<
-    (typeof wanted)[number] & { clearTreeIndices: number[] | null; shares: QueueDesignation[] | null }
-  > = [];
-  for (const target of wanted) {
-    const queued = pending.find((t) => t.featureId === target.featureId);
-    if (!queued) {
-      const shares = resource === 'wood' ? [share(target.treeIndices)] : null;
-      const queue = shares ? await woodQueue(tx, ctx.worldId, target.featureId, shares) : null;
-      fresh.push({ ...target, clearTreeIndices: queue?.clearTreeIndices ?? null, shares });
+  const fresh: Array<{ featureId: string } & Partial<ReturnType<typeof queueColumns>>> = [];
+  for (const target of targets) {
+    const { featureId, ...wanted } = typeof target === 'string' ? { featureId: target } : target;
+    const queued = pending.find((t) => t.featureId === featureId);
+    if (resource !== 'wood') {
+      if (!queued) fresh.push({ featureId });
       continue;
     }
-    if (resource !== 'wood') continue;
-    // The queued trees stay first; a share that changes nothing is not kept.
-    const shares = [...targetDesignations(queued), share(target.treeIndices)];
-    const queue = await woodQueue(tx, ctx.worldId, target.featureId, shares);
-    if (
-      isDeepStrictEqual(queue, {
-        treeIndices: queued.treeIndices,
-        clearTreeIndices: queued.clearTreeIndices,
-      })
-    )
+    const trees = await readWoodlandTrees(tx, ctx.worldId, featureId, null, ctx.through);
+    const share = await gestureShare(tx, ctx, featureId, trees, gesture, { treeIndices: null, ...wanted });
+    if (!queued) {
+      fresh.push({ featureId, ...queueColumns([share], trees.all) });
       continue;
+    }
+    const plan = planQueue(targetDesignations(queued), trees.all, trees.records, ctx.through.getTime());
+    if (plan.changed) await applyQueuePlan(tx, ctx, queued, plan, trees.all);
+    // The queued trees stay first; a share that changes nothing is not kept.
+    const { designations, ...queue } = queueColumns([...plan.designations, share], trees.all);
+    if (isDeepStrictEqual(queue, designatedQueue(plan.designations, trees.all))) continue;
     await tx
       .updateTable('extractionWorksiteTargets')
-      .set({ ...queue, designations: JSON.stringify(shares) })
+      .set({ ...queue, designations: JSON.stringify(designations) })
       .where('worldId', '=', ctx.worldId)
       .where('worksiteId', '=', queued.worksiteId)
       .where('featureId', '=', queued.featureId)
@@ -264,8 +244,8 @@ export async function appendPoolTargets(
     .where('worldId', '=', ctx.worldId)
     .where('worksiteId', '=', owner)
     .executeTakeFirstOrThrow();
-  for (const [i, { featureId, treeIndices, clearTreeIndices, shares }] of fresh.entries()) {
-    const designations = shares ? JSON.stringify(shares) : null;
+  for (const [i, { featureId, treeIndices = null, clearTreeIndices = null, ...shares }] of fresh.entries()) {
+    const designations = shares.designations ? JSON.stringify(shares.designations) : null;
     await tx
       .insertInto('extractionWorksiteTargets')
       .values({

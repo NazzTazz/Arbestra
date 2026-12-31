@@ -74,6 +74,7 @@ Planche de test : https://claude.ai/artifact/VZQuVL9ZqbkziWom59JryD (dix proposi
   - Au repos : un anneau fin et **trois points en orbite**.
   - À la validation : les points plongent au centre et éclatent.
 - **Le mode se lit par la forme du marqueur** : une onde, c'est une récolte ; des satellites, c'est un défrichage. Le rouge du défrichage et l'indicateur du HUD restent en complément.
+- **Portée** (30 décembre) : bleu clair, un bosquet trop loin pour la coupe tant qu'un cartographe n'a pas relevé le lieu ; aucun marqueur là où l'outil ne peut rien ([repousse](SPEC-BOIS-REPOUSSE-2026-12-29.md) §3).
 - **« Colonne de lumière »** (proposition 10) : réservée au marché, voir ci-dessous.
 - La proposition 1 (anneau épais, `dde67cc`) est remplacée par « Onde » et « Satellites » dans le client (`halo-marker.ts`, greffon de matériau animé par une horloge ; **à valider** en jeu). Le mode `clear` de l'outil bois donne aux halos la forme « Satellites ».
 

@@ -1,5 +1,6 @@
 import './formats.js';
 import { VisitorSchema } from './visitors.js';
+import { WOOD_DROPPED_REQUESTS_MAX, WoodDroppedRequestSchema } from './wood-dropped-requests.js';
 import { Rc1FeatureGeometrySchema } from './rc1-runtime.js';
 import { Type, type Static } from '@sinclair/typebox';
 import { ExtractionPoolSchema } from './hud-workforce.js';
@@ -143,16 +144,24 @@ export type Garden = Static<typeof GardenSchema>;
 
 /** A tree of a wood case once touched (docs/SPEC-BOIS-ARBRE-UNITE.md): felled
  * by its first lot, its trunk on the ground holds `remainingAmount`, at 0 a
- * stump until `stumpRemoved`. Lots due and not yet debited count as cut, like
- * the case. An untouched tree has no entry: it stands with 500. A superset of
- * `TreeRecord`, so `treeWood()` gives its state. */
+ * stump that regrows until `stumpRemoved`
+ * (docs/SPEC-BOIS-REPOUSSE-2026-12-29.md). Lots due and not yet debited count as
+ * cut, like the case. An untouched tree has no entry: it stands with 500. A
+ * superset of `TreeRecord`, so `treeWood()` gives its state at an instant: the
+ * server sends dates, never a stage. */
 export const WoodlandTreeStateSchema = Type.Object(
   {
     treeIndex: Type.Integer({ minimum: 0 }),
     remainingAmount: Type.Integer({ minimum: 0, maximum: 500 }),
     reservedAmount: Type.Integer({ minimum: 0, maximum: 500 }),
     felledAt: Type.String({ format: 'date-time' }),
+    /** Its removal is definitive, or due and not yet debited. */
     stumpRemoved: Type.Boolean(),
+    /** End of the last lot of this generation. */
+    workedAt: Type.String({ format: 'date-time' }),
+    generation: Type.Integer({ minimum: 0 }),
+    /** See `TreeRecord`. A wood lot under way is `reservedAmount` above 0. */
+    hold: Type.Optional(Type.Union([Type.Literal('removal'), Type.Literal('debit')])),
   },
   { additionalProperties: false },
 );
@@ -428,6 +437,8 @@ export const VillageStateSchema = Type.Object({
     market: Type.Optional(MarketStateSchema),
     /** Travellers received, waiting or lately gone; absent when there is none. */
     visitors: Type.Optional(Type.Array(VisitorSchema)),
+    /** Wood orders lately dropped, newest first (V2 stream only); absent when there is none. */
+    woodDroppedRequests: Type.Optional(Type.Array(WoodDroppedRequestSchema, { maxItems: WOOD_DROPPED_REQUESTS_MAX })),
   }),
   buildingTypes: Type.Array(BuildingTypeDefinitionSchema),
   travelRoutes: Type.Array(
@@ -538,6 +549,8 @@ export const ExtractionWorksiteSelectionSchema = Type.Object({
       featureId: Type.String({ format: 'uuid' }),
       reason: Type.String(),
       treeIndex: Type.Optional(Type.Integer({ minimum: 0 })),
+      /** `tree-growing`: when the tree will bear wood again, if known. */
+      adultAt: Type.Optional(Type.String({ format: 'date-time' })),
     }),
   ),
 });
@@ -562,6 +575,8 @@ export const DepositDetailsSchema = Type.Object({
   deposit: StoneDepositSchema,
   eligibility: Type.Object({
     inRange: Type.Boolean(),
+    /** Its trees may be removed: the case is within the building reach of the village. */
+    inBuildReach: Type.Optional(Type.Boolean()),
     onBoundary: Type.Boolean(),
     protected: Type.Boolean(),
     lotAmount: Type.Integer({ minimum: 0, maximum: 100 }),

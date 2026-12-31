@@ -6,7 +6,10 @@ import { expect, it, vi } from 'vitest';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import {
+  ADULT_AGE_MS,
   emptyInfrastructure,
+  SAPLING_AGE_MS,
+  SHRUB_AGE_MS,
   type NaturalFeature,
   type StoneDeposit,
   type TerrainChunk,
@@ -14,6 +17,8 @@ import {
   type TerrainUpdatesResponse,
   type VillageState,
 } from '@arbestra/contracts';
+import { GroveStages, STAGES_PER_FRAME } from './grove-stages';
+import { groveSlots, nextStageAt } from './grove-trees';
 import { TerrainRenderer } from './terrain-renderer';
 import { rc1VertexUnitSignature } from './rc1-terrain';
 import { pavedProfiles } from './road-profile';
@@ -1256,6 +1261,8 @@ it('reads a chunk again for what the store changed while a block was out of view
       reservedAmount: 0,
       felledAt: deposit.updatedAt,
       stumpRemoved: false,
+      workedAt: deposit.updatedAt,
+      generation: 0,
     })),
   });
   const ground = {
@@ -1279,6 +1286,7 @@ it('reads a chunk again for what the store changed while a block was out of view
   );
   const redrawn = vi.fn<(feature: NaturalFeature) => void>();
   renderer.onWoodlandUnchanged = redrawn;
+  renderer.serverNow = () => Date.parse(deposit.updatedAt);
   const demand = [{ key: '0:0', chunkX: 0, chunkY: 0, visible: true, distance: 0 }];
   const look = (...blocks: number[]) => renderer.demand(demand, northern(...blocks));
   const drain = () => {
@@ -1336,6 +1344,282 @@ it('reads a chunk again for what the store changed while a block was out of view
     expect(grove()).toBeUndefined();
   } finally {
     store.dispose();
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it('redraws the groves whose trees changed stage with time alone, a few per frame, without reading a chunk', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    material = new StandardMaterial('shared', scene);
+  const worked = Date.parse('2026-12-29T00:00:00.000Z');
+  const grove = (i: number, revision = 1): NaturalFeature => ({
+    id: `grove-${i}`,
+    type: 'woodland',
+    cellX: i % 8,
+    cellY: Math.floor(i / 8),
+    variantSeed: i,
+    deposit: {
+      featureId: `grove-${i}`,
+      resourceCode: 'wood',
+      cellX: i % 8,
+      cellY: Math.floor(i / 8),
+      initialAmount: 1000,
+      remainingAmount: 500,
+      reservedAmount: 0,
+      availableAmount: 500,
+      state: 'available',
+      revision,
+      updatedAt: new Date(worked).toISOString(),
+      trees: [
+        {
+          treeIndex: 1,
+          remainingAmount: 0,
+          reservedAmount: 0,
+          felledAt: new Date(worked).toISOString(),
+          stumpRemoved: false,
+          workedAt: new Date(worked).toISOString(),
+          generation: 0,
+        },
+      ],
+    },
+  });
+  const chunk: TerrainChunk = {
+    chunkX: 0,
+    chunkY: 0,
+    originCellX: 0,
+    originCellY: 0,
+    terrainCodes: Array(100).fill(1),
+    elevations: Array(100).fill(0),
+    features: Array.from({ length: 30 }, (_, i) => grove(i)),
+    occupiedCells: [],
+  };
+  let reads = 0,
+    clock = worked;
+  const demand = [{ key: '0:0', chunkX: 0, chunkY: 0, visible: true, distance: 0 }];
+  const store = {
+    world: { widthCells: 128, heightCells: 128, chunkSize: 8 },
+    changed: new Set<string>(),
+    demand,
+    key: () => '0:0',
+    featureVersion: () => 1,
+    ground: () => ({ code: 1, height: 0 }),
+    chunk: () => {
+      reads++;
+      return chunk;
+    },
+  };
+  // Wired as BabylonVillageScene: a grove built or redrawn sets its next stage, one disposed leaves.
+  const stages = new GroveStages(),
+    groves = new Map<string, { feature: NaturalFeature }>(),
+    built: string[] = [],
+    redrawn: string[] = [];
+  const follow = (feature: NaturalFeature, at: number) => stages.set(feature.id, nextStageAt(groveSlots(feature, at)));
+  const renderer = new TerrainRenderer(
+    scene,
+    store as unknown as TerrainStore,
+    new WorldSpace(128, 128, { cellX: 0, cellY: 0 }),
+    material,
+    material,
+    () => [],
+    () => [],
+    ([feature], at) => {
+      const mesh = MeshBuilder.CreateBox(feature!.id, {}, scene),
+        entry = { feature: feature! };
+      built.push(feature!.id);
+      groves.set(feature!.id, entry);
+      follow(feature!, at);
+      mesh.onDisposeObservable.addOnce(() => {
+        if (groves.get(feature!.id) !== entry) return;
+        groves.delete(feature!.id);
+        stages.delete(feature!.id);
+      });
+      return [mesh];
+    },
+  );
+  renderer.serverNow = () => clock;
+  renderer.onWoodlandUnchanged = (feature, at) => {
+    redrawn.push(feature.id);
+    follow(feature, at);
+  };
+  /** One frame: what it redrew or queued. */
+  const frame = () => {
+    const due = stages.take(clock);
+    for (const id of due) renderer.refreshWoodland(groves.get(id)!.feature);
+    renderer.tick();
+    return due.length;
+  };
+  const settle = () => {
+    let most = 0;
+    for (let i = 0; i < 200 && (i === 0 || renderer.queued || stages.waiting); i++) most = Math.max(most, frame());
+    expect(renderer.queued).toBe(0);
+    built.sort();
+    redrawn.sort();
+    return most;
+  };
+  const clear = () => {
+    reads = built.length = redrawn.length = 0;
+  };
+  const all = chunk.features.map((f) => f.id).sort();
+  try {
+    renderer.demand(demand);
+    settle();
+    expect(built).toEqual(all);
+    expect(stages.size).toBe(30);
+    clear();
+    // At rest: nothing asked of the renderer.
+    for (let i = 0; i < 100; i++) expect(frame()).toBe(0);
+    // Every stump becomes a sapling at once: new meshes, a bounded number of groves per frame.
+    clock = worked + SAPLING_AGE_MS;
+    expect(settle()).toBe(STAGES_PER_FRAME);
+    expect([built, redrawn, reads]).toEqual([all, [], 0]);
+    expect(scene.meshes.filter((mesh) => mesh.name.startsWith('grove-'))).toHaveLength(30);
+    clear();
+    // Then a shrub: the trees alone are redrawn.
+    clock = worked + SHRUB_AGE_MS;
+    expect(settle()).toBe(STAGES_PER_FRAME);
+    expect([built, redrawn, reads]).toEqual([[], all, 0]);
+    clear();
+    // A newer deposit waits to be built (tree 0 felled): the stage due meanwhile does not undo it.
+    chunk.features = chunk.features.map((f, i) => {
+      if (i) return f;
+      const deposit = grove(0, 2).deposit!,
+        [tree] = deposit.trees!;
+      return {
+        ...f,
+        deposit: { ...deposit, trees: [{ ...tree!, treeIndex: 0, workedAt: new Date(clock).toISOString() }, tree!] },
+      };
+    });
+    store.changed.add('0:0');
+    renderer.demand(demand);
+    clock = worked + ADULT_AGE_MS;
+    renderer.refreshWoodland(groves.get('grove-0')!.feature);
+    settle();
+    expect(new Set(built)).toEqual(new Set(all));
+    expect(groves.get('grove-0')!.feature.deposit?.revision).toBe(2);
+    // The chunk evicted, its groves leave the stages with their meshes.
+    renderer.dispose();
+    expect([groves.size, stages.size, stages.waiting]).toEqual([0, 0, 0]);
+    renderer.refreshWoodland(chunk.features[0]!);
+    expect(renderer.queued).toBe(0);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it.each([
+  ['its chunk hidden and its data evicted', { hidden: true, evicted: true }],
+  ['its chunk hidden, its data kept', { hidden: true, evicted: false }],
+  ['its chunk in view, its data asked for again', { hidden: false, evicted: true }],
+])('draws again a grove whose stage passed with %s', (_, { hidden, evicted }) => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    material = new StandardMaterial('shared', scene);
+  const worked = Date.parse('2026-12-29T00:00:00.000Z'),
+    felledAt = new Date(worked).toISOString();
+  const grove: NaturalFeature = {
+    id: 'grove',
+    type: 'woodland',
+    cellX: 1,
+    cellY: 1,
+    variantSeed: 1,
+    deposit: {
+      featureId: 'grove',
+      resourceCode: 'wood',
+      cellX: 1,
+      cellY: 1,
+      initialAmount: 1000,
+      remainingAmount: 500,
+      reservedAmount: 0,
+      availableAmount: 500,
+      state: 'available',
+      revision: 1,
+      updatedAt: felledAt,
+      trees: [
+        {
+          treeIndex: 1,
+          remainingAmount: 0,
+          reservedAmount: 0,
+          felledAt,
+          stumpRemoved: false,
+          workedAt: felledAt,
+          generation: 0,
+        },
+      ],
+    },
+  };
+  const chunk: TerrainChunk = {
+    chunkX: 0,
+    chunkY: 0,
+    originCellX: 0,
+    originCellY: 0,
+    terrainCodes: Array(100).fill(1),
+    elevations: Array(100).fill(0),
+    features: [grove],
+    occupiedCells: [],
+  };
+  let version = 1,
+    held = true,
+    clock = worked;
+  const demand = [{ key: '0:0', chunkX: 0, chunkY: 0, visible: true, distance: 0 }];
+  const store = {
+    world: { widthCells: 128, heightCells: 128, chunkSize: 8 },
+    changed: new Set<string>(),
+    demand,
+    key: () => '0:0',
+    featureVersion: () => (held ? version : -1),
+    chunk: () => (held ? chunk : undefined),
+    ground: () => (held ? { code: 1, height: 0 } : null),
+  };
+  const drawn = vi.fn<(at: number) => void>();
+  const renderer = new TerrainRenderer(
+    scene,
+    store as unknown as TerrainStore,
+    new WorldSpace(128, 128, { cellX: 0, cellY: 0 }),
+    material,
+    material,
+    () => [],
+    () => [],
+    // As BabylonVillageScene: nothing to stand on, nothing drawn.
+    ([feature], at) => {
+      if (!store.ground()) return [];
+      drawn(at);
+      return [MeshBuilder.CreateBox(feature!.id, {}, scene)];
+    },
+  );
+  renderer.serverNow = () => clock;
+  const drain = () => {
+    for (let i = 0; renderer.queued && i < 200; i++) renderer.tick();
+    expect(renderer.queued).toBe(0);
+  };
+  const shown = () => scene.meshes.filter((mesh) => mesh.name === 'grove' && mesh.isEnabled()).length;
+  try {
+    renderer.demand(demand);
+    drain();
+    expect(shown()).toBe(1);
+    drawn.mockClear();
+    // The stump becomes a sapling meanwhile: nothing is built where nobody looks or nothing holds it.
+    if (hidden) renderer.demand([{ ...demand[0]!, visible: false }]);
+    if (evicted) held = false;
+    clock = worked + SAPLING_AGE_MS;
+    renderer.refreshWoodland(grove);
+    drain();
+    expect(drawn).not.toHaveBeenCalled();
+    expect(scene.meshes.filter((mesh) => mesh.name === 'grove')).toHaveLength(1);
+    if (evicted) {
+      held = true;
+      version++;
+      store.changed.add('0:0');
+    }
+    renderer.demand(demand);
+    drain();
+    expect(shown()).toBe(1);
+    expect(drawn.mock.calls).toEqual([[clock]]);
+  } finally {
     renderer.dispose();
     scene.dispose();
     engine.dispose();

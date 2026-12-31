@@ -1,33 +1,44 @@
-import type { Building, BuildingTypeDefinition, DepositDetails, VillageState } from '@arbestra/contracts';
+import {
+  BUILD_REACH,
+  caseWood,
+  type Building,
+  type BuildingTypeDefinition,
+  type DepositDetails,
+  type VillageState,
+} from '@arbestra/contracts';
 import type { GroveTreeRow } from '../scene/BabylonVillageScene';
 import { woodQueueCounts } from '../scene/wood-queue';
 import type { CartographerOffer } from './cartographer';
+import { dayText } from './harvest-forecast';
 import type { ReactNode } from 'react';
 
-const TREE_STATES: Record<GroveTreeRow['state'], string> = {
-  standing: 'debout',
-  felled: 'abattu',
-  stump: 'souche',
-  removed: 'souche retirée',
+/** Each stage, for one tree and for several, in the order of the sheet. */
+const TREE_STATES: Record<GroveTreeRow['state'], [one: string, many: string]> = {
+  standing: ['debout', 'debout'],
+  felled: ['abattu', 'abattus'],
+  rotten: ['tronc pourri', 'troncs pourris'],
+  stump: ['souche', 'souches'],
+  sapling: ['jeune plant', 'jeunes plants'],
+  shrub: ['arbuste', 'arbustes'],
+  removed: ['retiré', 'retirés'],
 };
 /** Grove sheet rows shown before « et N autres ». */
 const SHEET_TREES = 12;
 /** The trees of a grove, by state: « 3 debout · 1 abattu · 2 souches ». */
 export function groveTreeSummary(trees: readonly GroveTreeRow[]): string {
-  const count = (state: GroveTreeRow['state']) => trees.filter((t) => t.state === state).length;
-  return [
-    [count('standing'), 'debout', 'debout'],
-    [count('felled'), 'abattu', 'abattus'],
-    [count('stump'), 'souche', 'souches'],
-    [count('removed'), 'souche retirée', 'souches retirées'],
-  ]
-    .filter(([n]) => (n as number) > 0)
-    .map(([n, one, many]) => `${n} ${(n as number) > 1 ? many : one}`)
+  return Object.entries(TREE_STATES)
+    .map(([state, [one, many]]) => ({ n: trees.filter((t) => t.state === state).length, one, many }))
+    .filter(({ n }) => n > 0)
+    .map(({ n, one, many }) => `${n} ${n > 1 ? many : one}`)
     .join(' · ');
 }
-/** One tree of the grove sheet: « Arbre 2 · abattu, 300 bois · en file pour le défrichage ». */
+/** One tree of the grove sheet: « Arbre 2 · abattu, 300 bois · pourrit le 3 janvier · en file pour le défrichage ». */
 export function groveTreeLine(tree: GroveTreeRow): string {
-  const state = tree.state === 'felled' ? `abattu, ${tree.remaining} bois` : TREE_STATES[tree.state];
+  const state =
+    TREE_STATES[tree.state][0] +
+    (tree.state === 'felled' ? `, ${tree.remaining} bois` : '') +
+    (tree.rotsAt !== null ? ` · pourrit le ${dayText(tree.rotsAt)}` : '') +
+    (tree.adultAt !== null ? ` · adulte le ${dayText(tree.adultAt)}` : '');
   const queued =
     tree.queued === 'clear' ? ' · en file pour le défrichage' : tree.queued === 'cut' ? ' · en file pour la coupe' : '';
   return `Arbre ${tree.slot + 1} · ${state}${queued}`;
@@ -242,6 +253,7 @@ export function DepositPanel({
   unmapped = false,
   cartographer = null,
   travelOptions = null,
+  serverNow,
   loading,
   pending,
   onPrepare,
@@ -257,6 +269,8 @@ export function DepositPanel({
   cartographer?: CartographerOffer | null;
   /** Choices of the departure, shown when one is possible. */
   travelOptions?: ReactNode;
+  /** The wood of a grove changes with time alone. */
+  serverNow: number;
   loading: boolean;
   pending: boolean;
   onPrepare: (family: 'wood' | 'stone', woodMode?: 'cut' | 'clear') => void;
@@ -297,13 +311,15 @@ export function DepositPanel({
     );
   const wood = details.deposit.resourceCode === 'wood';
   const access = details.eligibility.inRange && !details.eligibility.protected && details.eligibility.onBoundary;
+  const tooFarToClear = access && !details.deposit.cleared && details.eligibility.inBuildReach === false;
+  const available = wood ? caseWood(details.deposit, serverNow).available : details.deposit.availableAmount;
   // Too far: nothing can be prepared here before the survey, so the sheet says only that.
   if (cartographer)
     return (
       <div className="building-details">
         <span>Ressource naturelle</span>
         <strong>{wood ? 'Bosquet' : 'Gisement de pierre'}</strong>
-        <p>{format(details.deposit.availableAmount)} disponibles</p>
+        <p>{format(available)} disponibles</p>
         <CartographerLine
           offer={cartographer}
           options={travelOptions}
@@ -321,19 +337,17 @@ export function DepositPanel({
       <strong>{wood ? 'Bosquet' : 'Gisement de pierre'}</strong>
       {wood ? (
         <p>
-          Bois disponible : {format(details.deposit.availableAmount)} · Bois coupé :{' '}
-          {format(details.deposit.cutAmount ?? 0)}
+          Bois disponible : {format(available)} · Bois coupé : {format(details.deposit.cutAmount ?? 0)}
         </p>
       ) : (
         <p>
-          {format(details.deposit.availableAmount)} disponibles · {format(details.deposit.remainingAmount)} restantes
+          {format(available)} disponibles · {format(details.deposit.remainingAmount)} restantes
         </p>
       )}
       <p>Le trajet s’ajoute au temps de travail. Les paramètres de la prochaine mission restent dans la palette.</p>
       {!access && <p className="error">Ce gisement est hors de portée, protégé ou inaccessible.</p>}
       {wood ? (
         <>
-          {/* No regrowth any more: a felled tree stays down (docs/SPEC-BOIS-ARBRE-UNITE.md). */}
           {details.deposit.cleared && <p>Bosquet défriché</p>}
           {!details.deposit.cleared && trees?.length ? (
             <div className="grove-trees">
@@ -355,9 +369,12 @@ export function DepositPanel({
           >
             Préparer une coupe
           </button>
+          {tooFarToClear && (
+            <p>Trop loin pour défricher : il faut un de vos bâtiments à {BUILD_REACH} cases ou moins.</p>
+          )}
           <button
             type="button"
-            disabled={pending || !access || details.deposit.cleared}
+            disabled={pending || !access || tooFarToClear || details.deposit.cleared}
             onClick={() => onPrepare('wood', 'clear')}
           >
             Préparer un défrichage

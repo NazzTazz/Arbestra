@@ -2,6 +2,11 @@ import { expect, it } from 'vitest';
 import { villageStateFromSyncV2 } from './sync-v2-village-state.js';
 import type { SyncV2Scope, SyncV2State } from './sync-v2.js';
 import type { ResolvedVillagePresentation } from './village-presentation.js';
+import {
+  WOOD_DROPPED_REQUESTS_MAX,
+  WOOD_DROPPED_REQUESTS_MS,
+  type WoodDroppedRequest,
+} from './wood-dropped-requests.js';
 
 const worldId = '11111111-1111-4111-8111-111111111111',
   villageId = '22222222-2222-4222-8222-222222222222';
@@ -26,7 +31,8 @@ const worksite = (index: number) => ({
   activeExtraction: null,
 });
 
-it('shows the 32 most recent worksites, as the historical snapshot', () => {
+/** A village stream with `entries` beside what every state needs. */
+function stateWith(entries: Array<[string, unknown]>, observedAt: string) {
   const sync: SyncV2State = {
     worldId,
     villageId,
@@ -39,10 +45,7 @@ it('shows the 32 most recent worksites, as the historical snapshot', () => {
           ['populationSummary:*', { id: '*', total: 0 }],
           ['resources:wood', { code: 'wood', amount: 0, productionPerHour: 0, productionUpdatedAt: at(0) }],
           ['resources:carrot', { code: 'carrot', amount: 0, productionPerHour: 0, productionUpdatedAt: null }],
-          ...Array.from(
-            { length: 33 },
-            (_, index) => [`worksites:${worksite(index).id}`, worksite(index)] as [string, unknown],
-          ),
+          ...entries,
         ]),
       ],
       ['knowledge:account', scope([['knowledgeScience:*', { id: '*', state: {} }]])],
@@ -62,16 +65,53 @@ it('shows the 32 most recent worksites, as the historical snapshot', () => {
     worldId,
     villageId,
     version: '0'.repeat(64),
-    observedAt: at(40),
+    observedAt,
     cells: [],
     travelRoutes: [],
     region: {},
     market: { unlocked: false, deliveryMs: 0, commissionPercent: 30, resources: [] },
   } as unknown as ResolvedVillagePresentation;
-  const worksites = villageStateFromSyncV2(sync, presentation, at(40))!.village.worksites;
+  return villageStateFromSyncV2(sync, presentation, observedAt)!;
+}
+
+it('shows the 32 most recent worksites, as the historical snapshot', () => {
+  const { worksites } = stateWith(
+    Array.from({ length: 33 }, (_, index) => [`worksites:${worksite(index).id}`, worksite(index)]),
+    at(40),
+  ).village;
   expect(worksites).toHaveLength(32);
   expect(worksites[0]!.createdAt).toBe(at(32));
   expect(worksites.some((row) => row.createdAt === at(0))).toBe(false);
+});
+
+const dropped = (index: number, droppedAt: string): [string, WoodDroppedRequest] => {
+  const id = `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+  return [
+    `woodDroppedRequests:${id}`,
+    { id, featureId: worldId, cellX: 3, cellY: 5, treeIndices: [index], gesture: 'cut', reason: 'rotted', droppedAt },
+  ];
+};
+
+it('shows the 64 newest dropped wood requests of the last 30 days, whatever the stream still holds', () => {
+  const observed = Date.parse(at(40)),
+    shown = (rows: Array<[string, WoodDroppedRequest]>) =>
+      stateWith(rows, at(40)).village.woodDroppedRequests?.map((request) => request.treeIndices[0]);
+  expect(shown([])).toBeUndefined();
+  // Oldest first in the stream; the same instant is told apart by the identifier.
+  const rows = Array.from({ length: 70 }, (_, index) =>
+    dropped(index, new Date(observed - (70 - index) * 60_000).toISOString()),
+  );
+  const newest = shown(rows)!;
+  expect(newest).toHaveLength(WOOD_DROPPED_REQUESTS_MAX);
+  expect(newest[0]).toBe(69);
+  expect(newest.at(-1)).toBe(6);
+  expect(shown([dropped(2, at(1)), dropped(1, at(1)), dropped(3, at(2))])).toEqual([3, 1, 2]);
+  // Nothing is written when a request ages: it leaves by its date alone.
+  const age = (ms: number) => new Date(observed - ms).toISOString();
+  expect(shown([dropped(1, age(WOOD_DROPPED_REQUESTS_MS)), dropped(2, age(WOOD_DROPPED_REQUESTS_MS + 1))])).toEqual([
+    1,
+  ]);
+  expect(shown([dropped(2, age(WOOD_DROPPED_REQUESTS_MS + 1))])).toBeUndefined();
 });
 
 it.each([

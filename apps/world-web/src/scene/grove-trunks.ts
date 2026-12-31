@@ -49,9 +49,10 @@ function trunkSignature(feature: NaturalFeature): string {
 
 /**
  * The grove trunks that block the felling layouts and the villagers' local way
- * (docs/SPEC-BOIS-ARBRE-UNITE.md §2): a standing tree, a felled one and a
- * stump keep their trunk; a tree whose stump is removed leaves the way, as on
- * the server (slice 2e). Asked thousands of times a frame by the felling test:
+ * (docs/SPEC-BOIS-ARBRE-UNITE.md §2): a standing tree, a felled one, a stump
+ * and what grows on it keep their trunk; a tree whose stump is removed leaves
+ * the way, as on the server (slice 2e). Time alone changes none of it, so no
+ * stage recomputes a grove. Asked thousands of times a frame by the felling test:
  * a lookup is O(1) while its chunk is unchanged, and a chunk that changed only
  * recomputes the groves whose trees changed (AGENTS.md, Performance).
  */
@@ -95,7 +96,8 @@ export class GroveTrunkIndex {
         };
         entry = {
           signature,
-          trunks: groveSlots(feature)
+          // A tree is removed or not whatever the instant.
+          trunks: groveSlots(feature, 0)
             .filter((slot) => slot.state !== 'removed')
             .map((slot) => {
               const at = this.place(feature, slot, anchor, ground.height);
