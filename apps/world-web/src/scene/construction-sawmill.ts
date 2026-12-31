@@ -24,6 +24,7 @@ import {
   type Tier,
   type TierState,
 } from './construction-plan';
+import { settle } from './construction-support';
 
 export type SawmillLevel = 1 | 2 | 3;
 
@@ -48,13 +49,14 @@ const tier = (wall: Rect, offsetX: number, offsetZ: number, levels: number[]): T
 const hallTier = () => tier({ x0: -1.15, x1: 1.15, z0: -0.39, z1: 1.11 }, 0.22, 0.26, [0, 0.56, 1.12]);
 /** Around the windmill's walls, clear of its skirt roof. */
 const skirtTier = () => tier({ x0: -1.15, x1: 1.15, z0: -0.6, z1: 1.11 }, 0.22, 0.26, [0, 0.56]);
-/** Around its tower: the posts stand between the walls and the ring above. */
+/** Around its tower: the posts stand clear of the skirt roof, and the floors above it. */
 const towerTier = () => tier({ x0: -0.58, x1: 0.58, z0: -0.3, z1: 0.86 }, 0.42, 0.42, [0, 0.56, 1.12, 1.68, 2.24]);
 
 /** Middle of the oak hall's roof; its lean-to carries the +x slope on. */
 const HALL_RIDGE = -0.41;
 /** The windmill's cap starts here; below, its boards are the skirt's or the tower's. */
 const CAP = 2.3;
+const SAILS = /sail|windshaft/;
 /** Seconds a sail takes from the ground to its shaft. */
 const HOIST = 2.4;
 
@@ -271,40 +273,8 @@ class SawmillCrew extends Crew {
       min: 4,
       weight: 3,
     });
-    // Until the skirt roof carries it, the tower stands on props.
+    // The tower stands on the skirt roof: that comes first, its upper edge on props.
     const props = this.props();
-    const tower = this.enter(towerTier()),
-      cladding = (p: Piece) => /cladding/.test(p.name);
-    const from = (level: number, work: Omit<LaneWork, 'height' | 'gesture' | 'where'>) => {
-      this.climb(tower, level);
-      this.onLane({ ...work, gesture: Gesture.Hammer, where: around, height: heightOn(tower.tier, level) });
-    };
-    from(2, {
-      phase: 'tower',
-      pieces: pieces.filter((p) => p.name === 'sawmill-post' || (cladding(p) && p.y < 1.7)),
-      rank: inOrder(/post/, /cladding/),
-      min: 5,
-      weight: 10,
-    });
-    from(3, {
-      phase: 'tower',
-      pieces: pieces.filter((p) => /shutter/.test(p.name) || (cladding(p) && p.y >= 1.7)),
-      rank: (p) => (/shutter/.test(p.name) ? 1000 : upwards(p)),
-      min: 5,
-      weight: 12,
-    });
-    const cap = inOrder(/hall-tie/, /king-post/, /hall-rafter/, /strut/, /purlin/, /roof-plank/, /board-ridge/);
-    from(4, {
-      phase: 'covering',
-      pieces: pieces.filter((p) => cap(p) >= 0 && p.y > CAP),
-      rank: cap,
-      min: 9,
-      weight: 26,
-    });
-    this.climb(tower, 0);
-    this.strike(tower);
-
-    this.enter(skirt.tier, skirt);
     this.climb(skirt, 1);
     this.onLane({
       phase: 'covering',
@@ -316,11 +286,35 @@ class SawmillCrew extends Crew {
       min: 8,
       weight: 14,
     });
+    this.climb(skirt, 0);
+    this.strike(skirt);
+
+    const tower = this.enter(towerTier());
+    const from = (level: number, work: Omit<LaneWork, 'height' | 'gesture' | 'where'>) => {
+      this.climb(tower, level);
+      this.onLane({ ...work, gesture: Gesture.Hammer, where: around, height: heightOn(tower.tier, level) });
+    };
+    // Never from the lift below: its floor would go through the skirt roof.
+    from(3, {
+      phase: 'tower',
+      pieces: pieces.filter((p) => /sawmill-post|cladding|shutter/.test(p.name)),
+      rank: inOrder(/post/, /cladding/, /shutter/),
+      min: 10,
+      weight: 22,
+    });
+    const cap = inOrder(/hall-tie/, /king-post/, /hall-rafter/, /strut/, /purlin/, /roof-plank/, /board-ridge/);
+    from(4, {
+      phase: 'covering',
+      pieces: pieces.filter((p) => cap(p) >= 0 && p.y > CAP),
+      rank: cap,
+      min: 9,
+      weight: 26,
+    });
     this.mark((at) => {
       for (const prop of props) prop.death = at;
     });
-    this.leave(skirt);
-    this.sails(pieces.filter((p) => /sail|windshaft/.test(p.name)));
+    this.leave(tower);
+    this.sails(pieces.filter((p) => SAILS.test(p.name)));
     this.jobs([FRONT], pieces);
   }
 
@@ -438,6 +432,11 @@ export function planSawmill({
   if (level === 1) crew.jobs(PIT, added);
   else if (level === 2) crew.hall(added);
   else crew.windmill(added);
+  // What stays from one level to the next is trodden earth: it carries nothing the lawn does not. The sails have their own dates.
+  settle(
+    crew.steps,
+    [...added, ...removed].filter((p) => !SAILS.test(p.name)),
+  );
   const { tracks, phases, end } = schedule(crew.steps, seconds, flight);
   // A piece no job takes would stand from the start, or never leave.
   const left = [...added.filter((p) => p.birth < 0), ...removed.filter((p) => p.death === NEVER)];

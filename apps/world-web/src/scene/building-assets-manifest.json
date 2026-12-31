@@ -32,8 +32,8 @@
     "thumbnail": "/buildings/dwelling-1-1ed9cf4318aba2d3.png"
   },
   "dwelling-1-chantier": {
-    "url": "/buildings/dwelling-1-chantier-d9e0c0c9d7212952.abmesh.gz",
-    "bytes": 356401
+    "url": "/buildings/dwelling-1-chantier-b3ab336b5d7b6f1f.abmesh.gz",
+    "bytes": 356420
   },
   "dwelling-2-finished": {
     "url": "/buildings/dwelling-2-finished-35442de0c51b5d0d.abmesh.gz",
@@ -41,8 +41,8 @@
     "thumbnail": "/buildings/dwelling-2-ce1a7f6187903cca.png"
   },
   "dwelling-2-chantier": {
-    "url": "/buildings/dwelling-2-chantier-5c2e86e3b3c6de8d.abmesh.gz",
-    "bytes": 446413
+    "url": "/buildings/dwelling-2-chantier-41568a7f16855c11.abmesh.gz",
+    "bytes": 446408
   },
   "dwelling-logs-1-finished": {
     "url": "/buildings/dwelling-logs-1-finished-0ed46398523084f0.abmesh.gz",
@@ -50,8 +50,8 @@
     "thumbnail": "/buildings/dwelling-logs-1-e23554d9e144b582.png"
   },
   "dwelling-logs-1-chantier": {
-    "url": "/buildings/dwelling-logs-1-chantier-537c14fdb0f079a0.abmesh.gz",
-    "bytes": 339919
+    "url": "/buildings/dwelling-logs-1-chantier-906afdb2280a9db2.abmesh.gz",
+    "bytes": 339915
   },
   "dwelling-logs-2-finished": {
     "url": "/buildings/dwelling-logs-2-finished-2b236609eeedc46a.abmesh.gz",
@@ -59,8 +59,8 @@
     "thumbnail": "/buildings/dwelling-logs-2-ddd619d23c52a7b3.png"
   },
   "dwelling-logs-2-chantier": {
-    "url": "/buildings/dwelling-logs-2-chantier-1a72f44763e60032.abmesh.gz",
-    "bytes": 411737
+    "url": "/buildings/dwelling-logs-2-chantier-1bc86df1486bf3f8.abmesh.gz",
+    "bytes": 411749
   },
   "dwelling-beams-1-finished": {
     "url": "/buildings/dwelling-beams-1-finished-8587eeee5ef1ac70.abmesh.gz",
@@ -68,8 +68,8 @@
     "thumbnail": "/buildings/dwelling-beams-1-6eb9d4207f671754.png"
   },
   "dwelling-beams-1-chantier": {
-    "url": "/buildings/dwelling-beams-1-chantier-2b2691285b428aad.abmesh.gz",
-    "bytes": 339297
+    "url": "/buildings/dwelling-beams-1-chantier-3cc80f56347776ef.abmesh.gz",
+    "bytes": 339294
   },
   "dwelling-beams-2-finished": {
     "url": "/buildings/dwelling-beams-2-finished-6a3f49e81c26ff16.abmesh.gz",
@@ -77,8 +77,8 @@
     "thumbnail": "/buildings/dwelling-beams-2-7380249119477002.png"
   },
   "dwelling-beams-2-chantier": {
-    "url": "/buildings/dwelling-beams-2-chantier-d0c66f1cd4860f5b.abmesh.gz",
-    "bytes": 410373
+    "url": "/buildings/dwelling-beams-2-chantier-aa405b28ab53398e.abmesh.gz",
+    "bytes": 410367
   },
   "town-hall-1-finished": {
     "url": "/buildings/town-hall-1-finished-1657eaaa29e23ebb.abmesh.gz",
@@ -196,8 +196,8 @@
     "bytes": 311288
   },
   "stonemason-1-chantier": {
-    "url": "/buildings/stonemason-1-chantier-fdd8c0f89f3a1d9d.abmesh.gz",
-    "bytes": 745630
+    "url": "/buildings/stonemason-1-chantier-67a2182ef0fe0dac.abmesh.gz",
+    "bytes": 745656
   },
   "sawmill-1-finished": {
     "url": "/buildings/sawmill-1-finished-fb20f76f6b3ce964.abmesh.gz",
@@ -230,8 +230,8 @@
     "bytes": 247542
   },
   "sawmill-2-chantier": {
-    "url": "/buildings/sawmill-2-chantier-1fdcb16ff318fde1.abmesh.gz",
-    "bytes": 326894
+    "url": "/buildings/sawmill-2-chantier-6c1041f085413dbe.abmesh.gz",
+    "bytes": 326877
   },
   "sawmill-3-finished": {
     "url": "/buildings/sawmill-3-finished-5b192819231d0552.abmesh.gz",
@@ -247,7 +247,7 @@
     "bytes": 250275
   },
   "sawmill-3-chantier": {
-    "url": "/buildings/sawmill-3-chantier-ffdf536dae3366b0.abmesh.gz",
-    "bytes": 426532
+    "url": "/buildings/sawmill-3-chantier-f68269125f74f3bc.abmesh.gz",
+    "bytes": 424370
   }
 }

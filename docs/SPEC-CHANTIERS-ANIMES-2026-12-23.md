@@ -187,7 +187,7 @@ Aucun écart net. Le tout premier chargement, juste après un redémarrage de l'
 | --- | --- |
 | 1 | terre battue, fosse, chèvre à trois perches, tas de bois, scie |
 | 2 | la fosse est démontée ; socles, poteaux, charpente et toit de la halle, puis bardage, scie et piles |
-| 3 | la halle est démontée depuis son échafaudage ; murs de pierre, tour, chapeau, jupe, puis les quatre ailes hissées entières, par paires opposées ; la cour se garnit en dernier |
+| 3 | la halle est démontée depuis son échafaudage ; murs de pierre, jupe sur ses étais, puis la tour qu'elle porte, chapeau, puis les quatre ailes hissées entières, par paires opposées ; la cour se garnit en dernier |
 
 - Un niveau en remplace un autre en entier : rien n'est commun, sauf la terre battue, qui reste. Les pierres et les poutres viennent des mêmes stocks que pour les maisons.
 - `construction-plan.ts` porte l'équipe commune (`Crew`) ; l'ordre des maisons et celui de la scierie sont deux classes au-dessus. Les six chantiers de maisons recompilés avec ce découpage sont identiques aux fichiers validés, identifiants aléatoires mis à part : ces fichiers n'ont pas changé.
@@ -370,3 +370,30 @@ Les cadences se valent, aux variations près. Le dépassement des 100 ms existai
 - Le calcul des équipes n'a pas été mesuré à part.
 
 **Recette de Tristan** : validée en l'état le 24 décembre sur dev. **Reste à voir** : la fluidité sur son poste. C'était le dernier bâtiment à animer : les jardins n'ont pas de construction à proprement parler, Tristan les laisse en l'état (24 décembre). Tous les chantiers animés sont sur staging (`staging-2026.12.24.1`) et dans `main`.
+
+## 13. Aucune pièce en l'air
+
+**Demandé** par Tristan le 30 décembre, après la correction de l'hôtel de ville : des chantiers physiquement crédibles, sans lévitation. **À valider** : recette de Tristan dans l'atelier des chantiers.
+
+**Relevé avant**, à chaque date de pose ou de dépose :
+
+| Chantier | En l'air |
+| --- | --- |
+| Scierie 3 | la tour du moulin et son chapeau, montés avant la jupe qui les porte : jusqu'à 122 pièces, 70 s |
+| Scierie 2 et 3 | guides de la scie, à la pose puis à la dépose (1,7 s au plus) ; deux pierres du premier rang des murs du moulin |
+| Six chantiers de maisons | montants de fenêtre, une cheville de charpente, une pierre, un madrier ou un rondin : 1 ou 2 à la fois, 0,7 s au plus |
+| Tailleur de pierre | deux claveaux, une cheville, des clous posés avant leur planche (0,1 s) ; les pierres brutes, voir plus bas |
+
+**Correction.**
+
+- **Moulin** : les murs, la jupe sur quatre étais, puis la tour et son chapeau. L'échafaudage de la tour a ses poteaux hors de l'avant-toit ; son premier plancher est au-dessus de la jupe. Les étais partent avec cet échafaudage.
+- **Partout ailleurs** : `settle` (`construction-support.ts`) relit l'ordre de pose de chaque étape. Une pièce que rien ne porte encore cède son tour à la suivante qui tient ; une dépose est lue à l'envers. Les dates de pose et les trajets des bâtisseurs restent en place. L'hôtel de ville et l'université n'y passent pas : leurs fichiers ne changent pas.
+
+**Pierres brutes du tailleur.** Ce n'est pas seulement une tolérance du contrôle : dans le modèle fini, leur point le plus bas est 3 à 5 cm au-dessus de la cour, et 5,5 cm au-dessus du banc. L'aspect fini étant hors du périmètre, l'ordre de pose et le test les considèrent posées 6 cm plus bas (`seated`).
+
+**Preuves** (30 et 31 décembre).
+
+- Tests permanents, dix fois par seconde, sur les six chantiers de maisons, les trois scieries et le tailleur : 0 pièce en l'air. Vérifié aussi à chaque date de pose et de dépose. Contacts, débordement, vitesse et modèle fini : mêmes tests qu'avant, tous verts.
+- Durées inchangées. Dans les fichiers recalculés, la géométrie est la même ; seules changent les dates des pièces et la direction du regard des bâtisseurs. Exception : la scierie 3, dont l'échafaudage et les trajets suivent le nouvel ordre. La scierie 1, déjà juste, garde son fichier.
+- À l'écran, dans l'atelier des chantiers : le moulin à sept instants, puis une maison de pierre, une maison de rondins, la scierie 2 et le tailleur. **Non joué** : un chantier lancé dans le jeu.
+- Aucun code exécuté en jeu n'a changé : pas de mesure de cadence.

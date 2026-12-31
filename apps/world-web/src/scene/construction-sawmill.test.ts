@@ -1,7 +1,16 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ConstructionLevel } from './construction-bake';
-import { bake, contacts, NEIGHBOUR, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
+import {
+  bake,
+  contacts,
+  floating,
+  NEIGHBOUR,
+  overflow,
+  stubCanvas,
+  type Baked,
+  type BakedPiece,
+} from './construction-checks';
 import { NEVER, PIECE_FLIGHT, type ConstructionMeshData } from './construction-format';
 import { buildSawmill } from './sawmill-factory';
 
@@ -37,6 +46,12 @@ describe.each<[ConstructionLevel]>([[1], [2], [3]])('sawmill works, level %i', (
     expect(hits).toEqual([]);
   });
 
+  it('never leaves a piece in the air', () => {
+    // Ten times a second.
+    const { most, when } = floating(baked, 10 * baked.site.seconds);
+    expect(most, `at ${when} s`).toBe(0);
+  });
+
   it("keeps the scaffold and the builders short of a neighbour's wall, without any leap", () => {
     const { x, z, speed } = overflow(baked);
     expect(x).toBeLessThanOrEqual(NEIGHBOUR);
@@ -70,6 +85,14 @@ describe.each<[ConstructionLevel]>([[1], [2], [3]])('sawmill works, level %i', (
     const rest = baked.pieces.filter((p) => building(p) && p.birth > 0 && /wall|cladding|roof|tie/.test(p.name));
     expect(Math.min(...dates)).toBeGreaterThan(Math.max(...rest.map((p) => p.birth)));
     expect(baked.meshes.map((mesh) => mesh.name)).not.toContain('sawmill-sails');
+  });
+
+  it.runIf(level === 3)('roofs the walls of the mill before its tower, which stands on that roof', () => {
+    const added = baked.pieces.filter((p) => building(p) && p.birth > 0),
+      tower = added.filter((p) => /^sawmill-(post|cladding|shutter)$/.test(p.name)),
+      skirt = added.filter((p) => /roof-plank|board-ridge/.test(p.name) && p.y < 1.5);
+    expect(skirt.length).toBeGreaterThan(40);
+    expect(Math.min(...tower.map((p) => p.birth))).toBeGreaterThan(Math.max(...skirt.map((p) => p.birth)));
   });
 
   it('is drawn in few calls, with stone in stock only where it lays some', () => {

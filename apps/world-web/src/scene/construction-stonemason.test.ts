@@ -1,7 +1,7 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bake, contacts, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
+import { bake, contacts, floating, overflow, stubCanvas, type Baked, type BakedPiece } from './construction-checks';
 import {
   decodeTrack,
   Gesture,
@@ -11,6 +11,7 @@ import {
   type ConstructionMeshData,
 } from './construction-format';
 import { CONSTRUCTION_COAT_GLSL } from './construction-shader';
+import { seated } from './construction-stonemason';
 import { buildStonemason } from './stonemason-factory';
 
 /** Four cells: every neighbour's wall is one more half cell away. */
@@ -39,6 +40,12 @@ describe('stonemason works', () => {
     expect(positions).toBeGreaterThan(2 * baked.site.seconds * 10 + 100);
     expect(hits).toEqual([]);
   }, 60_000);
+
+  it('never leaves a piece in the air', () => {
+    // Ten times a second.
+    const { most, when } = floating({ ...baked, pieces: baked.pieces.map(seated) }, 10 * baked.site.seconds);
+    expect(most, `at ${when} s`).toBe(0);
+  });
 
   it("keeps the scaffold and everybody short of a neighbour's wall, without any leap", () => {
     const { x, z, speed } = overflow(baked);
