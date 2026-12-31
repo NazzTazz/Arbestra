@@ -1847,6 +1847,8 @@ it('wood site: a saw waits for its own sawyers, and moves once both are there', 
   }
 });
 
+const lean = (figure: VillageWorkers['figures'][number]) =>
+  (figure as typeof figure & { waist: { rotation: { x: number } } }).waist.rotation.x;
 // Staging, 31 December: along the lying trunk the blade went against the arms.
 it('wood site: the blade follows the arms of its sawyers, before the fall and along the trunk', () => {
   const grove = groveTree(),
@@ -1869,7 +1871,7 @@ it('wood site: the blade follows the arms of its sawyers, before the fall and al
           (at.z - (a!.root.position.z + b!.root.position.z) / 2) * dz) /
         apart;
       // The one who pushes leans further than the one who pulls.
-      push[tilt(f, 'arms') > 1.5 ? 'lying' : 'standing'] += stroke * (a!.waist.rotation.x - b!.waist.rotation.x);
+      push[tilt(f, 'arms') > 1.5 ? 'lying' : 'standing'] += stroke * (lean(a!) - lean(b!));
     }
     expect(push.standing).toBeGreaterThan(0.01);
     expect(push.lying).toBeGreaterThan(0.01);
