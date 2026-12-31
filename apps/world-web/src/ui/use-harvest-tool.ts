@@ -13,6 +13,7 @@ import {
   PlannedTargets,
   depositStock,
   forecastGesture,
+  plotStock,
   wholeCaseQueued,
   woodFeedbackAmounts,
   type FeedbackSpec,
@@ -171,7 +172,8 @@ export function useHarvestTool({
     const village = current.current.state;
     if (!village) return null;
     const scene = current.current.scene.current,
-      planned = new PlannedTargets();
+      planned = new PlannedTargets(),
+      now = current.current.serverNow();
     for (const queued of queue.current) planned.addIntent(queued.intent);
     for (const hold of accepted.current) for (const target of hold.targets) planned.addAccepted(target);
     const plots = new Map<string, { completed: boolean; stored: number; harvesting: boolean }>();
@@ -180,14 +182,13 @@ export function useHarvestTool({
         for (const plot of cell.building.garden.plots)
           plots.set(cellKey(plot), {
             completed: cell.building.status === 'completed',
-            stored: plot.storedCarrots,
+            stored: plotStock(plot, now),
             harvesting: Boolean(plot.harvest),
           });
     const worksites = village.village.worksites,
       wood = woodQueue(worksites),
       stone = new Set<string>(),
-      groves = new Map<string, ReturnType<TerrainHandle['groveTrees']>>(),
-      now = current.current.serverNow();
+      groves = new Map<string, ReturnType<TerrainHandle['groveTrees']>>();
     const treesOf = (featureId: string) => {
       if (!groves.has(featureId)) groves.set(featureId, scene?.groveTrees(featureId) ?? null);
       return groves.get(featureId) ?? null;

@@ -171,6 +171,15 @@ function treeRefusal(tree: { state: TreeState; remaining: number }, mode: WoodMo
   return tree.state === 'rotten' ? 'tree-rotten' : 'tree-growing';
 }
 
+/** Carrots of a plot at this time: it kept growing since the village was read. */
+export function plotStock(
+  plot: { capacity: number; storedCarrots: number; productionPerHour: number; productionUpdatedAt: string },
+  now: number,
+): number {
+  const grown = (plot.productionPerHour * Math.max(0, now - Date.parse(plot.productionUpdatedAt))) / 3_600_000;
+  return Math.floor(Math.min(plot.capacity, plot.storedCarrots + grown));
+}
+
 export interface Forecast {
   commandId: string;
   labels: FeedbackSpec[];
@@ -321,7 +330,6 @@ export function receiptLabels(receipt: HarvestReceipt, ctx: ReceiptContext): Fee
 }
 
 const identity = (label: FeedbackSpec) => `${label.key}|${label.tree?.treeIndex ?? ''}`;
-const total = (labels: FeedbackSpec[]) => labels.reduce((sum, l) => sum + (l.amount ?? 0), 0);
 
 /**
  * The labels of a gesture in progress: each amount rises as the gesture meets
@@ -356,21 +364,18 @@ export class GestureWave {
   }
 }
 
-/** A label correcting `shown`, drawn above it: « Raison\n+0 » for a refusal, « Ajusté\n+N » for another amount. */
-function correction(actual: FeedbackSpec, shown: FeedbackSpec | undefined): FeedbackSpec {
-  const text =
-    actual.resource === 'error'
-      ? `${actual.text}\n+0`
-      : shown && shown.resource !== 'error'
-        ? `Ajusté\n+${actual.amount ?? 0}`
-        : actual.text;
-  return { ...actual, text, second: true };
-}
+/** A label contradicting the one shown, drawn above it: « Raison\n+0 » for a refusal, « +N » for an order taken after all. */
+const correction = (actual: FeedbackSpec): FeedbackSpec => ({
+  ...actual,
+  text: actual.resource === 'error' ? `${actual.text}\n+0` : actual.text,
+  second: true,
+});
 
 /**
- * What the receipt adds to the labels already shown: nothing for a target the
- * forecast got right (same amount, same refusal), a correction above it
- * otherwise. Without a forecast (a gesture replayed after a reload), every label.
+ * What the receipt adds to the labels already shown: whether each order was
+ * taken, never by how much the amount differs (Tristan, 31 December: the
+ * amount only informs). Without a forecast (a gesture replayed after a
+ * reload), every label.
  */
 export function reconcileReceipt(
   forecast: Forecast | undefined,
@@ -391,27 +396,26 @@ export function reconcileReceipt(
       continue;
     }
     const shownIds = new Map(shown.map((l) => [identity(l), l]));
-    if (labels.length === shown.length && labels.every((l) => shownIds.has(identity(l)))) {
-      for (const label of labels) {
-        const before = shownIds.get(identity(label))!;
-        if (before.text !== label.text) out.push(correction(label, before));
-      }
-      continue;
+    for (const label of labels) {
+      const before = shownIds.get(identity(label)),
+        // Another granularity (a tree refused alone, a case answered whole): compare the case.
+        told = before ? [before] : shown;
+      const known =
+        label.resource === 'error'
+          ? told.some((l) => l.resource === 'error' && l.text === label.text)
+          : told.some((l) => l.resource !== 'error');
+      if (!known) out.push(correction(label));
     }
-    // Another granularity (a tree refused alone, a case answered whole): compare the case.
-    const sameReasons = labels
-      .filter((l) => l.resource === 'error')
-      .every((l) => shown.some((o) => o.resource === 'error' && o.text === l.text));
-    if (total(labels) === total(shown) && sameReasons) continue;
-    const positive = shown.find((s) => s.resource !== 'error');
-    out.push(...labels.map((l) => correction(l, positive)));
   }
   // A target the forecast announced and the receipt does not mention at all.
   const generic = receipt.refused.find((r) => r.key === '');
   for (const [key, shown] of shownByKey) {
-    if (actualByKey.has(key)) continue;
+    const labels = actualByKey.get(key) ?? [];
+    // An answer for the whole case covers its trees.
+    if (labels.some((l) => !l.tree)) continue;
+    const answered = new Set(labels.map(identity));
     for (const label of shown) {
-      if (label.resource === 'error') continue;
+      if (label.resource === 'error' || answered.has(identity(label)) || (labels.length && !label.tree)) continue;
       const { amount: _amount, ...rest } = label;
       void _amount;
       out.push({
