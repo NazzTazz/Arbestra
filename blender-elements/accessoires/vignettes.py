@@ -1,0 +1,24 @@
+"""Rend les vignettes des accessoires de bord de route (384 x 240, fond transparent) depuis le fichier livré au jeu.
+
+blender --background --python blender-elements/accessoires/vignettes.py
+"""
+import bpy, pathlib
+from mathutils import Vector
+racine = pathlib.Path(__file__).resolve().parents[2] / "apps/world-web/public"
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=str(next((racine/'accessories').glob('road-*.glb'))))
+sc=bpy.context.scene
+sc.render.engine='BLENDER_EEVEE'; sc.render.film_transparent=True; sc.view_settings.view_transform='Standard'
+sc.render.resolution_x, sc.render.resolution_y=384,240
+for m in bpy.data.materials:
+    t=m.node_tree; b=next(n for n in t.nodes if n.type=='BSDF_PRINCIPLED'); b.inputs['Specular IOR Level'].default_value=0; b.inputs['Roughness'].default_value=1
+s=bpy.data.objects.new('s',bpy.data.lights.new('s','SUN')); s.data.energy=3.2; s.rotation_euler=(.7,.25,.9); s.data.color=(1,.93,.82); sc.collection.objects.link(s)
+w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(.75,.85,.95,1); w.node_tree.nodes['Background'].inputs[1].default_value=.75
+c=bpy.data.objects.new('c',bpy.data.cameras.new('c')); sc.collection.objects.link(c); sc.camera=c; c.data.type='ORTHO'
+for code in ('bush-cube','bush-round','planter-low','planter-high','bench'):
+    for o in bpy.data.objects:
+        if o.type=='MESH': o.hide_render = o.name!=code
+    o=bpy.data.objects[code]
+    zs=[(o.matrix_world@Vector(v)).z for v in o.bound_box]; milieu=Vector((0,0,(min(zs)+max(zs))/2))
+    d=Vector((1,-1.25,.85)).normalized(); c.location=milieu+d*6; c.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); c.data.ortho_scale={'bench':1.75}.get(code,1.55)
+    sc.render.filepath=str(racine/'thumbnails'/f'{code}.png'); bpy.ops.render.render(write_still=True)

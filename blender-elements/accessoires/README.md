@@ -16,6 +16,7 @@ Modèles du ticket 37, décrits par des scripts. `accessoires.blend` (Blender 5.
 - Côte à côte, le cube et le quart de rond forment une haie continue aux arêtes arrondies (rayon 0,085, soit 0,034 case).
 - **La forme se déduit des voisins**, comme pour les cases de route : seul, bout, droit, angle, T ou croix pour le cube ; seul, bout ou raccordé pour le quart. Seules les arêtes libres sont arrondies, et les faces de contact n'existent pas. La règle est écrite dans `raccorde()` ; le joueur ne choisit que « cube », « quart » ou « rond ».
 - **Bacs** (`bacs.py`) : même règle de raccord que les haies, dans une même famille seulement. Seul, un bac est carré ; à la suite, un rectangle de la longueur voulue ; en angle, un angle droit. Le quart de rond fait l'angle arrondi. `bacs.glb` et `bacs-loin.glb` contiennent toutes les formes, posées en essai.
+- **Bords de route** : `exporte.py` écrit aussi `apps/world-web/public/accessories/road-<empreinte>.glb`, le seul fichier livré au jeu (haie seule, buisson rond, bacs seuls, banc recentré, de près et `-far`). Son nom change avec son contenu : reporter l'adresse dans `road-accessories.ts`, puis relancer `vignettes.py`.
 - **Banc et puits** (`mobilier.py`) : le banc regarde vers +x.
 - De près (`-pres`) : une coque texturée de petites feuilles et des rameaux détourés qui en sortent. De loin : la même texture sur une coque simple.
 - Les normales sont celles du volume, pas des rameaux : la touffe s'éclaire d'un bloc. Ne pas les recalculer au chargement.
