@@ -1,5 +1,7 @@
 # Déploiements natifs OVH : alpha et staging
 
+**31 décembre 2026 — mot de passe oublié, en urgence :** `staging-2026.12.31.6` (commit `e8484f5`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53043125265)), puis `alpha-2026.12.31.2` (commit `e2c9cd4`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53044710696)), parti du tag alpha précédent avec ce seul correctif. Aucune migration. Boîte d'envoi réglée avant la livraison. Sur staging, un vrai mail est arrivé en boîte de réception Gmail et son lien a changé le mot de passe. Contrôles publics verts en staging et en alpha.
+
 **31 décembre 2026 — scies des chantiers et gains qui suivent le geste, staging seul :** `staging-2026.12.31.5` (commit `4edf685`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53034507925)). Aucune nouvelle migration. Contrôles publics verts en staging et en alpha. L'alpha n'a pas été touchée.
 
 **31 décembre 2026 — tronc couché et équipes prioritaires, staging seul :** `staging-2026.12.31.4` (commit `86f0b7a`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53025511327)). Aucune nouvelle migration. Contrôles publics verts en staging et en alpha. L'alpha n'a pas été touchée.
