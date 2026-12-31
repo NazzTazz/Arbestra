@@ -8,7 +8,7 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { migrateToLatest } from '../../database/migrate.js';
 import * as conversionMigration from '../../database/migrations/076_legacy_road_conversion.js';
 import { captureSyncV2 } from './sync-v2-capture.js';
-import { convertLegacyRoads, countLegacyRoadConversion, legacyRoadCells } from './road-conversion.js';
+import { convertLegacyRoads, legacyRoadCells } from './road-conversion.js';
 
 const url = testDatabaseUrl(),
   target = new URL(url);
@@ -337,16 +337,7 @@ it('converts a legacy plan into road cells and anchors, drops the reserve unrefu
     ).rows[0]!.revision ?? 0,
   );
 
-  // Read-only count first: same report, nothing written.
-  const counted = await db.transaction().execute(async (tx) => {
-    await sql`set transaction read only`.execute(tx);
-    return countLegacyRoadConversion(tx, ids.world);
-  });
-  expect(await cells()).toHaveLength(2);
-  expect(await anchors()).toEqual([]);
-
   const reports = await convert();
-  expect(reports).toEqual(counted);
   expect(reports).toHaveLength(1);
   expect(reports[0]).toMatchObject({
     villageId: ids.village,

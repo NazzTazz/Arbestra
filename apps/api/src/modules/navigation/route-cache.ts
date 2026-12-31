@@ -169,18 +169,6 @@ export async function readHallRoute(
   return route;
 }
 
-export async function readCrossings(db: Kysely<Database>, manifest: NavigationVersions): Promise<ChunkCrossing[]> {
-  const rows = await sql<{ crossing: ChunkCrossing; dependencies: Record<string, string> }>`
-    select crossing,dependencies from (select crossing,dependencies,created_at,
-      sum(pg_column_size(crossing)+pg_column_size(dependencies)) over(order by created_at desc,id) as bytes
-      from navigation_chunk_crossings where world_id=${manifest.worldId} and namespace=${manifest.namespace}) bounded
-    where bytes<=4194304 order by created_at desc limit 2048`.execute(db);
-  return rows.rows.map((r) => ({
-    ...r.crossing,
-    revalidate: !certificateValid(manifest, { namespace: manifest.namespace, dependencies: r.dependencies }),
-  }));
-}
-
 export async function readChunkMeshes(
   db: Kysely<Database>,
   manifest: NavigationVersions,
