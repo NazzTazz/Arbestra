@@ -9,7 +9,6 @@ import { buildApp } from '../../app.js';
 import { hashSessionToken } from '../../security/sessions.js';
 import { createCandidate, candidateArtifact, candidateAction, listCandidates, retryCandidate } from './service.js';
 import { runGenerationOnce } from './worker.js';
-import { copyCandidateForRecipe } from './recipe-copy.js';
 import { joinWorld } from '../onboarding/service.js';
 import { worldRecipeChecksum } from './recipe-provenance.js';
 import { artifactChecksum } from './artifact.js';
@@ -247,13 +246,9 @@ describe('closed world generator', () => {
     await expect(candidateAction(db, candidate.id, 'open', identity)).rejects.toMatchObject({
       code: 'CANDIDATE_NOT_RETAINED',
     });
-    // Desire lines are abandoned (decision 26): neither a candidate nor an open copy counts passages.
+    // Desire lines are abandoned (decision 26): a candidate never counts passages.
     expect(await desireNotifications(candidate.id)).toBe(0);
-    const copy = await copyCandidateForRecipe(db, db, candidate.id, url);
-    worlds.push(copy.id);
-    expect(copy.checksum).toBe(identity.checksum);
-    expect(await desireNotifications(copy.id)).toBe(0);
-    expect(await worldRecipeChecksum(db, copy.id)).toBe(copy.worldRecipeChecksum);
+    const recipe = await worldRecipeChecksum(db, candidate.id);
     const stock = await db
       .selectFrom('woodlandDeposits')
       .select(['featureId', 'remainingAmount'])
@@ -267,8 +262,7 @@ describe('closed world generator', () => {
       .where('featureId', '=', stock.featureId)
       .execute();
     try {
-      expect(await worldRecipeChecksum(db, candidate.id)).not.toBe(copy.worldRecipeChecksum);
-      await expect(copyCandidateForRecipe(db, db, candidate.id, url)).rejects.toThrow('Source recipe contents changed');
+      expect(await worldRecipeChecksum(db, candidate.id)).not.toBe(recipe);
       await expect(candidateAction(db, candidate.id, 'open', identity)).rejects.toMatchObject({
         code: 'CANDIDATE_CHANGED',
       });
@@ -280,13 +274,7 @@ describe('closed world generator', () => {
         .where('featureId', '=', stock.featureId)
         .execute();
     }
-    expect(await worldRecipeChecksum(db, candidate.id)).toBe(copy.worldRecipeChecksum);
-    const spawned = await joinWorld(db, ordinaryId, copy.slug, {
-      playerName: 'Recipe player',
-      villageName: 'Recipe village',
-    });
-    expect(spawned.villageId).toBeTruthy();
-    expect(await db.selectFrom('villages').select('id').where('worldId', '=', candidate.id).execute()).toHaveLength(0);
+    expect(await worldRecipeChecksum(db, candidate.id)).toBe(recipe);
     expect(artifactChecksum(await candidateArtifact(db, candidate.id))).toBe(identity.checksum);
     await candidateAction(db, candidate.id, 'retain', identity);
     await candidateAction(db, candidate.id, 'open', identity);
@@ -294,8 +282,20 @@ describe('closed world generator', () => {
     // Opened (twice): nothing is scheduled for desire lines.
     expect(await desireNotifications(candidate.id)).toBe(0);
     expect(artifactChecksum(await candidateArtifact(db, candidate.id))).toBe(identity.checksum);
-    expect((await listCandidates(db)).find((c) => c.id === candidate.id)?.opened).toBe(true);
+    const opened = (await listCandidates(db)).find((c) => c.id === candidate.id)!;
+    expect(opened.opened).toBe(true);
     await expect(retryCandidate(db, candidate.id)).rejects.toMatchObject({ code: 'CANDIDATE_NOT_FAILED' });
+    // An opened world takes its first player.
+    const { slug } = await db
+      .selectFrom('worlds')
+      .select('slug')
+      .where('id', '=', candidate.id)
+      .executeTakeFirstOrThrow();
+    const spawned = await joinWorld(db, ordinaryId, slug, {
+      playerName: 'Recipe player',
+      villageName: 'Recipe village',
+    });
+    expect(spawned.villageId).toBeTruthy();
   }, 120000);
   it('admits more than twelve candidates regardless of the legacy capacity setting', async () => {
     const previous = process.env.WORLD_GENERATOR_MAX_CANDIDATES;

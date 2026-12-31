@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readServerEvents, type ServerEvent } from './sse-reader';
+import { readServerEvents, type ServerEvent } from './sse-reader.js';
 
 const encode = (text: string) => new TextEncoder().encode(text);
 function stream(chunks: Uint8Array[]) {

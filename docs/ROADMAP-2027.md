@@ -18,6 +18,8 @@ Décidé par Tristan, après un audit du code, de l'économie et de cette page :
 
 Décidé par Tristan : **la repousse du bois passe devant.** Sa tranche A ([nᵒ 119](https://github.com/NazzTazz/Arbestra/issues/119), [spec](SPEC-BOIS-REPOUSSE-2026-12-29.md)) part dans une alpha à elle, juste après celle des visiteurs et de la fumée ([nᵒ 94](https://github.com/NazzTazz/Arbestra/issues/94)). La tranche B (« Détruire » enlève les souches) garde sa place dans l'étape 2 : elle n'a pas été rediscutée, pas plus que le reste de l'ordre.
 
+Le 31 décembre, Tristan fixe la suite : l'alpha `2026.12.31.1` part sans la repousse, qui attend sur staging pour l'alpha d'après ; vient ensuite le chantier des places, avec fontaine et buissons ([nᵒ 37](https://github.com/NazzTazz/Arbestra/issues/37)).
+
 ## Frise
 
 **Les largeurs sont indicatives** : la frise montre l'ordre et ce qui avance en même temps, pas un calendrier. Le numéro devant un chantier est celui de son ticket ; les liens sont dans la liste qui suit. L'avancement, lui, se lit dans les tickets.
