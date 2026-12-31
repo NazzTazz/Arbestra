@@ -154,6 +154,12 @@ Constat dans le code (`road-anchors.ts`, migration 074) :
 - **Prix, validés par Tristan le 31 décembre** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, banc 3 bois.
 - **Limites** : un coin où brûle un brasero automatique refuse encore un autre accessoire (détruire le brasero d'abord) ; un banc posé ne se retourne pas, il se détruit et se repose ; seul le village propriétaire voit ses accessoires, comme ses braseros posés.
 
+**Emplacements à refaire (décisions de Tristan, 31 décembre, après essai)** : la pose plaît, les ancrages aux coins de case ne conviennent pas.
+- **Le long des routes, 4 emplacements par côté de case** (un quart de case chacun) ; un banc en prend deux. Validé pour un **essai visuel** en local, sans serveur ; la suite attend sa recette.
+- **Bande d'herbe** : une route dessinée occupe la moitié centrale de sa case. Les emplacements proposés sont le quart de case restant de chaque côté, **dans la case de route** : ni sur la chaussée, ni dans la case d'un bâtiment.
+- **Plus de braseros automatiques** : le joueur éclaire où il veut avec les accessoires.
+- **À faire avec le serveur** : refuser une pose qui coupe l'accès à un bâtiment ; reprendre les accessoires déjà posés aux coins ; emplacements traversés par un sentier automatique.
+
 **Ouvert** : où poser puits et fontaine hors d'une place.
 
 ### 5.1 Livré en S4a, serveur et contrats (30 octobre) — à valider
