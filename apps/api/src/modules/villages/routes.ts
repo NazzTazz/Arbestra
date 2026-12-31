@@ -441,7 +441,7 @@ export async function registerVillageRoutes(
     },
   );
   // Accessories beside the roads (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md
-  // §5.1): V2-native, one bounded command per gesture.
+  // §5.3): V2-native, one bounded command per gesture.
   app.post(
     '/api/worlds/:worldSlug/villages/:villageId/road-accessories',
     {

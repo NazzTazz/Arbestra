@@ -665,3 +665,28 @@ it('moves the accessories of the cell corners to the closest free places (migrat
   ]);
   expect(await resource('wood')).toBe(wood);
 }, 60000);
+
+it('keeps the doors clear when it moves the accessories of the cell corners (migration 098)', async () => {
+  await db.deleteFrom('roadAccessories').where('worldId', '=', ids.world).execute();
+  await db.deleteFrom('roadAnchors').where('worldId', '=', ids.world).execute();
+  // The only road is the cell on which the door of the town hall opens, upwards.
+  await roads(ids.village, ids.account, 'place', [cell(64, 63)]);
+  const corner = (vertexX: number, vertexY: number) => ({
+    worldId: ids.world,
+    villageId: ids.village,
+    vertexX,
+    vertexY,
+    accessory: 'brazier' as const,
+    quarterTurns: 0,
+  });
+  await db
+    .insertInto('roadAnchors')
+    .values([corner(64, 64), corner(64, 65)])
+    .execute();
+  expect(await moveRoadAnchors(db as never, ids.world)).toEqual({ moved: 2, left: 0 });
+  // The quarter next to the first one, (257, 255), is closer to the second: it is before the door.
+  expect(await accessories()).toEqual([
+    ['brazier', 256, 254, 0],
+    ['brazier', 256, 255, 0],
+  ]);
+}, 60000);

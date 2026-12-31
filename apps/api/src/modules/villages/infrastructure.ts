@@ -117,7 +117,7 @@ export async function readNavigationInfrastructure(
   // Accessories beside these road cells block passage (Tristan,
   // 30 October): each one joins the plan as equipment of the legacy ±1/8
   // cell footprint. Without accessories, nothing is added and
-  // every network fingerprint is unchanged (S4a, §5.1).
+  // every network fingerprint is unchanged (§5.3).
   const accessories = roadCells.length
     ? await tx
         .selectFrom('roadAccessories')

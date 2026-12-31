@@ -7,7 +7,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { PLAZA_JOINED_SHAPES, type RoadAccessoryView } from '@arbestra/contracts';
 import { readGlb } from './glb';
-import { ROAD_ACCESSORIES_URL, RoadAccessories } from './road-accessories';
+import { ROAD_ACCESSORIES_URL, RoadAccessories, unpacked } from './road-accessories';
 import { WorldSpace } from './world-space';
 
 const download = readFileSync(new URL(`../../public${ROAD_ACCESSORIES_URL}`, import.meta.url)),
@@ -39,6 +39,12 @@ const loaded = () => new Promise((done) => setTimeout(done));
 
 it('stays a small download', () => {
   expect(download.byteLength).toBeLessThan(400_000);
+});
+
+it('unpacks the file, or takes it as it is when the browser already did', async () => {
+  const packed = new Uint8Array(download).buffer;
+  expect(Buffer.from(await unpacked(packed)).equals(file)).toBe(true);
+  expect(Buffer.from(await unpacked(bytes())).equals(file)).toBe(true);
 });
 
 it('holds every shape of the hedges and planters, a far one for each model but the bench', () => {

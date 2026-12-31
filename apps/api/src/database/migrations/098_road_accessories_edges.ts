@@ -1,5 +1,14 @@
 import { sql, type Kysely } from 'kysely';
-import { RoadAccessorySlots, quarterKey, roadAccessoryQuarters, type RoadAccessoryKind } from '@arbestra/contracts';
+import {
+  RoadAccessorySlots,
+  allBuildingAccesses,
+  quarterKey,
+  roadAccessoryQuarters,
+  wrapCoordinate,
+  type BuildingAccess,
+  type BuildingAccessState,
+  type RoadAccessoryKind,
+} from '@arbestra/contracts';
 
 /** Accessories beside the roads (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5): one row per
  * accessory, on the quarter of a cell where it stands (a bench: the first of its two), instead of
@@ -61,7 +70,44 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     drop trigger ${sql.id('game_sync_roadAnchors')} on road_anchors;
   `.execute(db);
   await installRoadAccessorySync(db);
-  await moveRoadAnchors(db);
+  const { moved, left } = await moveRoadAnchors(db);
+  console.info(`098_road_accessories_edges: ${moved} accessories moved, ${left} left out`);
+}
+
+/** Doors of a world, of any village, by the cell (`x:y`) they open on: as the command reads them. */
+async function doorsByCell(db: Kysely<unknown>, worldId: string, world: BuildingAccessState['world']) {
+  const { rows } = await sql<{
+    cellX: number;
+    cellY: number;
+    role: string;
+    id: string;
+    type: string;
+    visualLayout: { quarterTurns?: number } | null;
+    quarterTurns: number;
+  }>`select o.cell_x as "cellX", o.cell_y as "cellY", o.role, b.id, b.building_type as type,
+      b.visual_layout as "visualLayout", b.quarter_turns as "quarterTurns"
+    from world_cell_occupancies o join buildings b on b.world_id=o.world_id and b.id=o.building_id
+    where o.world_id=${worldId} and b.building_type<>'garden'`.execute(db);
+  const emitted = new Set<string>(),
+    cells = rows.map(({ cellX, cellY, role, id, type, visualLayout, quarterTurns }) => {
+      const main = role === 'anchor' && !emitted.has(id);
+      if (main) emitted.add(id);
+      return {
+        cellX,
+        cellY,
+        footprint: { buildingId: id },
+        building: main ? { id, type, visualLayout, quarterTurns: visualLayout?.quarterTurns ?? quarterTurns } : null,
+      };
+    }),
+    doors = new Map<string, BuildingAccess[]>();
+  for (const door of allBuildingAccesses({ world, cells } as BuildingAccessState)) {
+    const key = `${wrapCoordinate(Math.floor(door.outside.cellX + 0.5), world.widthCells)}:${wrapCoordinate(
+      Math.floor(door.outside.cellY + 0.5),
+      world.heightCells,
+    )}`;
+    doors.set(key, [...(doors.get(key) ?? []), door]);
+  }
+  return doors;
 }
 
 /** Closest free place of each accessory put on a cell corner; without one within a cell and a half
@@ -79,18 +125,29 @@ export async function moveRoadAnchors(db: Kysely<unknown>, worldId?: string): Pr
   }>`select a.world_id as "worldId", a.village_id as "villageId", a.vertex_x as "vertexX", a.vertex_y as "vertexY",
       a.accessory, w.width_cells as "widthCells", w.height_cells as "heightCells"
     from road_anchors a join worlds w on w.id=a.world_id
-    where a.accessory<>'none' ${only} order by a.village_id, a.vertex_x, a.vertex_y`.execute(db);
+    where a.accessory<>'none' ${only} order by a.world_id, a.village_id, a.vertex_x, a.vertex_y`.execute(db);
   let slots: RoadAccessorySlots | null = null,
     taken = new Set<string>(),
     village = '',
+    doorsWorld = '',
+    doors = new Map<string, BuildingAccess[]>(),
     moved = 0;
   for (const row of rows) {
     if (row.villageId !== village) {
+      const world = { widthCells: row.widthCells, heightCells: row.heightCells };
+      if (row.worldId !== doorsWorld) {
+        doorsWorld = row.worldId;
+        doors = await doorsByCell(db, doorsWorld, world);
+      }
       village = row.villageId;
       taken = new Set();
       const cells = await sql<{ cellX: number; cellY: number }>`select cell_x as "cellX", cell_y as "cellY"
         from road_cells where world_id=${row.worldId} and village_id=${village}`.execute(db);
-      slots = new RoadAccessorySlots(cells.rows, { widthCells: row.widthCells, heightCells: row.heightCells });
+      slots = new RoadAccessorySlots(
+        cells.rows,
+        world,
+        cells.rows.flatMap((c) => doors.get(`${c.cellX}:${c.cellY}`) ?? []),
+      );
     }
     const place = slots!.snap(
       { x: row.vertexX * 8 - 4, y: row.vertexY * 8 - 4 },

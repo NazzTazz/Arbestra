@@ -753,7 +753,7 @@ export class SyncV2Transport {
       throw Error('Devis de voirie invalide.');
     return input;
   }
-  /** Road accessories gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.1):
+  /** Road accessories gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.3):
    * one bounded command; its private effects carry the accessories. */
   async roadAccessories(request: RoadAccessoriesRequest): Promise<RoadAccessoriesResult> {
     if (this.closed || !this.session) throw Error('Synchronisation indisponible.');

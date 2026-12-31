@@ -97,8 +97,16 @@ async function readSurroundings(
   radius: { x: number; y: number },
   world: World,
 ): Promise<BuildingAccessState> {
-  const near = (column: string, at: number, size: number, reach: number) =>
-    sql<boolean>`least(abs(${sql.ref(column)}-${at}),${size}-abs(${sql.ref(column)}-${at})) <= ${reach}`;
+  // Plain bounds, so that the primary key (world, x, y) serves them; two ranges across the edge.
+  const near = (column: string, at: number, size: number, reach: number) => {
+    if (2 * reach + 1 >= size) return sql<boolean>`true`;
+    const from = wrapCoordinate(at - reach, size),
+      to = wrapCoordinate(at + reach, size),
+      ref = sql.ref(column);
+    return from <= to
+      ? sql<boolean>`${ref} between ${from} and ${to}`
+      : sql<boolean>`(${ref} >= ${from} or ${ref} <= ${to})`;
+  };
   const rows = await tx
     .selectFrom('worldCellOccupancies as o')
     .innerJoin('buildings as b', (join) => join.onRef('b.worldId', '=', 'o.worldId').onRef('b.id', '=', 'o.buildingId'))
@@ -133,12 +141,15 @@ async function readSurroundings(
 }
 
 /** Doors from which nobody leaves any more: every way out is closed by a building or an accessory
- * within `SEALED_QUARTERS`. The ground itself is not looked at: only a wall can be refused. */
+ * within `SEALED_QUARTERS`. The ground itself is not looked at: only a wall can be refused.
+ * With `added`, the last pieces of `standing`: only the doors that these may have closed are
+ * followed. What they close touches one of them, so the walk starts there and not at every door. */
 export function sealedDoors(
   doors: readonly Pick<BuildingAccess, 'outside'>[],
   built: ReadonlySet<string>,
   standing: readonly StandingAccessory[],
   world: World,
+  added?: readonly StandingAccessory[],
 ): number[] {
   const width = world.widthCells * 4,
     height = world.heightCells * 4,
@@ -148,6 +159,41 @@ export function sealedDoors(
     open = new Set<number>(),
     free = (at: number) =>
       !closed.has(at) && !built.has(`${Math.floor((at % width) / 4)}:${Math.floor(at / width / 4)}`);
+  const beside = (at: number) => {
+    const qx = at % width,
+      qy = Math.floor(at / width);
+    return [
+      qy * width + ((qx + 1) % width),
+      qy * width + ((qx + width - 1) % width),
+      ((qy + 1) % height) * width + qx,
+      ((qy + height - 1) % height) * width + qx,
+    ];
+  };
+  /** The quarters around `starts` when a wall closes them, null when they lead outside. */
+  const enclosed = (starts: readonly number[]) => {
+    const seen = new Set(starts.filter(free)),
+      queue = [...seen];
+    for (let n = 0; n < queue.length; n++) {
+      if (open.has(queue[n]!) || seen.size > SEALED_QUARTERS) {
+        for (const q of seen) open.add(q);
+        return null;
+      }
+      for (const next of beside(queue[n]!))
+        if (!seen.has(next) && free(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+    }
+    return seen;
+  };
+  let suspect: Set<number> | null = null;
+  if (added) {
+    suspect = new Set();
+    for (const q of added.flatMap((item) => roadAccessoryQuarters(item, world)))
+      for (const next of beside(q.quarterY * width + q.quarterX))
+        if (free(next) && !open.has(next) && !suspect.has(next))
+          for (const inside of enclosed([next]) ?? []) suspect.add(inside);
+  }
   return doors.flatMap(({ outside }, i) => {
     const x = outside.cellX * 4 + 1.5,
       y = outside.cellY * 4 + 1.5,
@@ -156,29 +202,9 @@ export function sealedDoors(
         [Math.floor(y + 1e-6), Math.ceil(y - 1e-6)].map(
           (b) => wrapCoordinate(b, height) * width + wrapCoordinate(a, width),
         ),
-      ),
-      seen = new Set(starts.filter(free)),
-      queue = [...seen];
-    for (let n = 0; n < queue.length; n++) {
-      const at = queue[n]!;
-      if (open.has(at) || seen.size > SEALED_QUARTERS) {
-        for (const q of seen) open.add(q);
-        return [];
-      }
-      const qx = at % width,
-        qy = Math.floor(at / width);
-      for (const next of [
-        qy * width + ((qx + 1) % width),
-        qy * width + ((qx + width - 1) % width),
-        ((qy + 1) % height) * width + qx,
-        ((qy + height - 1) % height) * width + qx,
-      ])
-        if (!seen.has(next) && free(next)) {
-          seen.add(next);
-          queue.push(next);
-        }
-    }
-    return [i];
+      );
+    if (suspect && starts.some(free) && !starts.some((at) => suspect.has(at))) return [];
+    return enclosed(starts) ? [i] : [];
   });
 }
 
@@ -285,7 +311,7 @@ async function prepare(
   // A wall is refused whole: none of its pieces closes it alone.
   const built = new Set(surroundings.cells.map(cellKey)),
     before = standing.filter((item) => item !== from),
-    sealed = sealedDoors(doors, built, [...before, ...insert], world);
+    sealed = sealedDoors(doors, built, [...before, ...insert], world, insert);
   if (
     sealed.length &&
     sealedDoors(

@@ -30,6 +30,14 @@ const ALONE: Record<Kind, string> = {
 /** The models look along +x once mirrored and turned by a half turn; quarter turns go from +x towards +y. */
 export const accessoryRotation = (quarterTurns: number) => (-(quarterTurns + 2) * Math.PI) / 2;
 
+/** The file as gzip wrote it, or already unpacked by the browser when the host names its encoding:
+ * the first two bytes tell, not a header that a proxy may drop. */
+export async function unpacked(file: ArrayBuffer): Promise<ArrayBuffer> {
+  const [first, second] = new Uint8Array(file, 0, Math.min(2, file.byteLength));
+  if (first !== 0x1f || second !== 0x8b) return file;
+  return new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
 /**
  * Hedges, planters and benches beside the roads, one instance per accessory and per material.
  * Nothing is loaded before the first one, or before the tool asks for a ghost. A state change
@@ -53,10 +61,7 @@ export class RoadAccessories {
     private readonly fetchModels: () => Promise<ArrayBuffer> = async () => {
       const response = await fetch(ROAD_ACCESSORIES_URL, { cache: 'force-cache' });
       if (!response.ok) throw new Error(`Accessories HTTP ${response.status}`);
-      // Static hosts may decode Content-Encoding themselves; do not decompress twice.
-      return response.headers.get('content-encoding')?.includes('gzip')
-        ? response.arrayBuffer()
-        : new Response(response.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      return unpacked(await response.arrayBuffer());
     },
   ) {}
 

@@ -541,7 +541,7 @@ export const TerrainEditsConfirmationV2Schema = Type.Object(
   { additionalProperties: false },
 );
 export type TerrainEditsConfirmationV2 = Static<typeof TerrainEditsConfirmationV2Schema>;
-/** Road accessories gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.1):
+/** Road accessories gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.3):
  * compact receipt (counts, stone and wood debited) and the private effects
  * (`roadAccessories`, `resources`). A replay returns the original result and
  * instant, without effects. */

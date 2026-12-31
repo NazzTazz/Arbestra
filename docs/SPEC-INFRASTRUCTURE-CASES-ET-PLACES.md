@@ -63,7 +63,7 @@ L'infrastructure est aujourd'hui globalement inutilisable en jeu. La subdivision
 ### 4.4 Tranché le 30 octobre
 
 - **O1 — Raccord entre revêtements différents** sur deux cases voisines : **jointure franche** (validé).
-- **O2 — Routes automatiques** : elles deviennent des **cases de chemin en terre** comme les autres (validé).
+- **O2 — Routes automatiques** : elles deviennent des **cases de chemin en terre** comme les autres (validé). **À revoir (31 décembre)** : une route qui traverse un emplacement fait partir l'accessoire (§5.3). La transformation doit rester un geste du joueur.
 - **O3 — Réserve de pierre au 1/256** : **supprimée**, barème entier par case ; le reliquat actuel **n'est pas rendu** (Tristan, 30 octobre, qui revient sur la première formulation : on ne rembourse rien).
 - **Barème et changement de style** (validé le 30 octobre, règle par défaut de tout le jeu, démolition comprise) : surface en pierre (`stone-1`, `stone-2`) 4 pierres par case, trottoirs 1 pierre par côté (2 par case), terre et gravats gratuits. Reposer un style **plus cher** fait payer la **différence** ; un style moins cher et un retrait **ne remboursent rien**. Exemple : pierre-1 → pierre-2 sans trottoirs, 0 ; terre → pierre avec trottoirs, 6.
 
@@ -136,27 +136,12 @@ Le refus `OUTSIDE_INFRASTRUCTURE_REACH` (« Hors du périmètre historique du vi
 
 ### 5.0 Tous les accessoires au bord des routes (à terme)
 
-**Validé par Tristan le 31 décembre** : à terme, tous les accessoires créés pour les places se posent aussi dans le village, sur les ancrages existants des bords de route (par exemple des bancs le long des routes).
+**Validé par Tristan le 31 décembre** : à terme, tous les accessoires créés pour les places se posent aussi dans le village, au bord des routes (par exemple des bancs). **Un seul catalogue d'accessoires**, commun aux places et aux routes (modèle, taille, prix), au lieu de deux listes.
 
-Conséquence retenue pour la suite : **un seul catalogue d'accessoires**, commun aux places et aux routes (modèle, taille, prix), au lieu de deux listes.
-
-Constat dans le code (`road-anchors.ts`, migration 074) :
-- un ancrage de route est un coin de case, avec une emprise d'un quart de case ; il n'accepte que le brasero et ne retient aucune orientation ;
-- tiennent tels quels : haie seule, boule, bac carré bas ou haut ;
-- banc (0,45 case de long) : il lui faut une orientation et une emprise allongée le long de la route ;
-- les ancrages sont espacés d'une case : haies et bacs ne s'y raccordent pas entre eux ;
-- puits (0,48 case) et fontaine (0,98 case) dépassent l'emprise d'un coin.
-
-**Livré, à valider** (31 décembre) : haie seule, buisson rond, bac bas, bac haut et banc, dans la famille « Accessoires » (ex-« Éclairage »), avec le brasero.
-- **Orientation du banc, validée par Tristan le 31 décembre** : face à la route ou dos à elle (jardin, place), **jamais perpendiculaire**. Le geste envoie `backwards`, le serveur en déduit le sens et le garde (`road_anchors.quarter_turns`, migration 097). Un geste glissé tourne chaque banc vers sa route.
-- **Emprise** : une boîte de ±1/8 de case, comme le brasero ; le banc en a trois qui se recouvrent, soit 0,25 × 0,5 case. Aucun calcul de trajet n'a changé.
-- **Retrait** : outil Détruire, sans remboursement.
-- **Prix, validés par Tristan le 31 décembre** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, banc 3 bois.
-- **Limites** : un coin où brûle un brasero automatique refuse encore un autre accessoire (détruire le brasero d'abord) ; un banc posé ne se retourne pas, il se détruit et se repose ; seul le village propriétaire voit ses accessoires, comme ses braseros posés.
-
-**Emplacements refaits le même jour** : le §5.3 remplace les coins de case, l'orientation demandée par `backwards` et les limites ci-dessus.
-
-**Ouvert** : où poser puits et fontaine hors d'une place.
+- **Livré, à valider** : haie, buisson rond, bac bas, bac haut, banc et brasero, dans la famille « Accessoires ». Emplacements, commande et limites : §5.3.
+- **Banc, validé le 31 décembre** : face à la route ou dos à elle (jardin, place), **jamais perpendiculaire**.
+- **Prix, validés le 31 décembre** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, banc 3 bois, brasero 2 pierres et 1 bois. Retrait par l'outil Détruire ou la touche Suppr, sans remboursement.
+- **Ouvert** : où poser puits (0,48 case) et fontaine (0,98 case) hors d'une place ; ils dépassent un emplacement.
 
 ### 5.1 Livré en S4a, serveur et contrats (30 octobre) — remplacé par le §5.3
 
@@ -201,14 +186,15 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 - **Commande** : `POST …/road-accessories`, trois actions. `place` (256 emplacements au plus, `expectedQuote` est le maximum accepté, les emplacements refusés sont sautés et non payés), `move` (déplacer, tourner, arrondir une pièce de même famille) et `remove`. Pas de route d'aperçu : le prix est fixe.
 - **Refus** : `PLACE_MISSING`, `PLACE_OCCUPIED`, `ENGAGED_PASSAGE` (convoi en cours). Le geste entier est refusé par `BUILDING_SEALED` s'il enferme un bâtiment.
 - **Départ** : l'accessoire part avec son emplacement, quand sa route est retirée ou qu'une route le traverse, sans remboursement.
-- **Reprise de l'existant** (migration 098) : chaque accessoire posé à un coin va à l'emplacement libre le plus proche, sans frais. Il disparaît s'il n'y en a aucun à une case et demie. `road_anchors` et ses reçus restent en base, sans lecteur, pour un retour arrière.
+- **Reprise de l'existant** (migration 098) : chaque accessoire posé à un coin va à l'emplacement libre le plus proche, sans frais. Il disparaît s'il n'y en a aucun à une case et demie. L'herbe devant les portes reste libre, comme à la pose. Le journal du déploiement donne le nombre d'accessoires déplacés et laissés de côté. `road_anchors` et ses reçus restent en base, sans lecteur, pour un retour arrière.
 - **Convois** : l'accessoire est un obstacle pour les trajets calculés par le serveur. Un banc y tient trois boîtes qui se recouvrent.
 - **Dans le jeu** : le geste s'affiche aussitôt, les commandes partent une par une, un refus retire le dessin et affiche son motif.
 
 **Limites** :
 - les habitants du village, dessinés par le navigateur, ne contournent pas les accessoires ; le jeu ferme les emplacements où un sentier rejoint la route, le serveur ne connaît pas ces sentiers ;
 - un bâtiment construit après coup peut avoir sa porte face à une haie déjà posée ;
-- seul le village propriétaire voit ses accessoires.
+- seul le village propriétaire voit ses accessoires ;
+- le contrôle « bâtiment enfermé » a deux limites acceptées : une enceinte de plus de 4 096 quarts de case (256 cases) n'est pas refusée, et il ne regarde que les accessoires du village qui pose, pas ceux de ses voisins.
 
 ## 6. Embellissements et places
 
