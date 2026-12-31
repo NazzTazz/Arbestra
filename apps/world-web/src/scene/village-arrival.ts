@@ -37,6 +37,19 @@ const ease = (value: number) => {
   return t * t * (3 - 2 * t);
 };
 export const VILLAGE_LANDING: LandingPose = { radius: 36, beta: 1, fov: 0.501 };
+/** Where the entry starts, once, behind the loading screen. */
+export const VILLAGE_APPROACH: LandingPose = { radius: 90, beta: 0.88, fov: 0.51 };
+/** The browser checks (playwright.config.ts) go straight to the village; players always see the entry. */
+export const ENTRY_STORAGE_KEY = 'arbestra:village-entry';
+export function playsEntry(state: VillageState | null, readOnly: boolean, checked: boolean): boolean {
+  if (readOnly || !state?.cells.some((c) => c.building?.type === 'town-hall')) return false;
+  if (!checked) return true;
+  try {
+    return window.localStorage.getItem(ENTRY_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
 export function landingPose(from: LandingPose, elapsed: number, reduced: boolean): LandingPose {
   if (reduced) return VILLAGE_LANDING;
   const zoom = ease(elapsed / 4200),

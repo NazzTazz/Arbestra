@@ -22,6 +22,13 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5273',
     trace: 'retain-on-failure',
+    // The entry of the village covers the scene for five seconds: only village-entry.spec.ts plays it.
+    storageState: {
+      cookies: [],
+      origins: [
+        { origin: clientEnv.VITE_WORLD_CLIENT_URL, localStorage: [{ name: 'arbestra:village-entry', value: 'off' }] },
+      ],
+    },
     // Headless Chromium otherwise renders with SwiftShader: compiling the
     // scene's shaders on the CPU held the first frame back 7 to 20 s.
     ...(process.platform === 'win32' && {

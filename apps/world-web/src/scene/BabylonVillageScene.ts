@@ -73,6 +73,8 @@ import {
   arrivalFrame,
   landingPose,
   townHallFocus,
+  playsEntry,
+  VILLAGE_APPROACH,
   VILLAGE_LANDING,
   type LandingPose,
   type VillageArrival,
@@ -426,6 +428,8 @@ export class BabylonVillageScene {
     }
   };
   #arrivalPending = false;
+  /** The entry was played, or passed over: it comes once, after the loading screen. */
+  #entered = false;
   #presentationLight = 1;
   #baseSolar = 0;
   #baseAmbient = 0.34;
@@ -2093,6 +2097,7 @@ export class BabylonVillageScene {
           frame?.mark('roadsDebug');
         }
         if (this.#initialLoad.ready) this.#initialRoutesStale = false;
+        if (this.#initialLoad.ready && !this.#entered) this.#enterVillage();
         const observing =
           this.#mode === 'world' &&
           !this.#flyover &&
@@ -5319,6 +5324,14 @@ export class BabylonVillageScene {
     this.#presentationLight = 1;
     this.onArrival(null);
   }
+  #enterVillage(): void {
+    this.#entered = true;
+    const checked = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
+    if (this.#mode !== 'village' || this.#flyover || this.#transition.active) return;
+    if (!playsEntry(this.#state, this.transport.readOnly ?? false, checked)) return;
+    this.#applyLanding(VILLAGE_APPROACH);
+    this.#arrivalPending = true;
+  }
   #applyLanding(pose: LandingPose): void {
     this.#camera.radius = pose.radius;
     this.#camera.beta = pose.beta;
@@ -5473,8 +5486,9 @@ export class BabylonVillageScene {
     if (this.#mode === mode) return;
     this.#cameraFocus = null;
     this.#pointerDown = null;
-    if (mode === 'village' && this.#mode !== 'village') this.#arrivalPending = true;
-    else if (mode !== 'village') this.skipArrival();
+    // Coming back from the region is no entry: only the flyover the player asked for ends with a landing.
+    if (mode === 'village') this.#arrivalPending = this.#flyover?.landing ?? false;
+    else this.skipArrival();
     this.#mode = mode;
     if (mode === 'world') {
       this.#store?.setPaused(true);
@@ -5577,8 +5591,9 @@ export class BabylonVillageScene {
     this.#camera.alpha = this.#returnAlpha;
     this.#camera.beta = this.#returnBeta;
     this.#camera.radius = village
-      ? 90
+      ? VILLAGE_APPROACH.radius
       : Math.max(120, Math.min(this.#returnRadius, (this.#camera.upperRadiusLimit ?? 680) * 0.8));
+    if (village && !this.#flyover) this.#settleOnVillage();
     this.#setMode(village ? 'village' : 'region');
   }
   public showRegion(): void {
@@ -5612,12 +5627,24 @@ export class BabylonVillageScene {
       this.#changeProjection(() => this.#returnToPlane(true));
       return;
     }
-    if (this.#space) {
-      const p = this.#space.project(this.#villageAnchor);
-      this.#camera.target.copyFromFloats(p.x, 0.45, p.z);
-    }
-    this.#camera.radius = this.#mode === 'village' ? VILLAGE_LANDING.radius : Math.max(90, this.#camera.radius);
+    if (this.#flyover) {
+      if (this.#space) {
+        const p = this.#space.project(this.#villageAnchor);
+        this.#camera.target.copyFromFloats(p.x, 0.45, p.z);
+      }
+      this.#camera.radius = Math.max(VILLAGE_APPROACH.radius, this.#camera.radius);
+    } else this.#settleOnVillage();
     this.#setMode('village');
+  }
+  /** Straight over the town hall, where the landing would have ended. */
+  #settleOnVillage(): void {
+    if (this.#space && this.#state) {
+      const hall = townHallFocus(this.#state),
+        p = this.#space.project(hall),
+        height = this.#store?.ground(hall.cellX, hall.cellY)?.height ?? 0;
+      this.#camera.target.copyFromFloats(p.x, height + 0.65, p.z);
+    }
+    this.#applyLanding(VILLAGE_LANDING);
   }
   /** A market transaction credited the village: the light column above the town hall (also the DEV preview). */
   public marketBeacon(deliveries = 1): void {
