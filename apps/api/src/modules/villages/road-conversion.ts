@@ -21,8 +21,7 @@ import type { OwnedVillage } from './service.js';
 
 /** Conversion of the legacy JSONB plan of 028 into road cells and road anchors
  * (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §7, S3). Run once by migration
- * 076 inside its transaction; the read-only count (road-conversion-count.ts)
- * runs the same planning without writing. */
+ * 076 inside its transaction. */
 
 type World = { widthCells: number; heightCells: number };
 type Cell = { cellX: number; cellY: number };
@@ -458,14 +457,6 @@ async function planAll(tx: Transaction<Database>, list: Awaited<ReturnType<typeo
     planned.push(await planVillage(tx, village, plan, claims, activePaths));
   }
   return planned;
-}
-
-/** Read-only: what the conversion would do, village by village. */
-export async function countLegacyRoadConversion(
-  tx: Transaction<Database>,
-  worldId?: string,
-): Promise<RoadConversionReport[]> {
-  return (await planAll(tx, await candidates(tx, worldId))).map((p) => p.report);
 }
 
 /** Converts every legacy plan not yet converted, inside the caller's

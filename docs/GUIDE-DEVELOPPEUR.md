@@ -119,7 +119,7 @@ Ajouter une table métier lisible en V2 : trigger de collecte dans une migration
 | `App.tsx` | Orchestration : état du village, mode (construction, exploitation, population…), commandes (`runAction`, `executeConstruction`, `submitExploitation`) par le transport V2. |
 | `api/client.ts` | Lectures et reçus (aperçus, marché, reçus d'expédition et de récolte). |
 | `api/sync-v2-*.ts`, `api/processing-v2.ts` | Transport V2 et hook React. |
-| `api/sse-reader.ts`, `reconnect.ts`, `initial-village.ts` | Lecture du flux SSE V2, reprises espacées, premier chargement du village. |
+| `sse-reader.ts` (`packages/contracts`), `reconnect.ts`, `initial-village.ts` | Lecture du flux SSE V2, reprises espacées, premier chargement du village. |
 | `ui/` | Panneaux React : construction, exploitation, marché, science, HUD, voirie, nivellement, terraformation. |
 | `scene/BabylonVillageScene.ts` | Scène Babylon : terrain, bâtiments, sélection, caméras. |
 | `scene/*-factory.ts`, `building-*.ts` | Modèles procéduraux des bâtiments, niveaux de détail, miniatures. |

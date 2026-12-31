@@ -1,6 +1,6 @@
 # Plan d'implémentation : tranche A de la repousse du bois
 
-30 décembre 2026. Ticket [#119](https://github.com/NazzTazz/Arbestra/issues/119), [spec](SPEC-BOIS-REPOUSSE-2026-12-29.md). Statut : **plan écrit et contre-lu, aucun code**. Établi par lecture du code à `b82be81`, sans test ni mesure.
+30 décembre 2026. Ticket [#119](https://github.com/NazzTazz/Arbestra/issues/119), [spec](SPEC-BOIS-REPOUSSE-2026-12-29.md). Statut : **réalisé** ([PR 176](https://github.com/NazzTazz/Arbestra/pull/176), fusionnée le 31 décembre) ; la passation ci-dessous est historique. Établi par lecture du code à `b82be81`, sans test ni mesure.
 
 ## Passation
 

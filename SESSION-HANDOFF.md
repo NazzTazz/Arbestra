@@ -1,4 +1,4 @@
-# Reprise — état au 30 décembre 2026
+# Reprise — état au 31 décembre 2026
 
 Ce fichier décrit les environnements et les repères durables. **Le travail à faire, à valider et à trancher est dans les tickets GitHub.** Le détail d'avant ce passage est [archivé](https://github.com/NazzTazz/Arbestra/blob/54d3002418f8680b53be3bc879bb1a6d4fb0e103/docs/HANDOFF-ARCHIVE-2026-12-25.md).
 
@@ -13,18 +13,18 @@ Ce fichier décrit les environnements et les repères durables. **Le travail à 
 | Qu'est-ce qui est livré aux joueurs ? | [Changelog des versions alpha](docs/CHANGELOG-ALPHA.md) |
 | Comment travailler ici ? | [AGENTS.md](AGENTS.md), « Tickets et pull requests » |
 
-## Point de reprise (30 décembre, après la livraison de l'alpha)
+## Point de reprise (31 décembre, après la livraison de l'alpha)
 
-- **Alpha `2026.12.30.1` livrée** le 30 décembre : visiteurs et fumée ([nᵒ 94](https://github.com/NazzTazz/Arbestra/issues/94)), déplacements plus fluides ([nᵒ 35](https://github.com/NazzTazz/Arbestra/issues/35)), croix de fermeture ([nᵒ 163](https://github.com/NazzTazz/Arbestra/issues/163)).
-- **Alpha suivante** : la repousse du bois, seule ([nᵒ 119](https://github.com/NazzTazz/Arbestra/issues/119)).
-- **À reprendre en premier** : l'étape 1 de la [feuille de route](docs/ROADMAP-2027.md), revue le 28 décembre.
+- **Alpha `2026.12.31.1` livrée** le 31 décembre : maison commune et nouvel hôtel de ville, cartographes qui partent au réveil, vue Régions qui défile, sac d'offrande simplifié, favicon ([changelog](docs/CHANGELOG-ALPHA.md)).
+- **Alpha suivante** : la repousse du bois ([nᵒ 119](https://github.com/NazzTazz/Arbestra/issues/119)), déjà dans `main` et sur staging. L'étiquette Git `next-alpha-release` marque son commit de fusion (`93496f6`). Elle attend la recette de Tristan sur staging. **Un correctif urgent de l'alpha part donc du tag `alpha-2026.12.31.1`, pas de `main`.**
+- **À reprendre en premier** : les places, avec fontaine et buissons ([nᵒ 37](https://github.com/NazzTazz/Arbestra/issues/37), [spec](docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md) §6).
 
 ## Environnements
 
-- **Alpha** : `alpha-2026.12.30.1` (commit `db3022b`, migrations jusqu'à 095). Deux anciennes bases gardées sur le VPS, à supprimer à la main avec l'accord de Tristan : `arbestra_alpha_old_20261230164433` (avant cette livraison) et `arbestra_alpha_old_20261226151819`. Y revenir ferait perdre ce que les joueurs ont fait depuis, dont les offrandes et les carottes en route.
-- **Staging** : `staging-2026.12.30.3` (commit `c9040ed`, même contenu que l'alpha, migrations jusqu'à 095) ; base **copiée de l'alpha le 26 décembre** (monde renommé « Copie Alpha », sessions vidées : il faut se reconnecter, avec son compte de l'alpha). Bases gardées sur le VPS : `arbestra_staging_old_20261230122810` (staging avant les migrations 091 à 095), `arbestra_staging_old_20261228170249` (staging avant la migration 090), `arbestra_staging_old_20261228124125` (staging avant la migration 089), `arbestra_staging_old_20261227224139` (staging avant la migration 088), `arbestra_staging_old_20261226` (celle d'avant l'essai, avec le village Debug garni et les mondes `charge-1` à `charge-5`), `arbestra_staging_old_20261226150932` (la copie avant migrations) et `arbestra_staging_old_20261210` (village Test forgé à 4 509 cohortes). Campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
+- **Alpha** : `alpha-2026.12.31.1` (commit `8078dde`, migrations jusqu'à 095). Deux anciennes bases gardées sur le VPS, à supprimer à la main avec l'accord de Tristan : `arbestra_alpha_old_20261230164433` (avant les migrations 088 à 095) et `arbestra_alpha_old_20261226151819`. Y revenir ferait perdre ce que les joueurs ont fait depuis, dont les offrandes et les carottes en route.
+- **Staging** : `staging-2026.12.31.2` (commit `93496f6`, en avance sur l'alpha de la repousse du bois, migrations jusqu'à 096) ; base **copiée de l'alpha le 26 décembre** (monde renommé « Copie Alpha », sessions vidées : il faut se reconnecter, avec son compte de l'alpha). Bases gardées sur le VPS : `arbestra_staging_old_20261231015342` (staging avant la migration 096), `arbestra_staging_old_20261230122810` (staging avant les migrations 091 à 095), `arbestra_staging_old_20261228170249` (staging avant la migration 090), `arbestra_staging_old_20261228124125` (staging avant la migration 089), `arbestra_staging_old_20261227224139` (staging avant la migration 088), `arbestra_staging_old_20261226` (celle d'avant l'essai, avec le village Debug garni et les mondes `charge-1` à `charge-5`), `arbestra_staging_old_20261226150932` (la copie avant migrations) et `arbestra_staging_old_20261210` (village Test forgé à 4 509 cohortes). Campagne de mesures dans le tiroir de dev ([guide](docs/GUIDE-DEVELOPPEUR.md) §6).
 - **Déploiement** : le VPS exécute depuis le 26 décembre le script qui migre une copie puis inverse les bases ([procédure](docs/DEPLOIEMENT-VPS.md#migrations--copie-puis-inversion-des-bases)). L'ancien script est gardé dans `/root/arbestra-deploy.avant-20261226`.
-- **Dev local** : API lancée avec `JOURNEY_ENABLED=1` (journal des parcours actif) ; pour une recette, script `dev:recette` de l'API (sans surveillance de fichiers, donc sans redémarrage intempestif) ; migrations du dépôt jusqu'à 095 (prochain numéro libre : 096), toutes passées sur la base de dev ; `rc1-dev` converti en sommets partagés le 31 octobre comme l'alpha (sauvegarde préalable dans `../arbestra-backups/`).
+- **Dev local** : API lancée avec `JOURNEY_ENABLED=1` (journal des parcours actif) ; pour une recette, script `dev:recette` de l'API (sans surveillance de fichiers, donc sans redémarrage intempestif) ; migrations du dépôt jusqu'à 096 (prochain numéro libre : 097), toutes passées sur la base de dev ; `rc1-dev` converti en sommets partagés le 31 octobre comme l'alpha (sauvegarde préalable dans `../arbestra-backups/`).
 - **Poste de secours (PC de Marie, à partir du 9 novembre)** : installation par `scripts/dev-setup-windows.ps1` ([guide](docs/GUIDE-DEVELOPPEUR.md) §9) ; base dev du 9 novembre dans `../arbestra-backups/dev-2026-11-09-pc-marie.dump` (39 Mo, hors dépôt, à copier à la main ; option `-Dump`) ; études herbe et scierie poussées sur `etude/tuiles-herbe` et `etude/scierie-factory`.
 
 ## Règles et repères durables
