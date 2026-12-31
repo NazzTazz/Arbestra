@@ -92,6 +92,14 @@ button {
   background: transparent;
   border: 1px solid #526258;
 }
+.link-button {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0;
+  color: #a8d38f;
+  background: none;
+  font-weight: 500;
+  text-decoration: underline;
+}
 .error {
   color: #ffb4a9;
 }
