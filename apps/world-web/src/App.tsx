@@ -60,6 +60,7 @@ import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
 import { TravelOptions } from './ui/TravelOptions';
 import { RegionCompass } from './ui/RegionCompass';
+import { RegionEdges } from './ui/RegionEdges';
 import { departureOptions, NO_LUGGAGE, SMOKE_LOST, type Lookout, visitPages, waits } from './ui/visitors';
 import { useOracleHint } from './ui/useOracleHint';
 import { BuildingPanel, CartographerLine, DepositPanel, WorksitePanel } from './ui/PlayerPanels';
@@ -2514,10 +2515,13 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           </WorldContextMenu>
         ) : null}
         {terrainView === 'region' && !arrivalActive && (
-          <RegionCompass
-            named={state.science?.globalModelAvailable === true}
-            watch={(listener) => terrainRef.current?.watchCompass(listener)}
-          />
+          <>
+            <RegionEdges onPan={(edge) => terrainRef.current?.panRegion(edge)} />
+            <RegionCompass
+              named={state.science?.globalModelAvailable === true}
+              watch={(listener) => terrainRef.current?.watchCompass(listener)}
+            />
+          </>
         )}
         {choosingPlace && (
           <div className="place-choice" role="status">

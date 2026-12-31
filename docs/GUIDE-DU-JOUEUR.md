@@ -23,7 +23,7 @@ Un bon début : récolter les jardins, désigner des arbres et de la pierre, pui
   - **Constructions** : bâtir, améliorer, tracer des routes, modeler le terrain, détruire ;
   - **Population** : nourrir, faire se reposer, relever les habitants ;
   - **Exploitation** : récolter, couper, extraire, fabriquer, ouvrir le marché.
-- **Caméra** : en Vue libre, glisser au clic gauche tourne la vue, au clic droit la déplace, et la molette zoome. Quand un outil se sert du clic, gardez Espace enfoncé pour bouger la caméra. Au doigt, deux doigts pour zoomer et déplacer.
+- **Caméra** : en Vue libre, glisser au clic gauche tourne la vue, au clic droit la déplace, et la molette zoome. Quand un outil se sert du clic, gardez Espace enfoncé pour bouger la caméra. Au doigt, deux doigts pour zoomer et déplacer. En vue région, la carte suit le pointeur ; les chevrons des quatre bords la font aussi défiler, au survol de la souris ou sous un doigt maintenu.
 - **Touches** : B ouvre ou quitte Constructions, R tourne un bâtiment à poser, V lance un survol, Échap annule ou ferme.
 - **Jour et nuit** : le soleil fait son tour en 12 heures réelles. En Vue libre, menu déplié, une réglette montre le village à une autre heure ; elle ne change que l'éclairage affiché.
 
@@ -164,7 +164,7 @@ En Vue libre, touchez l'université : l'**Arbre des connaissances** s'ouvre. Cho
 - **L'envoyer vers une ressource** : en Exploitation, avec Bois brut ou Pierre brute choisi, touchez une ressource inconnue ou trop lointaine, puis « Envoyer un cartographe ». Il lui faut une seconde par case (moins sur une route) et 60 secondes de relevé. Les nouvelles arrivent avec lui, à son retour. S'il est rappelé, il ne rapporte que ce qu'il a vu.
 - **Son sac** : une offrande de 200 unités d'une seule ressource, ou rien, et 20 carottes de route (moins si le stock est plus bas). Fatigué, il en mange, puis il dort cinq heures sous sa tente avant de repartir. Il rapporte ce qui reste.
 - **Personne d'éveillé ?** L'ordre est enregistré : un cartographe part dès qu'il est réveillé et libre, sans prendre d'autre travail d'ici là. L'université dit combien sont prêts, endormis ou en mission, et permet d'annuler un départ en attente. Le sac se remplit au départ : si l'offrande manque alors, il ne part pas et vous êtes prévenu.
-- **S'arrêter chez les voisins** (coché d'avance) : s'il passe à 16 cases ou moins d'un village, il y campe jusqu'à 48 heures et rentre d'autant plus tard. Son hôte peut l'héberger, le nourrir ou le laisser repartir ; il reçoit l'offrande dans les deux premiers cas. Le Grimoire raconte l'accueil à son retour.
+- **Camper chez les voisins (48 h max)** (coché d'avance) : s'il passe à 16 cases ou moins d'un village, il y campe jusqu'à 48 heures et rentre d'autant plus tard. Son hôte peut l'héberger, le nourrir ou le laisser repartir ; il reçoit l'offrande dans les deux premiers cas. Le Grimoire raconte l'accueil à son retour.
 - **Recevoir un visiteur** : une étiquette en haut de l'écran l'annonce ; touchez-la, ou touchez la tente. Un repas coûte 2 carottes et peut vous apprendre où se trouve un gisement. Vous ne saurez jamais d'où il vient.
 
 ## 10. Les autres villages
