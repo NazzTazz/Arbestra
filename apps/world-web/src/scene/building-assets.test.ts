@@ -218,7 +218,7 @@ it('uses the same recipe compatibility for the starter ghost and the confirmed h
       world: { widthCells: 512, heightCells: 256 },
       ...resolved,
     });
-    expect(bakedPlanKey(plan)).toBe(face === '+x' ? null : 'town-hall-1-finished');
+    expect(bakedPlanKey(plan)).toBe('town-hall-1-finished');
     expect(plan.entry.normal.x).toBe(face === '+x' ? 1 : -1);
   }
 });

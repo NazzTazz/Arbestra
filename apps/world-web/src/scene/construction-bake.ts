@@ -30,7 +30,7 @@ import { supportOf } from './construction-support';
 import { isTransplanted, planUniversity } from './construction-university';
 import { buildSawmill } from './sawmill-factory';
 import { buildStonemason } from './stonemason-factory';
-import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildCommonHouse } from './town-hall-common-house';
 import { buildUniversity } from './university-factory';
 
 export type ConstructionCode =
@@ -113,7 +113,7 @@ function piecesOf(root: Mesh, stone: Material): ModelPiece[] {
 }
 
 /**
- * A town hall's market and a stonemason's workshop are assemblies of placed meshes: the same
+ * A town hall and a stonemason's workshop are assemblies of placed meshes: the same
  * vertices as one merged mesh a material, in the building's frame. What is transparent stays apart:
  * the glass is left to the finished hall, the tag to its rebel.
  */
@@ -215,7 +215,7 @@ export function buildConstruction(kit: TimberThatch, code: ConstructionCode, lev
   const model = (name: string, of: number) => {
     const root = new Mesh(name, kit.scene);
     if (code === 'sawmill') buildSawmill(root, kit, of);
-    else if (code === 'town-hall' && of === 2) buildTownHallMarket(root, kit, 'finished', null, false, 'shell');
+    else if (code === 'town-hall') buildCommonHouse(root, kit, of, 'shell');
     else if (code === 'stonemason') buildStonemason(root, kit, 'finished', false);
     else if (code === 'university')
       buildUniversity(root, kit, of, 'finished', of - 1, { mathematics: false, astronomy: false });

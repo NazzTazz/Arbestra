@@ -12,14 +12,13 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { TimberThatch } from './timber-thatch';
 import {
   buildingPlan,
-  HALL_RECIPE,
   HOUSE_RECIPE,
   LOG_HOUSE_RECIPE,
   BEAM_HOUSE_RECIPE,
   withBuildingAccesses,
   type BuildingRecipe,
 } from './building-plan';
-import { buildTownHallMarket } from './town-hall-market-factory';
+import { buildCommonHouse } from './town-hall-common-house';
 import { buildBarracks } from './barracks-factory';
 import { buildStonemason } from './stonemason-factory';
 import { SAWMILL_LEVELS, buildSawmill } from './sawmill-factory';
@@ -69,6 +68,7 @@ async function openWorkshop() {
     ['buildings', 'Bâtiments'],
     ['infrastructure', 'Infrastructure'],
     ['resources', 'Matières'],
+    ['construction', 'Chantiers'],
   ] as const) {
     const link = document.createElement('a');
     link.textContent = label;
@@ -79,6 +79,15 @@ async function openWorkshop() {
   }
   document.querySelector('h2')!.before(domains);
   document.querySelector('aside')!.style.cssText += ';max-height:calc(100vh - 70px);overflow:auto';
+  if (query.get('domain') === 'construction') {
+    const { openConstructionPreview } = await import('./construction-preview'),
+      panel = document.createElement('div');
+    document.querySelector('aside')!.replaceChildren(domains, panel);
+    openConstructionPreview(scene, camera, panel);
+    engine.runRenderLoop(() => scene.render());
+    window.addEventListener('resize', () => engine.resize());
+    return;
+  }
   let resourcePreviewRevision = 0;
   let resourceCapturePending = false;
   const resourceIcon = document.createElement('div');
@@ -252,8 +261,9 @@ async function openWorkshop() {
     const name = choice('recipe'),
       works = choice('phase') === 'works',
       turn = Number(choice('turn'));
-    // A sawmill has no still picture of its works: they are animated, in the village.
-    (document.getElementById('phase') as HTMLSelectElement).disabled = name === 'sawmill';
+    // Neither the sawmill nor the hall has a still picture of its works: they are animated, in the village.
+    (document.getElementById('phase') as HTMLSelectElement).disabled =
+      name === 'sawmill' || name === 'hall' || name === 'hall-2';
     resetResourceIcon();
     accessControls.hidden =
       name.startsWith('resource:') ||
@@ -261,7 +271,9 @@ async function openWorkshop() {
       name.startsWith('university-') ||
       name === 'barracks' ||
       name === 'stonemason' ||
-      name === 'sawmill';
+      name === 'sawmill' ||
+      name === 'hall' ||
+      name === 'hall-2';
     (document.getElementById('access-secondary') as HTMLInputElement).disabled = name === 'wall';
     if (name.startsWith('resource:')) {
       const code = name.slice(9);
@@ -411,30 +423,32 @@ async function openWorkshop() {
       camera.target.y = 1;
       return;
     }
-    if (name === 'hall-2') {
+    if (name === 'hall' || name === 'hall-2') {
+      const level = name === 'hall' ? 1 : 2;
       showFootprint(1, 2, turn);
-      accessControls.hidden = true;
-      root = new Mesh('workshop-hall-market', scene);
-      root.rotation.y = (turn * Math.PI) / 2;
-      buildTownHallMarket(root, kit, works ? 'works' : 'finished');
+      // Its front, on -x, towards the camera.
+      root = new Mesh('workshop-common-house', scene);
+      root.rotation.y = (turn * Math.PI) / 2 + Math.PI;
+      buildCommonHouse(root, kit, level);
+      const meshes = root.getChildMeshes().filter((m) => m.getTotalVertices() > 0),
+        vertices = meshes.reduce((n, m) => n + m.getTotalVertices(), 0);
       document.getElementById('budget')!.textContent =
-        'Hôtel de ville · 2 niveaux · séparation longitudinale : petites pierres et long balcon couvert en bois';
+        `Hôtel de ville · niveau ${level} · maison commune · ${vertices.toLocaleString('fr')} sommets · ${meshes.length} meshes`;
+      canvas.dataset.vertices = String(vertices);
+      canvas.dataset.meshes = String(meshes.length);
       camera.radius = 11;
-      camera.target.y = 1.5;
+      camera.target.y = level === 1 ? 1.2 : 2;
       return;
     }
     camera.radius = 11;
-    const hall = name === 'hall';
-    showFootprint(1, hall ? 2 : 1, turn);
-    let recipe: BuildingRecipe = hall
-      ? HALL_RECIPE
-      : name.startsWith('logs')
-        ? { ...LOG_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
-        : name.startsWith('beams')
-          ? { ...BEAM_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
-          : name === 'house'
-            ? { ...HOUSE_RECIPE, levels: 2 }
-            : { ...HOUSE_RECIPE, modules: [4, 4], walls: { courses: 3, gateWidth: 0.7 } };
+    showFootprint(1, 1, turn);
+    let recipe: BuildingRecipe = name.startsWith('logs')
+      ? { ...LOG_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
+      : name.startsWith('beams')
+        ? { ...BEAM_HOUSE_RECIPE, levels: name.endsWith('-2') ? 2 : 1 }
+        : name === 'house'
+          ? { ...HOUSE_RECIPE, levels: 2 }
+          : { ...HOUSE_RECIPE, modules: [4, 4], walls: { courses: 3, gateWidth: 0.7 } };
     const face = (
       choice('access-face') === 'default' ? recipe.entrance.face : choice('access-face')
     ) as BuildingRecipe['entrance']['face'];
@@ -443,17 +457,7 @@ async function openWorkshop() {
       face,
       (document.getElementById('access-secondary') as HTMLInputElement).checked && name !== 'wall',
     );
-    const cells = hall
-      ? turn % 2
-        ? [
-            { cellX: 4, cellY: 4 },
-            { cellX: 5, cellY: 4 },
-          ]
-        : [
-            { cellX: 4, cellY: 4 },
-            { cellX: 4, cellY: 5 },
-          ]
-      : [{ cellX: 4, cellY: 4 }];
+    const cells = [{ cellX: 4, cellY: 4 }];
     const start = performance.now(),
       plan = buildingPlan({
         id: 'preview',
@@ -493,7 +497,7 @@ async function openWorkshop() {
   for (const id of ['recipe', 'phase', 'turn']) document.getElementById(id)!.addEventListener('change', render);
   const hall2Option = document.createElement('option');
   hall2Option.value = 'hall-2';
-  hall2Option.textContent = 'Hôtel de ville · niveau 2 · marché';
+  hall2Option.textContent = 'Hôtel de ville · niveau 2';
   document.querySelector('#recipe option')!.after(hall2Option);
   const barracksOption = document.createElement('option');
   barracksOption.value = 'barracks';

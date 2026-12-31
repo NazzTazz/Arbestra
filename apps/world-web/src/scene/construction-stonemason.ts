@@ -26,6 +26,7 @@ import {
   type Tier,
   type TierState,
 } from './construction-plan';
+import { settle } from './construction-support';
 
 const ground = () => 0;
 /** Neighbours' walls start 2.91 from the middle of these four cells. */
@@ -337,12 +338,21 @@ function rebel(from: number, seconds: number) {
   return { track, down, paint: { black, blackSeconds: COATS[0], colours, coloursSeconds: COATS[1] } };
 }
 
+/**
+ * A rough stone is a block with its corners knocked off: the lowest one left is up to 6 cm above
+ * what the finished model puts it on.
+ */
+const SEAT = 0.06;
+export const seated = <T extends Pick<Piece, 'name' | 'y' | 'hy'>>(p: T): T =>
+  p.name === 'stonemason-rough-stone' ? { ...p, y: p.y - SEAT / 2, hy: p.hy + SEAT / 2 } : p;
+
 /** The crew's share of the works; the rest is the rebel's. */
 const CREW = 0.8;
 
 export function planStonemason({ added, seconds }: { added: readonly Piece[]; seconds: number }) {
   const crew = new StonemasonCrew();
   crew.works(added);
+  settle(crew.steps, added, seated);
   const { tracks, phases, end } = schedule(crew.steps, seconds * CREW, flight),
     left = added.filter((p) => p.birth < 0);
   if (left.length) throw new Error(`Stonemason pieces without a date: ${[...new Set(left.map((p) => p.name))].join()}`);

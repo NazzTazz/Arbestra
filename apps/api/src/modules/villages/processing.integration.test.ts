@@ -640,6 +640,61 @@ it('stops for fatigue and releases the team without paying for another lot', asy
     ).every((c) => c.processingLotId === null),
   ).toBe(true);
 });
+it('hands the order to another inhabitant when its cartographer is awaited by an expedition', async () => {
+  const id = await workshop();
+  const { id: cartographer } = await db
+    .updateTable('populationCohorts')
+    .set({ memberCount: 1, cartographer: true })
+    .where('worldId', '=', ids.world)
+    .where('villageId', '=', ids.village)
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await start(id, 3);
+  const team = async () =>
+    (
+      await db
+        .selectFrom('populationCohorts')
+        .select('id')
+        .where('worldId', '=', ids.world)
+        .where('villageId', '=', ids.village)
+        .where('processingLotId', 'is not', null)
+        .execute()
+    ).map((c) => c.id);
+  expect(await team()).toEqual([cartographer]);
+  const { id: other } = await db
+    .insertInto('populationCohorts')
+    .values({
+      worldId: ids.world,
+      villageId: ids.village,
+      originVillageId: ids.village,
+      memberCount: 1,
+      activity: 'idle',
+      energy: 10,
+      energyProgress: 0,
+      energyUpdatedAt: t0,
+      foodUsedSinceRest: 0,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  // Nobody waits for the cartographer: the same team goes on.
+  await reconcile(600000);
+  expect(await team()).toEqual([cartographer]);
+  const commandId = randomUUID();
+  await db
+    .insertInto('expeditionSubmissions')
+    .values({
+      worldId: ids.world,
+      villageId: ids.village,
+      accountId: ids.account,
+      commandId,
+      request: JSON.stringify({}) as never,
+      receipt: JSON.stringify({ commandId, status: 'pending', waiting: true }) as never,
+    })
+    .execute();
+  await reconcile(1200000);
+  expect((await orders())[0]).toMatchObject({ status: 'running', blockedReason: null, completedLots: 2 });
+  expect(await team()).toEqual([other]);
+});
 it('rolls back demonstrated changes to stock, team, order, lot, receipt and notification', async () => {
   const id = await workshop(),
     error = new Error('injected-after-processing-admission');

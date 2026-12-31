@@ -9,6 +9,7 @@ import {
   recipeFor,
   DOOR_LANE_WIDTH,
   HALL_DOUBLE_DOOR_WIDTH,
+  HALL_PORCH_DEPTH,
   HALL_RECIPE,
   HOUSE_RECIPE,
   withBuildingAccesses,
@@ -215,7 +216,7 @@ describe('double door lanes', () => {
   const n = hall.entry.normal;
   // Right of a walker heading `h`, in the scene's left-handed frame: (h.z, -h.x).
   const rightOfEntrant = { x: -n.z, z: n.x };
-  it('widens only the market hall and keeps the baked single door at level 1', () => {
+  it('widens only the finished hall of level 2, and sets its door back under its porch', () => {
     const layout: NonNullable<Parameters<typeof recipeFor>[0]['visualLayout']> = {
       recipe: 'town-hall',
       version: 1,
@@ -227,7 +228,7 @@ describe('double door lanes', () => {
       starter = recipeFor({ visualLayout: layout, status: 'completed', targetLevel: null, level: 1 })!,
       works = recipeFor({ visualLayout: layout, status: 'under-construction', targetLevel: 2, level: 1 })!;
     expect(market.recipe.entrance.width).toBe(HALL_DOUBLE_DOOR_WIDTH);
-    expect(works.recipe.entrance.width).toBe(HALL_DOUBLE_DOOR_WIDTH);
+    expect(works.recipe.entrance.width).toBe(HALL_RECIPE.entrance.width);
     expect(starter.recipe.entrance.width).toBe(HALL_RECIPE.entrance.width);
     const house = recipeFor({
       visualLayout: { ...layout, recipe: 'stone-house', entranceFace: '-z' },
@@ -236,6 +237,16 @@ describe('double door lanes', () => {
       level: 2,
     })!;
     expect(house.recipe.entrance.width).toBe(HOUSE_RECIPE.entrance.width);
+    expect(house.recipe.entrance.recess).toBeUndefined();
+    // Inhabitants cross the porch between its middle piers (0.64 either side), as far as the wall.
+    for (const { recipe } of [market, starter]) {
+      const plan = buildingPlan({ ...input, recipe }),
+        { threshold, inside, outside } = plan.entry;
+      expect(threshold.x).toBeCloseTo(plan.width / 2 - HALL_PORCH_DEPTH);
+      expect(inside.x).toBeLessThan(threshold.x);
+      expect(outside.x).toBeGreaterThan(plan.width / 2);
+      expect((doorLaneSpacing(plan) ?? 0) + WORKER_RADIUS).toBeLessThan(0.64);
+    }
   });
   it('fits two files a body clearance apart inside the opening, entering on the right seen from outside', () => {
     const s = doorLaneSpacing(hall)!,
