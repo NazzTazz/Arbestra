@@ -20,6 +20,15 @@ export interface AppConfig {
   readonly journeyEnabled?: boolean;
   readonly expeditionWorkerCount?: 1 | 2;
   readonly worldGeneratorOperatorEmails?: readonly string[];
+  /** Links of forgotten passwords: what signs them, and the lobby they open. */
+  readonly passwordReset?: { readonly secret: string; readonly lobbyOrigin: string };
+  readonly smtp?: {
+    readonly host: string;
+    readonly port: number;
+    readonly user: string;
+    readonly password: string;
+    readonly from: string;
+  };
   readonly databaseUrl: string;
   readonly host: string;
   readonly port: number;
@@ -75,6 +84,33 @@ function worldOriginTemplate(value: string | undefined, production: boolean): st
   return adminOrigin(value.replace('{world}', 'w'), production, false)!.replace('//w.', '//{world}.');
 }
 
+/** Absent in production: no link is given. Development signs with a fixed word. */
+function passwordReset(environment: NodeJS.ProcessEnv, production: boolean): AppConfig['passwordReset'] {
+  const secret = environment.PASSWORD_RESET_SECRET || (production ? '' : 'development-only-password-reset-secret'),
+    origin = environment.LOBBY_ORIGIN || (production ? '' : 'http://localhost:5173');
+  if (!secret && !origin) return undefined;
+  if (secret.length < 32) throw new Error('PASSWORD_RESET_SECRET must hold at least 32 characters');
+  let lobby: URL | undefined;
+  try {
+    lobby = new URL(origin);
+  } catch {
+    // Reported below.
+  }
+  if (!lobby || lobby.origin !== origin || (production && lobby.protocol !== 'https:'))
+    throw new Error('LOBBY_ORIGIN must be the exact origin of the lobby, using HTTPS in production');
+  return { secret, lobbyOrigin: origin };
+}
+
+function smtp(environment: NodeJS.ProcessEnv): AppConfig['smtp'] {
+  const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASSWORD: password, MAIL_FROM: from } = environment,
+    port = Number(environment.SMTP_PORT || 465);
+  if (!host && !user && !password && !from) return undefined;
+  if (!host || !user || !password || !from)
+    throw new Error('SMTP_HOST, SMTP_USER, SMTP_PASSWORD and MAIL_FROM go together');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SMTP_PORT must be a port');
+  return { host, port, user, password, from };
+}
+
 function trustedProxyCidrs(value: string | undefined): readonly string[] {
   if (!value?.trim()) return [];
   const entries = value.split(',').map((entry) => entry.trim());
@@ -104,6 +140,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
   const admins = adminAccountIds(environment.ADMIN_ACCOUNT_IDS);
   const origin = adminOrigin(environment.ADMIN_ORIGIN, isProduction, admins.length > 0);
   const worldOrigin = worldOriginTemplate(environment.WORLD_ORIGIN, isProduction);
+  const reset = passwordReset(environment, isProduction),
+    mail = smtp(environment);
   const slowText = environment.NOC_HTTP_SLOW_MS ?? '2000';
   if (!/^\d+$/.test(slowText) || Number(slowText) < 250 || Number(slowText) > 60_000) {
     throw new Error('NOC_HTTP_SLOW_MS must be an integer between 250 and 60000');
@@ -121,6 +159,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     adminAccountIds: admins,
     ...(origin ? { adminOrigin: origin } : {}),
     ...(worldOrigin ? { worldOrigin } : {}),
+    ...(reset ? { passwordReset: reset } : {}),
+    ...(mail ? { smtp: mail } : {}),
     trustedProxyCidrs: trustedProxyCidrs(environment.TRUSTED_PROXY_CIDRS),
     databaseUrl,
     journeyEnabled: environment.JOURNEY_ENABLED === '1',

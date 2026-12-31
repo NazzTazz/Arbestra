@@ -16,6 +16,20 @@ export const RegisterRequestSchema = Type.Object(
   { additionalProperties: false },
 );
 export type RegisterRequest = Static<typeof RegisterRequestSchema>;
+export const PasswordResetRequestSchema = Type.Object(
+  { email: Type.String({ format: 'email', maxLength: 320 }) },
+  { additionalProperties: false },
+);
+export type PasswordResetRequest = Static<typeof PasswordResetRequestSchema>;
+/** `token`: from the link the player received by mail. */
+export const PasswordResetConfirmSchema = Type.Object(
+  {
+    token: Type.String({ minLength: 1, maxLength: 256 }),
+    password: Type.String({ minLength: 8, maxLength: 128 }),
+  },
+  { additionalProperties: false },
+);
+export type PasswordResetConfirm = Static<typeof PasswordResetConfirmSchema>;
 export const JoinWorldRequestSchema = Type.Object(
   {
     playerName: Type.String({ minLength: 1, maxLength: 40, pattern: '\\S' }),
