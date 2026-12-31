@@ -8,7 +8,7 @@ Le **code** d'Arbestra est sous licence AGPL-3.0-or-later (fichier `LICENSE`). L
 
 Contenus concernés :
 
-- graphismes et textures : `apps/world-web/public/` (tuiles, HUD, vignettes, décalque, image de chargement, carte d'atlas, bâtiments précalculés), `docs/references/` ;
+- graphismes et textures : `apps/world-web/public/` (tuiles, HUD, vignettes, décalque, image de chargement, carte d'atlas, bâtiments précalculés, icônes d'onglet), icônes d'onglet du lobby (`apps/play-web/public/`), `docs/references/` ;
 - modèles 3D et leurs sources : `blender-elements/` (fichiers `.blend`, `.glb`, aperçus `.png` et `.mp4`), sauf exception ci-dessous ;
 - lore et textes du jeu : `docs-lore/`, textes de l'Oracle et notes de version (`packages/contracts/src/release-notes.ts`, `docs/CHANGELOG-ALPHA.md`), textes joueurs du dépôt ;
 - sons : aucun son n'est suivi par git à ce jour.
@@ -29,7 +29,7 @@ The **source code** of Arbestra is licensed under AGPL-3.0-or-later (see `LICENS
 
 Covered content:
 
-- graphics and textures: `apps/world-web/public/` (tiles, HUD, thumbnails, decal, loading image, atlas map, baked buildings), `docs/references/`;
+- graphics and textures: `apps/world-web/public/` (tiles, HUD, thumbnails, decal, loading image, atlas map, baked buildings, tab icons), lobby tab icons (`apps/play-web/public/`), `docs/references/`;
 - 3D models and their sources: `blender-elements/` (`.blend`, `.glb`, `.png` and `.mp4` previews), except as noted below;
 - lore and game text: `docs-lore/`, Oracle texts and release notes (`packages/contracts/src/release-notes.ts`, `docs/CHANGELOG-ALPHA.md`), player-facing text in the repository;
 - sounds: no sound file is tracked by git at this time.
