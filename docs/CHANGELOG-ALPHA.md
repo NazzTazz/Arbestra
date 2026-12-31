@@ -13,6 +13,7 @@ Mis à jour le 31 décembre 2026.
 - **Vue région** : la carte suit le pointeur, et des chevrons sur les quatre bords la font défiler.
 - **Chantiers** : plus aucune pièce en l'air pendant les travaux des maisons, de la scierie et du tailleur de pierre.
 - **Images des ressources** : elles s'affichent tout de suite, sans « Aperçu en attente ».
+- **Entrée du village** : elle se joue une seule fois, après l'écran de chargement. Le retour de la vue régions est direct.
 - **Onglet** : un œil de chat sert d'icône au jeu.
 - **Connu** : il reste une saccade d'environ une demi-seconde peu après l'arrivée au village, sur une machine modeste. Un onglet ouvert avant la mise à jour doit être rechargé pour annuler un départ en attente.
 - *Technique :* sans migration.
