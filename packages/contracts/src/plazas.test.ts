@@ -108,6 +108,14 @@ describe('squares', () => {
         { x: 0, y: -1.5 },
         { x: 0, y: 1.5 },
       ],
+      [
+        { x: 1.5, y: 0 },
+        { x: -1.5, y: 0 },
+      ],
+      [
+        { x: 0, y: 1.5 },
+        { x: 0, y: -1.5 },
+      ],
     ]);
     const fountain = put('fountain', 4, 4),
       covered = new Set(plazaAnchorTiles(3, fountain)),
@@ -115,7 +123,10 @@ describe('squares', () => {
     for (const [route, end] of [
       [routes[0], { x: 1.5, y: 0 }],
       [routes[1], { x: 0, y: 1.5 }],
+      [routes[2], { x: -1.5, y: 0 }],
+      [routes[3], { x: 0, y: -1.5 }],
     ] as const) {
+      if (!route) throw new Error('Trajet absent');
       expect(route.at(-1)).toEqual(end);
       expect(route.length).toBeGreaterThan(10);
       route.forEach((point, i) => {
@@ -127,12 +138,36 @@ describe('squares', () => {
         expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))).toBeLessThan(0.35);
       });
     }
+    // Everyone keeps to their right, and a symmetrical square gets a symmetrical drawing.
+    expect(routes[0]![Math.floor(routes[0]!.length / 2)]!.y).toBeLessThan(-0.5);
+    const toLine = (p: { x: number; y: number }) =>
+      Math.min(
+        ...routes.flatMap((route) =>
+          route.slice(1).map((b, i) => {
+            const a = route[i]!,
+              [dx, dy] = [b.x - a.x, b.y - a.y],
+              t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+            return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+          }),
+        ),
+      );
+    for (const { x, y } of routes.flat())
+      // Within the width of the line the workshop draws.
+      for (const mirrored of [
+        { x: -x, y },
+        { x, y: -y },
+        { x: y, y: x },
+      ])
+        expect(toLine(mirrored)).toBeLessThan(0.028);
+    // An obstacle on the right sends both ways past the same side.
+    const aside = plazaRoutes(recipe(3, put('fountain', 4, 3)));
+    for (const route of [aside[0]!, aside[2]!]) expect(route[Math.floor(route.length / 2)]!.y).toBeGreaterThan(0.2);
     // A wall across the square: the way is drawn through the bush that closed it.
     const wall = Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 5)).filter(
       (anchor) => anchor.column !== 0 && anchor.column !== 11,
     );
     const closed = recipe(3, ...wall, put('bush-cube', 0, 3), put('bush-cube', 1, 4), put('bush-cube', 11, 3));
-    expect(plazaRoutes(closed)[1].at(-1)).toEqual({ x: 0, y: 1.5 });
+    expect(plazaRoutes(closed)[1]!.at(-1)).toEqual({ x: 0, y: 1.5 });
   });
 
   it('joins the hedge of a corner, and leaves a brazier or a round bush out of it', () => {

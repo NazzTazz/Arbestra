@@ -189,7 +189,7 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 
 - les quatre entrées doivent rester reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
 - **validé** : l'accessoire qui ferme le passage devient **rouge**, comme une démolition. C'est le premier, dans l'ordre de pose, qui coupe les entrées ;
-- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place, courbées dès qu'un ancrage est sur leur chemin ;
+- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place, courbées dès qu'un ancrage est sur leur chemin. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
 - **proposé** : l'atelier laisse dessiner une place fermée, avec ses accessoires en rouge, mais le serveur refuse de l'enregistrer ou de la poser.
 
 ### 6.2 bis Atelier des places

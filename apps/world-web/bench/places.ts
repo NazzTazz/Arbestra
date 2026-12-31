@@ -340,6 +340,7 @@ interface Walker {
   body: Mesh;
   limbs: TransformNode[];
   waist: TransformNode;
+  /** Which of the four routes: towards +x, +y, −x or −y. */
   route: number;
   /** Distance along the route (cells), and the way it goes. */
   along: number;
@@ -359,9 +360,9 @@ const walkers: Walker[] = [0, 1, 2, 3, 4, 5].map((i) => {
     body,
     limbs: [...named('-arm'), ...named('-leg')],
     waist: named('-waist')[0]!,
-    route: i % 2,
+    route: i % 4,
     along: 0.4 * i,
-    heading: i % 4 < 2 ? 1 : -1,
+    heading: 1,
     stride: i,
     speed: 0.3 + 0.03 * i,
   };
@@ -385,19 +386,24 @@ function pointOn(route: readonly PlazaPoint[], along: number): { point: PlazaPoi
   }
   return null;
 }
-/** Back and forth on the drawn routes; whoever meets a closing accessory turns around. */
+/** Across the square, then back by the other way; whoever meets a closing accessory turns around. */
 function walk(walker: Walker, seconds: number): void {
   const route = routes[walker.route];
   if (!route) return;
   const next = walker.along + walker.heading * walker.speed * seconds,
-    ahead = pointOn(route, next + walker.heading * 0.14),
     here = pointOn(route, next);
-  if (!here || !ahead || blocked.has(tileAt(ahead.point) ?? -1)) {
-    // Stuck beyond a route that just got shorter: start again from the nearest end.
-    if (!here) walker.along = walker.along > 0 ? Math.max(0, lengthOf(route) - 0.15) : 0.15;
+  if (!here) {
+    // Out by the far entrance: back by the opposite route. Out by the near one: in again.
+    if (walker.heading === 1) walker.route = (walker.route + 2) % 4;
+    walker.along = 0;
+    walker.heading = 1;
+    return;
+  }
+  const ahead = pointOn(route, next + walker.heading * 0.14);
+  if (ahead && blocked.has(tileAt(ahead.point) ?? -1)) {
+    // Caught inside it, when it was put down on them: start again from the entrance.
+    if (blocked.has(tileAt(here.point) ?? -1)) walker.along = 0;
     walker.heading = walker.heading === 1 ? -1 : 1;
-    if (here && blocked.has(tileAt(here.point) ?? -1))
-      walker.along = walker.heading === 1 ? lengthOf(route) - 0.15 : 0.15;
     return;
   }
   walker.along = next;
@@ -411,9 +417,6 @@ function walk(walker: Walker, seconds: number): void {
   [pose.bL, pose.bR, pose.jL, pose.jR].forEach((angle, i) => (walker.limbs[i]!.rotation.x = angle));
   walker.waist.rotation.x = pose.buste;
 }
-const lengthOf = (route: readonly PlazaPoint[]) =>
-  route.reduce((sum, b, i) => (i ? sum + Math.hypot(b.x - route[i - 1]!.x, b.y - route[i - 1]!.y) : 0), 0);
-
 const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>>, string>> = {
   ANCHOR_OUTSIDE: 'Cela dépasse de la place.',
   ENTRANCE_BLOCKED: 'Les quatre entrées restent libres.',

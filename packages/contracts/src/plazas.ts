@@ -157,7 +157,7 @@ const ROUTE_CLEARANCE = 0.34,
 function awayFromTiles(size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<number>) {
   const side = plazaSide(size),
     width = 1 / PLAZA_TILES_PER_CELL;
-  let distance = Infinity,
+  let nearest = Infinity,
     x = 0,
     y = 0;
   for (const index of blocked) {
@@ -165,32 +165,45 @@ function awayFromTiles(size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<
       low = Math.floor(index / side) * width - size / 2,
       dx = point.x - Math.min(Math.max(point.x, left), left + width),
       dy = point.y - Math.min(Math.max(point.y, low), low + width),
-      length = Math.hypot(dx, dy);
-    if (length < distance) [distance, x, y] = [length, dx, dy];
+      squared = dx * dx + dy * dy;
+    if (squared >= nearest) continue;
+    nearest = squared;
+    x = dx;
+    y = dy;
   }
-  return { distance, x, y };
+  return { distance: Math.sqrt(nearest), x, y };
 }
 /** Distance from a point to the nearest covered tile, 0 inside one. */
 export const plazaClearance = (size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<number>): number =>
   awayFromTiles(size, point, blocked).distance;
-/** How villagers cross the square: from −x to +x, then from −y to +y, in cells
- * from its centre. Straight lines, bent only around the anchors in their way.
+/** A point turned around the centre, from +x towards +y. */
+function turned({ x, y }: PlazaPoint, quarterTurns: number): PlazaPoint {
+  for (let i = 0; i < quarterTurns % 4; i++) [x, y] = [-y || 0, x];
+  return { x, y };
+}
+/** How villagers cross the square, in cells from its centre: towards +x, +y, −x, then −y.
+ * Straight lines, bent only around the anchors in their way. Both sides of an obstacle
+ * are often as short: everyone then keeps to their right. Each way is worked out as if it went
+ * towards +x, so a symmetrical square gets symmetrical routes.
  * The anchors that close the way are left out: a route then runs into them. */
-export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): [PlazaPoint[], PlazaPoint[]] {
+export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaPoint[][] {
   const { size } = recipe,
     side = plazaSide(size),
     blockers = new Set(plazaBlockers(recipe)),
-    blocked = new Set(
-      recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
-    ),
+    covered = recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
     entrances = plazaEntrances(size),
     centre = (index: number): PlazaPoint => ({
       x: ((index % side) + 0.5) / PLAZA_TILES_PER_CELL - size / 2,
       y: (Math.floor(index / side) + 0.5) / PLAZA_TILES_PER_CELL - size / 2,
     }),
-    clearance = (point: PlazaPoint) => plazaClearance(size, point, blocked);
-  const route = (from: number, to: number, start: PlazaPoint, end: PlazaPoint): PlazaPoint[] => {
-    const between = (a: PlazaPoint, b: PlazaPoint, t: number) => ({
+    tileOf = ({ x, y }: PlazaPoint) =>
+      Math.floor((y + size / 2) * PLAZA_TILES_PER_CELL) * side + Math.floor((x + size / 2) * PLAZA_TILES_PER_CELL),
+    start = { x: -size / 2, y: 0 },
+    end = { x: size / 2, y: 0 },
+    ends = new Set(entrances[1]);
+  const across = (blocked: ReadonlySet<number>): PlazaPoint[] => {
+    const clearance = (point: PlazaPoint) => plazaClearance(size, point, blocked),
+      between = (a: PlazaPoint, b: PlazaPoint, t: number) => ({
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,
       }),
@@ -202,24 +215,33 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): [Pla
     )
       return [start, end];
     // Cheapest way over the tiles, which would rather not brush against an obstacle.
-    const cost = new Map([[from, 0]]),
+    // The left half costs a little more: too little for a detour, enough to choose between equals.
+    const price = (index: number) => {
+        const point = centre(index);
+        return (clearance(point) < 0.2 ? 1.6 : 1) + (point.y > 0 ? 0.01 : 0);
+      },
+      cost = new Map(entrances[3]!.map((index) => [index, price(index)])),
       before = new Map<number, number>(),
-      open = new Set([from]);
+      open = new Set(cost.keys());
+    let arrival = -1;
     while (open.size) {
       let next = -1;
       for (const index of open) if (next < 0 || cost.get(index)! < cost.get(next)!) next = index;
       open.delete(next);
-      if (next === to) break;
+      if (ends.has(next)) {
+        arrival = next;
+        break;
+      }
       for (const neighbour of plazaTileNeighbours(size, next, blocked)) {
-        const total = cost.get(next)! + (clearance(centre(neighbour)) < 0.2 ? 1.6 : 1);
+        const total = cost.get(next)! + price(neighbour);
         if (total >= (cost.get(neighbour) ?? Infinity)) continue;
         cost.set(neighbour, total);
         before.set(neighbour, next);
         open.add(neighbour);
       }
     }
-    const tiles = [to];
-    for (let at = before.get(to); at !== undefined; at = before.get(at)) tiles.unshift(at);
+    const tiles: number[] = [];
+    for (let at: number | undefined = arrival; at !== undefined && at >= 0; at = before.get(at)) tiles.unshift(at);
     const corners = [start, ...tiles.map(centre), end];
     let points = corners.flatMap((point, i) => (i ? [between(corners[i - 1]!, point, 0.5), point] : [point]));
     // Then the staircase becomes a rubber band: pulled straight by its neighbours, pushed off by the obstacles.
@@ -238,11 +260,11 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): [Pla
       });
     return points;
   };
-  const edge = size / 2;
-  return [
-    route(entrances[3]![1]!, entrances[1]![1]!, { x: -edge, y: 0 }, { x: edge, y: 0 }),
-    route(entrances[0]![1]!, entrances[2]![1]!, { x: 0, y: -edge }, { x: 0, y: edge }),
-  ];
+  return [0, 1, 2, 3].map((heading) =>
+    across(new Set(covered.map((index) => tileOf(turned(centre(index), 4 - heading))))).map((point) =>
+      turned(point, heading),
+    ),
+  );
 }
 
 export type PlazaRefusalCode =
