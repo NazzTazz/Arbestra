@@ -4,6 +4,11 @@ Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de l
 
 Mis à jour le 31 décembre 2026.
 
+## alpha-2026.12.31.2 — 31 décembre 2026
+
+- **Mot de passe oublié** : le lobby envoie un lien par e-mail pour en choisir un nouveau. Il dure une heure et ne sert qu'une fois ; les autres appareils sont déconnectés.
+- *Technique :* correctif seul, sans migration.
+
 ## alpha-2026.12.31.1 — 31 décembre 2026
 
 - **Hôtel de ville** : il devient une maison commune au toit bleu, aux deux niveaux, avec un porche et des bancs. Au niveau 2, l'étage et l'horloge. Son chantier est refait ; coûts et durée ne changent pas.
