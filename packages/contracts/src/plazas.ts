@@ -1,26 +1,24 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { RoadCellSurfaceSchema } from './road-cells.js';
+import { RoadCellSurfaceSchema, type RoadCellSurface } from './road-cells.js';
 
 /** Recipe of a square (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §6): a size,
- * a surface and what stands on its anchors. Never a 3D file.
+ * a painted floor, anchors and what stands on them. Never a 3D file.
  *
- * Frame: the centre of the square is the origin, lengths are in cells, x and y
- * grow like the world's cells. Quarter turns go from +x towards +y.
+ * Everything lies on tiles of a quarter of a cell. `column` and `row` count
+ * them from the lowest x and y; both grow like the world's cells. Quarter turns
+ * go from +x towards +y.
  *
- * - `centre`: one large element;
- * - `band`: the planting band, one quarter of a cell wide inside the border,
- *   cut into quarters of a cell. `column` and `row` count them from the lowest
- *   x and y. The middle cell of each side has no slot: that is what keeps any
- *   square open to walkers, so no path is ever checked on a recipe;
- * - `inner`: one small element per corner, 3 × 3 only (corners 0 to 3 are
- *   (+,+), (−,+), (−,−) and (+,−)). */
+ * The author puts anchors anywhere, except in the middle cell of each side, and
+ * villagers must be able to walk from any entrance to any other. An anchor
+ * counts as full even when empty: whoever takes a shared square may fill it
+ * without ever closing it. */
 export const PLAZA_SIZES = [2, 3] as const;
 export type PlazaSize = (typeof PLAZA_SIZES)[number];
-/** Slots per cell along the band. */
-export const PLAZA_SLOTS_PER_CELL = 4;
-/** Distance of an inner anchor to the centre, on both axes. */
-const INNER_OFFSET = 15 / 16;
+export const PLAZA_TILES_PER_CELL = 4;
+/** Side of an anchor, in tiles: small, medium, large. */
+export const PLAZA_ANCHOR_SPANS = [1, 2, 4] as const;
+export type PlazaAnchorSpan = (typeof PLAZA_ANCHOR_SPANS)[number];
 
 /** Width of each element, in cells: it alone decides which anchors take it. */
 export const PLAZA_ELEMENT_WIDTHS = {
@@ -32,94 +30,245 @@ export const PLAZA_ELEMENT_WIDTHS = {
 } as const;
 export type PlazaElementKind = keyof typeof PLAZA_ELEMENT_WIDTHS;
 export const PLAZA_ELEMENT_KINDS = Object.keys(PLAZA_ELEMENT_WIDTHS) as PlazaElementKind[];
+/** The smallest anchor that takes an element: the one made under it when it is put on bare floor. */
+export const plazaElementSpan = (kind: PlazaElementKind): PlazaAnchorSpan =>
+  PLAZA_ANCHOR_SPANS.find((span) => PLAZA_ELEMENT_WIDTHS[kind] <= span / PLAZA_TILES_PER_CELL)!;
 
-const slot = Type.Integer({ minimum: 0, maximum: Math.max(...PLAZA_SIZES) * PLAZA_SLOTS_PER_CELL - 1 });
-export const PlazaAnchorSchema = Type.Union([
-  Type.Object({ at: Type.Literal('centre') }, { additionalProperties: false }),
-  Type.Object({ at: Type.Literal('band'), column: slot, row: slot }, { additionalProperties: false }),
-  Type.Object(
-    { at: Type.Literal('inner'), corner: Type.Integer({ minimum: 0, maximum: 3 }) },
-    { additionalProperties: false },
-  ),
-]);
-export type PlazaAnchor = Static<typeof PlazaAnchorSchema>;
+export const plazaSide = (size: PlazaSize) => size * PLAZA_TILES_PER_CELL;
+const LARGEST = plazaSide(3),
+  SMALLEST = plazaSide(2),
+  tile = Type.Integer({ minimum: 0, maximum: LARGEST - 1 });
 export const PlazaElementSchema = Type.Object(
   {
     kind: Type.Union(PLAZA_ELEMENT_KINDS.map((value) => Type.Literal(value))),
-    anchor: PlazaAnchorSchema,
     quarterTurns: Type.Integer({ minimum: 0, maximum: 3 }),
   },
   { additionalProperties: false },
 );
 export type PlazaElement = Static<typeof PlazaElementSchema>;
+export const PlazaAnchorSchema = Type.Object(
+  {
+    column: tile,
+    row: tile,
+    span: Type.Union(PLAZA_ANCHOR_SPANS.map((value) => Type.Literal(value))),
+    element: Type.Optional(PlazaElementSchema),
+  },
+  { additionalProperties: false },
+);
+export type PlazaAnchor = Static<typeof PlazaAnchorSchema>;
 export const PlazaRecipeSchema = Type.Object(
   {
     size: Type.Union(PLAZA_SIZES.map((value) => Type.Literal(value))),
-    surface: RoadCellSurfaceSchema,
-    /** At most every anchor of the largest square: 28 in the band, 4 inner, 1 centre. */
-    elements: Type.Array(PlazaElementSchema, { maxItems: 33 }),
+    /** One surface per tile, row after row. */
+    floor: Type.Array(RoadCellSurfaceSchema, { minItems: SMALLEST ** 2, maxItems: LARGEST ** 2 }),
+    /** In the order they were put down: the last one that closes the way is the one to move. */
+    anchors: Type.Array(PlazaAnchorSchema, { maxItems: LARGEST ** 2 }),
   },
   { additionalProperties: false },
 );
 export type PlazaRecipe = Static<typeof PlazaRecipeSchema>;
 
-/** Widest element an anchor takes, or null where this size has no such anchor. */
-export function plazaAnchorCapacity(size: PlazaSize, anchor: PlazaAnchor): number | null {
-  if (anchor.at === 'centre') return size === 3 ? 1 : 0.5;
-  if (anchor.at === 'inner') return size === 3 ? 0.25 : null;
-  const last = size * PLAZA_SLOTS_PER_CELL - 1,
-    { column, row } = anchor;
-  if (column > last || row > last) return null;
-  if (column !== 0 && column !== last && row !== 0 && row !== last) return null;
-  // One cell stays free in the middle of each side; the rest belongs to a corner.
-  const corner = (last + 1 - PLAZA_SLOTS_PER_CELL) / 2,
-    entrance = (index: number) => index >= corner && index <= last - corner;
-  return entrance(column) || entrance(row) ? null : 1 / PLAZA_SLOTS_PER_CELL;
-}
+export const plazaFloor = (size: PlazaSize, surface: RoadCellSurface): RoadCellSurface[] =>
+  Array.from({ length: plazaSide(size) ** 2 }, () => surface);
 
-/** Where an anchor stands, from the centre of the square. */
+/** Centre of an anchor, in cells from the centre of the square. */
 export function plazaAnchorPosition(size: PlazaSize, anchor: PlazaAnchor): { x: number; y: number } {
-  if (anchor.at === 'centre') return { x: 0, y: 0 };
-  if (anchor.at === 'inner')
-    return {
-      x: anchor.corner === 0 || anchor.corner === 3 ? INNER_OFFSET : -INNER_OFFSET,
-      y: anchor.corner < 2 ? INNER_OFFSET : -INNER_OFFSET,
-    };
-  const along = (index: number) => (index + 0.5) / PLAZA_SLOTS_PER_CELL - size / 2;
+  const along = (index: number) => (index + anchor.span / 2) / PLAZA_TILES_PER_CELL - size / 2;
   return { x: along(anchor.column), y: along(anchor.row) };
 }
-
-/** Every anchor of a square, centre first. */
-export function plazaAnchors(size: PlazaSize): PlazaAnchor[] {
-  const result: PlazaAnchor[] = [{ at: 'centre' }],
-    side = size * PLAZA_SLOTS_PER_CELL;
-  for (let corner = 0; corner < 4; corner++) result.push({ at: 'inner', corner });
-  for (let row = 0; row < side; row++)
-    for (let column = 0; column < side; column++) result.push({ at: 'band', column, row });
-  return result.filter((anchor) => plazaAnchorCapacity(size, anchor) !== null);
+/** The tiles an anchor covers, as indices of the floor. */
+export function plazaAnchorTiles(size: PlazaSize, anchor: PlazaAnchor): number[] {
+  const side = plazaSide(size),
+    tiles: number[] = [];
+  for (let row = anchor.row; row < anchor.row + anchor.span; row++)
+    for (let column = anchor.column; column < anchor.column + anchor.span; column++) tiles.push(row * side + column);
+  return tiles;
+}
+/** The four entrances, in the order −y, +x, +y, −x: the border tiles of the middle cell of each side. */
+export function plazaEntrances(size: PlazaSize): number[][] {
+  const side = plazaSide(size),
+    first = (side - PLAZA_TILES_PER_CELL) / 2,
+    along = Array.from({ length: PLAZA_TILES_PER_CELL }, (_, i) => first + i);
+  return [
+    along.map((column) => column),
+    along.map((row) => row * side + side - 1),
+    along.map((column) => (side - 1) * side + column),
+    along.map((row) => row * side),
+  ];
+}
+const STEPS = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+] as const;
+/** Free tiles next to a tile, by their sides: a villager is narrower than one tile. */
+export function plazaTileNeighbours(size: PlazaSize, index: number, blocked: ReadonlySet<number>): number[] {
+  const side = plazaSide(size),
+    column = index % side,
+    row = Math.floor(index / side);
+  return STEPS.flatMap(([dx, dy]) => {
+    const [x, y] = [column + dx, row + dy],
+      next = y * side + x;
+    return x < 0 || y < 0 || x >= side || y >= side || blocked.has(next) ? [] : [next];
+  });
+}
+function entrancesJoined(size: PlazaSize, blocked: ReadonlySet<number>): boolean {
+  const [start, ...others] = plazaEntrances(size),
+    seen = new Set([start![0]!]),
+    queue = [start![0]!];
+  for (let next = queue.pop(); next !== undefined; next = queue.pop())
+    for (const neighbour of plazaTileNeighbours(size, next, blocked))
+      if (!seen.has(neighbour)) {
+        seen.add(neighbour);
+        queue.push(neighbour);
+      }
+  return others.every((entrance) => seen.has(entrance[0]!));
+}
+/** Indices of the anchors that close the way between two entrances: put down in
+ * order, each one that would cut the square is counted here and left out, so
+ * that taking them all away opens it again. An editor shows them in red.
+ * Expects anchors that stand inside the square and off its entrances. */
+export function plazaBlockers(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): number[] {
+  const all = new Set(recipe.anchors.flatMap((anchor) => plazaAnchorTiles(recipe.size, anchor)));
+  if (entrancesJoined(recipe.size, all)) return [];
+  const blocked = new Set<number>(),
+    blockers: number[] = [];
+  recipe.anchors.forEach((anchor, index) => {
+    const tiles = plazaAnchorTiles(recipe.size, anchor);
+    for (const each of tiles) blocked.add(each);
+    if (entrancesJoined(recipe.size, blocked)) return;
+    for (const each of tiles) blocked.delete(each);
+    blockers.push(index);
+  });
+  return blockers;
 }
 
-const anchorKey = (anchor: PlazaAnchor) =>
-  anchor.at === 'centre'
-    ? 'centre'
-    : anchor.at === 'inner'
-      ? `inner:${anchor.corner}`
-      : `band:${anchor.column}:${anchor.row}`;
+export interface PlazaPoint {
+  x: number;
+  y: number;
+}
+/** Half a villager, and the room a route keeps from an obstacle when it can (cells). */
+export const PLAZA_WALKER_RADIUS = 0.1;
+const ROUTE_CLEARANCE = 0.34,
+  ROUTE_PASSES = 160,
+  ROUTE_LAST_PASSES = 12;
+/** The way from the nearest covered tile to a point, and its length (0 inside one). */
+function awayFromTiles(size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<number>) {
+  const side = plazaSide(size),
+    width = 1 / PLAZA_TILES_PER_CELL;
+  let distance = Infinity,
+    x = 0,
+    y = 0;
+  for (const index of blocked) {
+    const left = (index % side) * width - size / 2,
+      low = Math.floor(index / side) * width - size / 2,
+      dx = point.x - Math.min(Math.max(point.x, left), left + width),
+      dy = point.y - Math.min(Math.max(point.y, low), low + width),
+      length = Math.hypot(dx, dy);
+    if (length < distance) [distance, x, y] = [length, dx, dy];
+  }
+  return { distance, x, y };
+}
+/** Distance from a point to the nearest covered tile, 0 inside one. */
+export const plazaClearance = (size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<number>): number =>
+  awayFromTiles(size, point, blocked).distance;
+/** How villagers cross the square: from −x to +x, then from −y to +y, in cells
+ * from its centre. Straight lines, bent only around the anchors in their way.
+ * The anchors that close the way are left out: a route then runs into them. */
+export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): [PlazaPoint[], PlazaPoint[]] {
+  const { size } = recipe,
+    side = plazaSide(size),
+    blockers = new Set(plazaBlockers(recipe)),
+    blocked = new Set(
+      recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
+    ),
+    entrances = plazaEntrances(size),
+    centre = (index: number): PlazaPoint => ({
+      x: ((index % side) + 0.5) / PLAZA_TILES_PER_CELL - size / 2,
+      y: (Math.floor(index / side) + 0.5) / PLAZA_TILES_PER_CELL - size / 2,
+    }),
+    clearance = (point: PlazaPoint) => plazaClearance(size, point, blocked);
+  const route = (from: number, to: number, start: PlazaPoint, end: PlazaPoint): PlazaPoint[] => {
+    const between = (a: PlazaPoint, b: PlazaPoint, t: number) => ({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+      }),
+      steps = side * 2;
+    if (
+      Array.from({ length: steps }, (_, i) => between(start, end, i / steps)).every(
+        (p) => clearance(p) >= PLAZA_WALKER_RADIUS,
+      )
+    )
+      return [start, end];
+    // Cheapest way over the tiles, which would rather not brush against an obstacle.
+    const cost = new Map([[from, 0]]),
+      before = new Map<number, number>(),
+      open = new Set([from]);
+    while (open.size) {
+      let next = -1;
+      for (const index of open) if (next < 0 || cost.get(index)! < cost.get(next)!) next = index;
+      open.delete(next);
+      if (next === to) break;
+      for (const neighbour of plazaTileNeighbours(size, next, blocked)) {
+        const total = cost.get(next)! + (clearance(centre(neighbour)) < 0.2 ? 1.6 : 1);
+        if (total >= (cost.get(neighbour) ?? Infinity)) continue;
+        cost.set(neighbour, total);
+        before.set(neighbour, next);
+        open.add(neighbour);
+      }
+    }
+    const tiles = [to];
+    for (let at = before.get(to); at !== undefined; at = before.get(at)) tiles.unshift(at);
+    const corners = [start, ...tiles.map(centre), end];
+    let points = corners.flatMap((point, i) => (i ? [between(corners[i - 1]!, point, 0.5), point] : [point]));
+    // Then the staircase becomes a rubber band: pulled straight by its neighbours, pushed off by the obstacles.
+    for (let pass = 0; pass < ROUTE_PASSES; pass++)
+      points = points.map((point, i) => {
+        if (!i || i === points.length - 1) return point;
+        const eased = between(point, between(points[i - 1]!, points[i + 1]!, 0.5), 0.5),
+          { distance, x, y } = awayFromTiles(size, point, blocked),
+          // The last passes only smooth: the push leaves small zigzags.
+          push =
+            pass < ROUTE_PASSES - ROUTE_LAST_PASSES && distance && distance < ROUTE_CLEARANCE
+              ? ((ROUTE_CLEARANCE - distance) * 0.12) / distance
+              : 0,
+          moved = { x: eased.x + x * push, y: eased.y + y * push };
+        return clearance(moved) >= Math.min(PLAZA_WALKER_RADIUS * 1.1, distance) ? moved : point;
+      });
+    return points;
+  };
+  const edge = size / 2;
+  return [
+    route(entrances[3]![1]!, entrances[1]![1]!, { x: -edge, y: 0 }, { x: edge, y: 0 }),
+    route(entrances[0]![1]!, entrances[2]![1]!, { x: 0, y: -edge }, { x: 0, y: edge }),
+  ];
+}
 
-export type PlazaRefusalCode = 'RECIPE_MALFORMED' | 'ANCHOR_MISSING' | 'ANCHOR_OCCUPIED' | 'ELEMENT_TOO_LARGE';
-/** First reason to refuse a recipe, or null. The server decides with it; an editor only proposes what passes. */
+export type PlazaRefusalCode =
+  | 'RECIPE_MALFORMED'
+  | 'ANCHOR_OUTSIDE'
+  | 'ENTRANCE_BLOCKED'
+  | 'ANCHOR_OVERLAP'
+  | 'ELEMENT_TOO_LARGE'
+  | 'PASSAGE_BLOCKED';
+/** First reason to refuse a recipe, or null. The server decides with it. */
 export function plazaRecipeRefusal(value: unknown): PlazaRefusalCode | null {
   if (!Value.Check(PlazaRecipeSchema, value)) return 'RECIPE_MALFORMED';
-  const taken = new Set<string>();
-  for (const { kind, anchor } of value.elements) {
-    const capacity = plazaAnchorCapacity(value.size, anchor),
-      key = anchorKey(anchor);
-    if (capacity === null) return 'ANCHOR_MISSING';
-    if (PLAZA_ELEMENT_WIDTHS[kind] > capacity) return 'ELEMENT_TOO_LARGE';
-    if (taken.has(key)) return 'ANCHOR_OCCUPIED';
-    taken.add(key);
+  const side = plazaSide(value.size),
+    entrances = new Set(plazaEntrances(value.size).flat()),
+    taken = new Set<number>();
+  if (value.floor.length !== side ** 2) return 'RECIPE_MALFORMED';
+  for (const anchor of value.anchors) {
+    if (anchor.column + anchor.span > side || anchor.row + anchor.span > side) return 'ANCHOR_OUTSIDE';
+    const tiles = plazaAnchorTiles(value.size, anchor);
+    if (tiles.some((each) => entrances.has(each))) return 'ENTRANCE_BLOCKED';
+    if (tiles.some((each) => taken.has(each))) return 'ANCHOR_OVERLAP';
+    if (anchor.element && PLAZA_ELEMENT_WIDTHS[anchor.element.kind] > anchor.span / PLAZA_TILES_PER_CELL)
+      return 'ELEMENT_TOO_LARGE';
+    for (const each of tiles) taken.add(each);
   }
-  return null;
+  return plazaBlockers(value).length ? 'PASSAGE_BLOCKED' : null;
 }
 
 /** Shapes of a hedge, with the sides they join before any turn (0 +x, 1 +y, 2 −x, 3 −y).
@@ -139,23 +288,18 @@ export const HEDGE_SHAPES = {
 export type HedgeShape = keyof typeof HEDGE_SHAPES;
 export interface HedgePiece {
   shape: HedgeShape;
-  anchor: Extract<PlazaAnchor, { at: 'band' }>;
+  column: number;
+  row: number;
   quarterTurns: number;
 }
-const STEPS = [
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-  [0, -1],
-] as const;
 
-/** The shape of each cube and quarter bush of the band, inferred from its
+/** The shape of each cube and quarter bush, inferred from its
  * neighbours like a road cell. The player only chooses the kind. */
 export function plazaHedges(recipe: PlazaRecipe): HedgePiece[] {
-  const bushes = new Map<string, PlazaElement>();
-  for (const element of recipe.elements)
-    if (element.anchor.at === 'band' && (element.kind === 'bush-cube' || element.kind === 'bush-quarter'))
-      bushes.set(anchorKey(element.anchor), element);
+  const bushes = new Map<string, PlazaAnchor & { element: PlazaElement }>();
+  for (const { element, ...anchor } of recipe.anchors)
+    if (anchor.span === 1 && (element?.kind === 'bush-cube' || element?.kind === 'bush-quarter'))
+      bushes.set(`${anchor.column}:${anchor.row}`, { ...anchor, element });
   // A cube joins on every side; a quarter only on its two flat ones.
   const joins = (element: PlazaElement | undefined, side: number) =>
     !!element &&
@@ -163,11 +307,9 @@ export function plazaHedges(recipe: PlazaRecipe): HedgePiece[] {
       side === (2 + element.quarterTurns) % 4 ||
       side === (3 + element.quarterTurns) % 4);
   const pieces: HedgePiece[] = [];
-  for (const element of bushes.values()) {
-    if (element.anchor.at !== 'band') continue;
-    const anchor = element.anchor,
-      sides = STEPS.flatMap(([dx, dy], side) => {
-        const neighbour = bushes.get(`band:${anchor.column + dx}:${anchor.row + dy}`);
+  for (const { column, row, element } of bushes.values()) {
+    const sides = STEPS.flatMap(([dx, dy], side) => {
+        const neighbour = bushes.get(`${column + dx}:${row + dy}`)?.element;
         return joins(element, side) && joins(neighbour, (side + 2) % 4) ? [side] : [];
       }).join(),
       family = element.kind === 'bush-cube' ? 'cube' : 'quart',
@@ -181,7 +323,7 @@ export function plazaHedges(recipe: PlazaRecipe): HedgePiece[] {
             .sort()
             .join() === sides
         ) {
-          pieces.push({ shape, anchor, quarterTurns });
+          pieces.push({ shape, column, row, quarterTurns });
           break find;
         }
   }

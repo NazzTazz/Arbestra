@@ -171,33 +171,32 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 ### 6.1 Une place est une recette
 
 - **Validé** : une place est un assemblage d'éléments de base, partageable (décisions 7, 11 et 12).
-- **Proposé** : elle est décrite par une **taille** (2 × 2 ou 3 × 3), un **revêtement** et la liste de ses ancrages occupés : quel élément, sur quel ancrage, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
+- **Validé le 31 décembre** : elle est décrite par une **taille** (2 × 2 ou 3 × 3), un **sol peint** carreau par carreau (un quart de case ; terre, cailloux, pavés ou dalles) et la liste de ses **ancrages** : place, taille, et l'accessoire posé dessus, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
 - **Proposé** : les places du catalogue interne (S5) utilisent ce même format dès le départ. L'éditeur des joueurs n'aura alors aucune donnée à convertir.
 - **Éléments** (conception interne, factory) : fontaine, buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
 
 ### 6.2 Ancrages et passage
 
-**Validé** : la taille de l'élément décide de l'ancrage qui l'accepte. Comme un élément bloque physiquement le passage (§5, O4), c'est cette règle qui garantit qu'une place reste traversable, quel que soit l'assemblage choisi. Il n'y a donc aucun trajet à vérifier quand un joueur compose sa place.
+**Validé le 31 décembre : des ancrages libres.** Le joueur pose lui-même les points d'ancrage, sur un calque technique, puis les accessoires sur ces ancrages. Cela remplace la bande de plantation et les ancrages fixes validés le 29 décembre.
 
-**Validé le 29 décembre : la bande de plantation.** Des ancrages espacés d'une case ne permettent pas une haie continue. Le pourtour d'une place 3 × 3 est donc une bande d'un quart de case de large, à l'intérieur du bord, découpée en **quarts de case** :
+- Un ancrage couvre 1, 2 ou 4 carreaux de côté (un quart de case, une demi-case, une case). Il n'en chevauche pas un autre et reste dans la place.
+- La taille de l'accessoire décide des ancrages qui l'acceptent : la fontaine (0,98 case) demande un grand ancrage, une haie ou un brasero un petit.
+- Les deux carreaux du milieu de chaque côté sont les **quatre entrées** ; aucun ancrage ne s'y pose.
+- Une route se raccorde aux entrées : l'aperçu de pose doit les montrer.
+- **Proposé** : poser un accessoire dans le vide crée son ancrage.
 
-- chaque emplacement reçoit un élément d'un quart de case au plus : buisson cube, rond ou quart de rond, brasero ;
-- la **case du milieu de chaque côté** n'a aucun emplacement : quatre entrées d'une case sont garanties ;
-- chaque coin compte donc sept emplacements, l'angle et trois de chaque côté, soit **28** pour la place ;
-- chaque coin a en plus un **ancrage intérieur**, pour une boule ou un brasero, soit 4.
+**Le passage est vérifié, puis montré.** Les ancrages étant libres, une place peut se fermer :
 
-| Place | Ancrage central | Emprise max. au centre | Bande de plantation | Ancrages intérieurs | Passage autour du centre |
-|---|---|---|---|---|---|
-| Place 3 × 3 (bande **validée**) | le centre de la case du milieu | 1 case | 28 emplacements | 4 | 0,7 case au moins |
-| Placette 2 × 2 (**proposé**) | le sommet commun aux 4 cases | 0,5 case | 12 emplacements, 3 par coin | aucun | 0,5 case |
+- les quatre entrées doivent rester reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
+- **validé** : l'accessoire qui ferme le passage devient **rouge**, comme une démolition. C'est le premier, dans l'ordre de pose, qui coupe les entrées ;
+- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place, courbées dès qu'un ancrage est sur leur chemin ;
+- **proposé** : l'atelier laisse dessiner une place fermée, avec ses accessoires en rouge, mais le serveur refuse de l'enregistrer ou de la poser.
 
-- Un villageois fait environ 0,2 case de large. Sur la placette, une entrée d'une case reste libre au milieu de chaque côté.
-- Une route se raccorde aux entrées. Une route qui arrive sur une case d'angle se heurte à la haie, si le joueur y en a planté une : l'aperçu de pose doit montrer les entrées.
-- La fontaine modélisée le 28 décembre fait 0,98 case de large : elle va sur la place 3 × 3. Une placette demanderait une fontaine plus petite.
-- La case centrale d'une place 3 × 3 occupée par un grand élément n'est plus traversable ; les villageois en font le tour. Les autres cases restent préférées comme une route.
-- L'emprise est portée par l'élément et vérifiée par le serveur. Un élément trop grand est refusé ; l'éditeur ne le propose pas sur cet ancrage.
+### 6.2 bis Atelier des places
 
-**État (31 décembre)** : le format de recette, les ancrages, leur capacité, les refus et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un test remplit tous les ancrages et vérifie que les quatre entrées restent reliées. Deux essais, à juger par Tristan, sont dessinés depuis ce format dans le [banc accessoires](../apps/world-web/bench/accessoires.ts) (`?composition=place` et `?composition=placette`). Rien n'est encore achetable ni posable en jeu, et le serveur n'appelle pas encore la règle.
+**Validé le 31 décembre** : les joueurs dessinent leurs places dans un atelier : sols au pinceau, calque des ancrages, accessoires, villageois qui circulent.
+
+**État (31 décembre)** : le format, les refus, la règle de passage, les trajets et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un premier essai à manipuler est dans le banc de développement ([places.ts](../apps/world-web/bench/places.ts), `/bench/places.html`). Rien n'est encore enregistré, achetable ni posable en jeu, et le serveur n'appelle pas encore la règle. À vérifier avant la pose en jeu : la navigation du village accepte-t-elle un passage d'un seul carreau ?
 
 ### 6.3 Partager et dériver
 
@@ -215,13 +214,13 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 ### 6.4 Achat et effet
 
 - **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable (montants **ouverts**, O5), au moins égal à celui de la surface de route équivalente.
-- **Proposé** : le prix est la somme du revêtement et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
+- **Proposé** : le prix est la somme du sol et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
 - **Effet** : aucun dans cette tranche. Le bonheur viendra plus tard.
 
 ### 6.5 Ce qui se fait maintenant, ce qui vient après
 
-- **S5 et S6** : les éléments, le format de recette, les ancrages avec leur emprise, un petit catalogue interne, l'achat et la pose.
-- **Ensuite** : l'éditeur des joueurs, puis le partage et la dérivation. Hors de cette tranche, comme le bonheur.
+- **S5 et S6** : les éléments, le format de recette, un petit catalogue interne, l'achat et la pose.
+- **Ensuite** : l'atelier des joueurs, dont l'essai du banc fixe déjà les gestes, puis le partage et la dérivation. Hors de cette tranche, comme le bonheur.
 
 ## 7. Conversion des routes existantes (alpha)
 

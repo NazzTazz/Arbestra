@@ -1,106 +1,152 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PLAZA_WALKER_RADIUS,
   plazaAnchorPosition,
-  plazaAnchors,
-  plazaAnchorCapacity,
+  plazaAnchorTiles,
+  plazaBlockers,
+  plazaClearance,
+  plazaElementSpan,
+  plazaEntrances,
+  plazaFloor,
   plazaHedges,
   plazaRecipeRefusal,
+  plazaRoutes,
   type PlazaAnchor,
+  type PlazaAnchorSpan,
   type PlazaElementKind,
   type PlazaRecipe,
   type PlazaSize,
 } from './plazas.js';
 
-const band = (column: number, row: number): PlazaAnchor => ({ at: 'band', column, row });
-const put = (kind: PlazaElementKind, anchor: PlazaAnchor, quarterTurns = 0) => ({ kind, anchor, quarterTurns });
-const recipe = (size: PlazaSize, ...elements: PlazaRecipe['elements']): PlazaRecipe => ({
+const put = (kind: PlazaElementKind, column: number, row: number, quarterTurns = 0): PlazaAnchor => ({
+  column,
+  row,
+  span: plazaElementSpan(kind),
+  element: { kind, quarterTurns },
+});
+const empty = (column: number, row: number, span: PlazaAnchorSpan = 1): PlazaAnchor => ({ column, row, span });
+const recipe = (size: PlazaSize, ...anchors: PlazaAnchor[]): PlazaRecipe => ({
   size,
-  surface: 'stone-1',
-  elements,
+  floor: plazaFloor(size, 'stone-1'),
+  anchors,
 });
 
 describe('squares', () => {
-  it('counts the anchors of the spec: 28 + 4 + 1, and 12 + 1 for the small one', () => {
-    const count = (size: PlazaSize, at: string) => plazaAnchors(size).filter((a) => a.at === at).length;
-    expect([count(3, 'band'), count(3, 'inner'), count(3, 'centre')]).toEqual([28, 4, 1]);
-    expect([count(2, 'band'), count(2, 'inner'), count(2, 'centre')]).toEqual([12, 0, 1]);
+  it('takes the smallest anchor for an element, and centres it on the square', () => {
+    expect([plazaElementSpan('fountain'), plazaElementSpan('bush-cube')]).toEqual([4, 1]);
+    expect(plazaAnchorPosition(3, put('fountain', 4, 4))).toEqual({ x: 0, y: 0 });
+    expect(plazaAnchorPosition(2, empty(3, 3, 2))).toEqual({ x: 0, y: 0 });
+    expect(plazaAnchorPosition(2, empty(0, 7))).toEqual({ x: -0.875, y: 0.875 });
   });
 
-  it.each([2, 3] as const)('keeps a %i × %i square open on its four sides with every anchor full', (size) => {
-    const step = 1 / 32,
-      half = size / 2,
-      side = size / step,
-      walker = 0.1;
-    // The widest square footprint each anchor may hold, grown by half a villager.
-    const blocks = plazaAnchors(size).map((a) => ({
-      ...plazaAnchorPosition(size, a),
-      reach: plazaAnchorCapacity(size, a)! / 2 + walker,
-    }));
-    const at = (index: number) => (index + 0.5) * step - half;
-    const free = (i: number, j: number) =>
-      i >= 0 &&
-      j >= 0 &&
-      i < side &&
-      j < side &&
-      blocks.every((b) => Math.abs(at(i) - b.x) >= b.reach || Math.abs(at(j) - b.y) >= b.reach);
-    const middle = side / 2,
-      seen = new Set([`${middle},0`]),
-      queue: Array<[number, number]> = [[middle, 0]];
-    expect(free(middle, 0)).toBe(true);
-    for (let next = queue.pop(); next; next = queue.pop())
-      for (const [dx, dy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ] as const) {
-        const [i, j] = [next[0] + dx, next[1] + dy];
-        if (seen.has(`${i},${j}`) || !free(i, j)) continue;
-        seen.add(`${i},${j}`);
-        queue.push([i, j]);
-      }
-    for (const exit of [`${middle},${side - 1}`, `0,${middle}`, `${side - 1},${middle}`])
-      expect(seen.has(exit)).toBe(true);
+  it('opens one cell in the middle of each side', () => {
+    expect(plazaEntrances(2)).toEqual([
+      [2, 3, 4, 5],
+      [23, 31, 39, 47],
+      [58, 59, 60, 61],
+      [16, 24, 32, 40],
+    ]);
+    expect(plazaEntrances(3)[0]).toEqual([4, 5, 6, 7]);
   });
 
-  it('refuses what an anchor cannot take', () => {
-    expect(plazaRecipeRefusal(recipe(3, put('fountain', { at: 'centre' }), put('bush-cube', band(0, 0))))).toBeNull();
-    expect(plazaRecipeRefusal(recipe(2, put('fountain', { at: 'centre' })))).toBe('ELEMENT_TOO_LARGE');
-    expect(plazaRecipeRefusal(recipe(3, put('fountain', band(0, 0))))).toBe('ELEMENT_TOO_LARGE');
-    // An entrance, the inside of the square, a slot of the larger square.
-    expect(plazaRecipeRefusal(recipe(3, put('brazier', band(4, 0))))).toBe('ANCHOR_MISSING');
-    expect(plazaRecipeRefusal(recipe(3, put('brazier', band(1, 1))))).toBe('ANCHOR_MISSING');
-    expect(plazaRecipeRefusal(recipe(2, put('brazier', band(11, 0))))).toBe('ANCHOR_MISSING');
-    expect(plazaRecipeRefusal(recipe(2, put('brazier', { at: 'inner', corner: 0 })))).toBe('ANCHOR_MISSING');
-    expect(plazaRecipeRefusal(recipe(3, put('brazier', band(0, 0)), put('bush-cube', band(0, 0))))).toBe(
-      'ANCHOR_OCCUPIED',
+  it('refuses what cannot stand where it is', () => {
+    expect(plazaRecipeRefusal(recipe(3, put('fountain', 4, 4), put('bush-cube', 0, 0), empty(9, 9)))).toBeNull();
+    expect(plazaRecipeRefusal(recipe(3, put('fountain', 9, 4)))).toBe('ANCHOR_OUTSIDE');
+    expect(plazaRecipeRefusal(recipe(2, empty(8, 0)))).toBe('ANCHOR_OUTSIDE');
+    expect(plazaRecipeRefusal(recipe(3, put('brazier', 5, 0)))).toBe('ENTRANCE_BLOCKED');
+    expect(plazaRecipeRefusal(recipe(3, put('fountain', 4, 4), put('brazier', 5, 5)))).toBe('ANCHOR_OVERLAP');
+    expect(plazaRecipeRefusal(recipe(3, { ...empty(0, 0, 2), element: { kind: 'fountain', quarterTurns: 0 } }))).toBe(
+      'ELEMENT_TOO_LARGE',
     );
+    // The fountain takes the whole way of the small square's middle, but not its edge.
+    expect(plazaRecipeRefusal(recipe(2, put('fountain', 2, 2)))).toBeNull();
+    expect(plazaRecipeRefusal({ ...recipe(3), floor: plazaFloor(2, 'earth') })).toBe('RECIPE_MALFORMED');
     expect(plazaRecipeRefusal({ ...recipe(3), model: 'place.glb' })).toBe('RECIPE_MALFORMED');
   });
 
+  it('names the anchor that closes the way, empty or not, and nothing before it', () => {
+    // A hedge around the entrance −y, one tile inside, closed by its last bush.
+    const ring = [3, 4, 5, 6, 7, 8].map((column) => put('bush-cube', column, 1)),
+      left = put('bush-cube', 3, 0),
+      right = put('bush-cube', 8, 0);
+    expect(plazaBlockers(recipe(3, ...ring, left))).toEqual([]);
+    expect(plazaBlockers(recipe(3, ...ring, left, right))).toEqual([7]);
+    // With both ends first, the last gap is closed before the corner is filled.
+    expect(plazaBlockers(recipe(3, right, left, ...ring))).toEqual([6]);
+    expect(plazaBlockers(recipe(3, ...ring, left, empty(8, 0)))).toEqual([7]);
+    expect(plazaRecipeRefusal(recipe(3, ...ring, left, right))).toBe('PASSAGE_BLOCKED');
+    // Two bushes touching by a corner leave no way between them.
+    const diagonal = [...ring.slice(0, 5), left, put('bush-cube', 8, 0)];
+    expect(plazaBlockers(recipe(3, ...diagonal))).toEqual([6]);
+  });
+
+  it('opens the square again once every blocker is taken away, whatever the filling', () => {
+    let closed = 0;
+    for (let seed = 1; seed <= 80; seed++) {
+      let state = seed;
+      const random = (n: number) => (state = (state * 16807) % 2147483647) % n,
+        entrances = new Set(plazaEntrances(3).flat()),
+        anchors = Array.from({ length: 144 }, (_, index) => index)
+          .filter((index) => !entrances.has(index) && random(10) < 4)
+          .map((index) => put(random(2) ? 'bush-cube' : 'bush-quarter', index % 12, Math.floor(index / 12), random(4))),
+        blockers = new Set(plazaBlockers(recipe(3, ...anchors)));
+      if (blockers.size) closed++;
+      expect(plazaRecipeRefusal(recipe(3, ...anchors.filter((_, index) => !blockers.has(index))))).toBeNull();
+      // Every bush has a shape too.
+      expect(plazaHedges(recipe(3, ...anchors))).toHaveLength(anchors.length);
+    }
+    expect(closed).toBeGreaterThan(10);
+  });
+
+  it('crosses straight, bends around what is in the way, and runs into what closes it', () => {
+    expect(plazaRoutes(recipe(3, put('bush-cube', 0, 0)))).toEqual([
+      [
+        { x: -1.5, y: 0 },
+        { x: 1.5, y: 0 },
+      ],
+      [
+        { x: 0, y: -1.5 },
+        { x: 0, y: 1.5 },
+      ],
+    ]);
+    const fountain = put('fountain', 4, 4),
+      covered = new Set(plazaAnchorTiles(3, fountain)),
+      routes = plazaRoutes(recipe(3, fountain));
+    for (const [route, end] of [
+      [routes[0], { x: 1.5, y: 0 }],
+      [routes[1], { x: 0, y: 1.5 }],
+    ] as const) {
+      expect(route.at(-1)).toEqual(end);
+      expect(route.length).toBeGreaterThan(10);
+      route.forEach((point, i) => {
+        expect(plazaClearance(3, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+        // Curved: no step turns sharply.
+        const [a, b] = [route[i - 1], route[i + 1]];
+        if (!a || !b) return;
+        const turn = Math.atan2(b.y - point.y, b.x - point.x) - Math.atan2(point.y - a.y, point.x - a.x);
+        expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))).toBeLessThan(0.35);
+      });
+    }
+    // A wall across the square: the way is drawn through the bush that closed it.
+    const wall = Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 5)).filter(
+      (anchor) => anchor.column !== 0 && anchor.column !== 11,
+    );
+    const closed = recipe(3, ...wall, put('bush-cube', 0, 3), put('bush-cube', 1, 4), put('bush-cube', 11, 3));
+    expect(plazaRoutes(closed)[1].at(-1)).toEqual({ x: 0, y: 1.5 });
+  });
+
   it('joins the hedge of a corner, and leaves a brazier or a round bush out of it', () => {
-    const corner = [put('bush-quarter', band(0, 0), 2), put('bush-cube', band(1, 0)), put('bush-cube', band(2, 0))];
+    const corner = [put('bush-quarter', 0, 0, 2), put('bush-cube', 1, 0), put('bush-cube', 2, 0)];
     expect(plazaHedges(recipe(3, ...corner)).map((p) => [p.shape, p.quarterTurns])).toEqual([
       // Joined towards +x only: base side 2 turned twice.
       ['quart-bout-a', 2],
       ['cube-droit', 0],
       ['cube-bout', 2],
     ]);
-    const broken = [put('bush-cube', band(0, 0)), put('brazier', band(1, 0)), put('bush-round', band(0, 1))];
+    const broken = [put('bush-cube', 0, 0), put('brazier', 1, 0), put('bush-round', 0, 1)];
     expect(plazaHedges(recipe(3, ...broken)).map((p) => p.shape)).toEqual(['cube-seul']);
     // The round side of a quarter never joins.
-    const turned = [put('bush-quarter', band(0, 0), 0), put('bush-cube', band(1, 0))];
+    const turned = [put('bush-quarter', 0, 0, 0), put('bush-cube', 1, 0)];
     expect(plazaHedges(recipe(3, ...turned)).map((p) => p.shape)).toEqual(['quart-seul', 'cube-seul']);
-  });
-
-  it('finds a shape for every bush, whatever the filling', () => {
-    for (let seed = 1; seed <= 60; seed++) {
-      let state = seed;
-      const random = (n: number) => (state = (state * 16807) % 2147483647) % n;
-      const elements = plazaAnchors(3)
-        .filter((a) => a.at === 'band' && random(4))
-        .map((a) => put(random(2) ? 'bush-cube' : 'bush-quarter', a, random(4)));
-      expect(plazaHedges(recipe(3, ...elements))).toHaveLength(elements.length);
-    }
   });
 });
