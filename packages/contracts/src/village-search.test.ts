@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildingAccesses } from './building-access.js';
 import { emptyInfrastructure } from './infrastructure.js';
+import { pathPassageIntersectsBox } from './path-obstacles.js';
 import { canWalkSpawnSegment } from './spawn-access.js';
 import { travelDuration, type TravelCell, type TravelGround, type TravelNetworkState } from './travel-paths.js';
 import { planVillageLeg, planVillageRoute, searchVillagePath, villageSearchBound } from './village-search.js';
@@ -201,6 +202,40 @@ describe('village search on cells, eight directions (R1)', () => {
       sample: () => ({ elevation: 0, dry: false, blocked: false }),
     };
     expect(searchVillagePath(s, c(10, 4), flooded).kind).toBe('unreachable');
+  });
+  it('never slips between two accessories that touch, and passes through a gap of a quarter cell', () => {
+    // A pass three cells wide, x from 17 to 23, closed by a row of accessories a quarter of a cell apart; no way round by the seam.
+    const pass = (x: number, y: number) => (x > 17 && x < 23 && Math.abs(y - 10) >= 1.5) || (x > 40 && x < 44),
+      cross = (columns: number[], gap?: number) => {
+        const id = `row-${columns.join('-')}-${gap}`,
+          s = village(id),
+          field = ground(id, pass);
+        s.infrastructure!.equipment = columns.flatMap((column) =>
+          Array.from({ length: 12 }, (_, row) => row)
+            .filter((row) => row !== gap)
+            .map((row) => ({
+              id: `${column}:${row}`,
+              quarterTurns: 0 as const,
+              version: 1 as const,
+              x: 160 + column,
+              y: 69 + 2 * row,
+            })),
+        );
+        return { outcome: searchVillagePath(s, c(30, 10), field), equipment: s.infrastructure!.equipment, s, field };
+      };
+    // A shoulder may touch the corner of an accessory, never enter it.
+    const side = 0.125 - 1e-6;
+    // Odd eighths, like the tiles of a square; even ones, like the braziers of a road.
+    for (const column of [-5, -3, -1, 0, 4]) {
+      expect(cross([column]).outcome.kind).toBe('unreachable');
+      for (let gap = 0; gap < 12; gap++) {
+        const { outcome, equipment, s, field } = cross([column], gap),
+          path = found(outcome);
+        walkable(path, field);
+        for (const e of equipment)
+          expect(pathPassageIntersectsBox(path, c(e.x / 8, e.y / 8), side, side, s.world)).toBe(false);
+      }
+    }
   });
   it('crosses the torus seam', () => {
     const s = village('seam', c(1, 10)),
