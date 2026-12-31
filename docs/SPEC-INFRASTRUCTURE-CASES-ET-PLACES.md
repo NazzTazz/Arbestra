@@ -196,6 +196,9 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 
 **Validé le 31 décembre** : les joueurs dessinent leurs places dans un atelier : sols au pinceau, calque des ancrages, accessoires, villageois qui circulent.
 
+- **Objectif (Tristan, 31 décembre)** : l'atelier reste fluide sur un PC personnel ordinaire. Les trajets ne se calculent qu'à une modification de la place, jamais à chaque image ; ce calcul est encore à alléger.
+- **Envisagé** : l'atelier s'ouvre dans une fenêtre par-dessus le jeu. **Proposé** : le rendu du village est alors en pause, pour ne pas dessiner deux scènes 3D à la fois.
+
 **État (31 décembre)** : le format, les refus, la règle de passage, les trajets et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un premier essai à manipuler est dans le banc de développement ([places.ts](../apps/world-web/bench/places.ts), `/bench/places.html`). Rien n'est encore enregistré, achetable ni posable en jeu, et le serveur n'appelle pas encore la règle. À vérifier avant la pose en jeu : la navigation du village accepte-t-elle un passage d'un seul carreau ?
 
 ### 6.3 Partager et dériver
