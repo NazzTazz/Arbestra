@@ -2,7 +2,20 @@
 
 Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de la plus récente à la plus ancienne. Chaque version couvre les commits depuis le tag alpha précédent ; la première (alpha-2026.10.16.1) regroupe l'historique antérieur, soit le socle de l'alpha.
 
-Mis à jour le 30 décembre 2026.
+Mis à jour le 31 décembre 2026.
+
+## alpha-2026.12.31.1 — 31 décembre 2026
+
+- **Hôtel de ville** : il devient une maison commune au toit bleu, aux deux niveaux, avec un porche et des bancs. Au niveau 2, l'étage et l'horloge. Son chantier est refait ; coûts et durée ne changent pas.
+- **Explorer la zone** : la fiche de la fumée est plus courte, et ce bouton remplace « Suivre la fumée ».
+- **Sac du cartographe** : on choisit seulement la ressource offerte, ou rien. Il emporte 200 unités et 20 carottes de route.
+- **Départ au réveil** : si aucun cartographe n'est disponible, l'ordre est enregistré et part dès que l'un d'eux est réveillé et libre. L'université dit quand, et permet d'annuler.
+- **Vue région** : la carte suit le pointeur, et des chevrons sur les quatre bords la font défiler.
+- **Chantiers** : plus aucune pièce en l'air pendant les travaux des maisons, de la scierie et du tailleur de pierre.
+- **Images des ressources** : elles s'affichent tout de suite, sans « Aperçu en attente ».
+- **Onglet** : un œil de chat sert d'icône au jeu.
+- **Connu** : il reste une saccade d'environ une demi-seconde peu après l'arrivée au village, sur une machine modeste. Un onglet ouvert avant la mise à jour doit être rechargé pour annuler un départ en attente.
+- *Technique :* sans migration.
 
 ## alpha-2026.12.30.1 — 30 décembre 2026
 
