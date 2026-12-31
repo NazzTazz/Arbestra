@@ -1036,6 +1036,7 @@ export class VillageWorkers {
         waitingSince: null,
         startAt,
         done: false,
+        stroller: Boolean(m.leisure),
       };
     const person: Person = {
       root,
@@ -2550,8 +2551,9 @@ export class VillageWorkers {
     if (w.fellerAt === null && feller && this.#workingAtPost(feller, g)) w.fellerAt = t;
     // A fall already due when the site was first shown is never waited for (F5).
     const planned = woodPlannedFall(duration),
-      // A trunk already lying is cut up from the start, with no fall.
-      fallAt = w.tree && w.tree.lying > 0 ? -10 : seenFrom >= planned ? planned : woodFallAt(duration, w.fellerAt);
+      // A trunk already lying is cut up from the start of the work: it lies during the whole walk, however long.
+      fallAt =
+        w.tree && w.tree.lying > 0 ? -Infinity : seenFrom >= planned ? planned : woodFallAt(duration, w.fellerAt);
     const site = woodSite(duration, t, fallAt, seenFrom);
     const debug = this.#woodPlans.get(g.mission.id);
     if (debug) {

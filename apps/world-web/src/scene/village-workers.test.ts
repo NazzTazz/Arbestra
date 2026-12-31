@@ -1932,6 +1932,28 @@ it('wood site: cuts up a trunk already lying without a fall and only by the lot 
   }
 });
 
+// Staging, 31 December: a team more than 10 s away stood the trunk up again, then let it fall.
+it('wood site: a trunk already lying stays down and whole during a long walk', () => {
+  const grove = groveTree(0.8),
+    f = fixture(() => true, grove.hooks),
+    state = woodTeam('far', 4, 40);
+  Object.assign(state.village.extractions[0]!, {
+    transportMs: 40_000,
+    completesAt: new Date(epoch + 144_000).toISOString(),
+  });
+  try {
+    f.view.sync(state, epoch);
+    for (let t = 0; t < 40_000; t += 500) {
+      f.view.animate(epoch + t, true);
+      expect(trunk(f, 'far')?.isEnabled(true)).toBe(true);
+      expect(tilt(f, 'far'), `${t} ms`).toBeCloseTo(Math.PI / 2);
+      expect(trunk(f, 'far')!.scaling.y).toBeCloseTo(0.8);
+    }
+  } finally {
+    f.dispose();
+  }
+});
+
 it('wood site: shows the tree already down after a reload past its fall, and releases it after the lot', () => {
   const grove = groveTree(),
     f = fixture(() => true, grove.hooks);
