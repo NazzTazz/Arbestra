@@ -5,6 +5,7 @@ import { devToolsEnabled } from './dev/dev-tools';
 import { registerMeasureHost } from './dev/measure-runner';
 import { useExpeditions } from './ui/use-expeditions';
 import { cartographerOffer, smokeOffer, wayText, departureNews, returnNews } from './ui/cartographer';
+import { plotStock } from './ui/harvest-forecast';
 import { useHarvestTool } from './ui/use-harvest-tool';
 import { automaticRouteDrawer, reconcileVillageSnapshot } from '@arbestra/contracts';
 import { HarvestFeedbackLayer } from './ui/HarvestFeedback';
@@ -148,18 +149,7 @@ const NO_PENDING_HARVESTS: Cell[] = [];
 const NO_PENDING_TREES: Array<{ featureId: string; treeIndex: number | null }> = [];
 
 function gardenReady(garden: Garden, serverNow: number): number {
-  return garden.plots.reduce(
-    (sum, plot) =>
-      sum +
-      Math.floor(
-        Math.min(
-          plot.capacity,
-          plot.storedCarrots +
-            (plot.productionPerHour * Math.max(0, serverNow - Date.parse(plot.productionUpdatedAt))) / 3_600_000,
-        ),
-      ),
-    0,
-  );
+  return garden.plots.reduce((sum, plot) => sum + plotStock(plot, serverNow), 0);
 }
 
 function storedFlag(key: string): boolean {
