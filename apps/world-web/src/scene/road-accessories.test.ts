@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { gunzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
@@ -108,4 +110,34 @@ it('hides what stands on an unpublished ground, and everything outside the villa
     expect(leaves!.isEnabled()).toBe(false);
     accessories.visible(true);
     expect(leaves!.isEnabled()).toBe(true);
+  }));
+
+it('lets go of what forty edits replaced', () =>
+  village(async (accessories, scene) => {
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc') as () => void,
+      space = new WorldSpace(64, 64, { cellX: 0, cellY: 0 }),
+      kinds = ['bush-cube', 'planter-low', 'bench', 'bush-round'] as const,
+      replaced: WeakRef<object>[] = [];
+    // Two hundred accessories, one of them changed each time: built here so that the test keeps none of them.
+    const edit = (i: number) => {
+      const views = Array.from({ length: 200 }, (_, k) => view(k, kinds[(k === i ? k + 1 : k) % 4]!));
+      accessories.update(views, space, () => 1, 'a');
+      if (accessories.count) replaced.push(new WeakRef(views), new WeakRef(accessories.meshesOf(`${i}:4`)[0]!));
+    };
+    edit(0);
+    await loaded();
+    edit(0);
+    const meshes = scene.meshes.length;
+    for (let i = 1; i <= 40; i++) edit(i);
+    // References made in the current turn of the event loop are kept until it ends; disposed meshes
+    // need a second pass.
+    for (let pass = 0; pass < 2; pass++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      collect();
+    }
+    expect(scene.meshes.length).toBe(meshes);
+    // Of some eighty replaced lists and meshes, the engine may still hold the last one it touched.
+    expect(replaced.length).toBeGreaterThan(80);
+    expect(replaced.slice(0, -2).filter((ref) => ref.deref()).length).toBeLessThan(3);
   }));
