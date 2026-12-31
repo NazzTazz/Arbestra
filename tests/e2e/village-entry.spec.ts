@@ -1,16 +1,23 @@
 import { expect, test } from '@playwright/test';
+import { showView } from './world-interactions';
 
-test('entre directement dans le village et ne rejoue pas le survol après rechargement', async ({ page }) => {
+// The other specs go straight to the village (playwright.config.ts).
+test.use({ storageState: { cookies: [], origins: [] } });
+
+test('l’entrée du village se joue une fois après le chargement, jamais au retour de Régions', async ({ page }) => {
   test.setTimeout(180000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
-    const intro = { seen: false };
-    Object.assign(window, { entryIntro: intro });
+    const entry = { played: 0, flown: false };
+    Object.assign(window, { villageEntry: entry });
+    let shown = false;
     new MutationObserver(() => {
       const canvas = document.querySelector<HTMLElement>('[data-testid="village-canvas"]');
-      if (canvas?.dataset.flyover || canvas?.dataset.viewMode === 'world' || document.querySelector('.village-arrival'))
-        intro.seen = true;
+      if (canvas?.dataset.flyover || canvas?.dataset.viewMode === 'world') entry.flown = true;
+      const now = !!document.querySelector('.village-arrival');
+      if (now && !shown) entry.played++;
+      shown = now;
     }).observe(document, {
       subtree: true,
       childList: true,
@@ -23,19 +30,21 @@ test('entre directement dans le village et ne rejoue pas le survol après rechar
   await page.getByLabel('Mot de passe').fill('arbestra');
   await page.getByRole('button', { name: 'Se connecter' }).click();
   const href = await page.getByRole('link', { name: /Monde de l'Aube/ }).getAttribute('href');
-  const world = new URL(href!, page.url());
-  world.searchParams.set('terrainPerf', '1');
-  await page.goto(world.href);
-  for (let visit = 0; visit < 2; visit++) {
-    if (visit) await page.reload();
-    const canvas = page.getByTestId('village-canvas');
-    await expect(canvas).toHaveAttribute('data-terrain-streaming', /"frameP95"/, { timeout: 60000 });
-    await page.waitForTimeout(3000);
-    await expect(canvas).toHaveAttribute('data-view-mode', 'village');
-    await expect(page.getByRole('button', { name: 'Passer', exact: true })).toHaveCount(0);
-    expect(await page.evaluate(() => (window as unknown as { entryIntro: { seen: boolean } }).entryIntro.seen)).toBe(
-      false,
-    );
-  }
+  await page.goto(new URL(href!, page.url()).href);
+
+  const canvas = page.getByTestId('village-canvas');
+  const arrival = page.locator('.village-arrival');
+  await expect(arrival).toBeVisible({ timeout: 90_000 });
+  await expect(canvas).toHaveAttribute('data-initial-load', 'ready');
+  await expect(arrival).toHaveCount(0, { timeout: 30_000 });
+  await expect(canvas).toHaveAttribute('data-view-mode', 'village');
+
+  await showView(canvas, 'region');
+  await showView(canvas, 'village');
+  await page.waitForTimeout(1500);
+  await expect(canvas).toHaveAttribute('data-view-mode', 'village');
+  expect(
+    await page.evaluate(() => (window as unknown as { villageEntry: { played: number; flown: boolean } }).villageEntry),
+  ).toEqual({ played: 1, flown: false });
   expect(errors).toEqual([]);
 });
