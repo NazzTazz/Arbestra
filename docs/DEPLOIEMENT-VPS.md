@@ -1,5 +1,7 @@
 # Déploiements natifs OVH : alpha et staging
 
+**31 décembre 2026 — scies des chantiers et gains qui suivent le geste, staging seul :** `staging-2026.12.31.5` (commit `4edf685`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53034507925)). Aucune nouvelle migration. Contrôles publics verts en staging et en alpha. L'alpha n'a pas été touchée.
+
 **31 décembre 2026 — tronc couché et équipes prioritaires, staging seul :** `staging-2026.12.31.4` (commit `86f0b7a`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53025511327)). Aucune nouvelle migration. Contrôles publics verts en staging et en alpha. L'alpha n'a pas été touchée.
 
 **31 décembre 2026 — trajets entre accessoires, staging seul :** `staging-2026.12.31.3` (commit `85053c8`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53011079633)). Aucune nouvelle migration. Trois services actifs, contrôles publics verts en [staging](https://github.com/NazzTazz/Arbestra/actions/runs/53012305197) et en [alpha](https://github.com/NazzTazz/Arbestra/actions/runs/53012312115). L'alpha n'a pas été touchée.
