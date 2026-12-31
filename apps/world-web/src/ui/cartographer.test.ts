@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { DepositDetails, ExpeditionReceipt, ScienceState, VillageState } from '@arbestra/contracts';
 import {
+  cartographerCrew,
   cartographerOffer,
   countdown,
+  crewText,
   departureLines,
   departureNews,
   followsSmoke,
@@ -13,6 +15,7 @@ import {
   smokeOffer,
   type CartographerOffer,
   type Departure,
+  waitingDepartures,
   wayText,
 } from './cartographer';
 import { DepositPanel } from './PlayerPanels';
@@ -139,12 +142,50 @@ describe('what the sheet of a resource offers', () => {
   it('says that the cartographers are away or asleep, and sends the one who is free', () => {
     const away = cohort({ activity: 'working', assignmentId: 'a9' }),
       asleep = cohort({ id: 'c2', activity: 'resting' });
-    expect(offer(view(2, [away, asleep]))).toEqual({
-      kind: 'missing',
-      message: 'Vos cartographes sont en mission ou se reposent.',
-      university: false,
+    expect(offer(view(2, [away, asleep]))).toMatchObject({
+      kind: 'ready',
+      later: 'Aucun cartographe n’est libre. Il partira dès que l’un d’eux sera libre.',
     });
-    expect(offer(view(2, [away, asleep, cohort({ id: 'c3' })])).kind).toBe('ready');
+    expect(offer(view(2, [away, { ...asleep, wakesAt: at(7200) }]))).toMatchObject({
+      later: 'Aucun cartographe n’est libre. Il partira dès qu’un cartographe se réveille, dans 2 h au plus.',
+    });
+    expect(offer(view(2, [away, asleep, cohort({ id: 'c3' })]))).not.toHaveProperty('later');
+  });
+  it('tells the order that waits, which its player may withdraw, one waking for each', () => {
+    const state = view(2, [
+        cohort({ activity: 'resting', wakesAt: at(7200) }),
+        cohort({ id: 'c2', activity: 'resting', wakesAt: at(1800) }),
+      ]),
+      first = { receipt: receipt({ waiting: true }) },
+      second = { receipt: receipt({ waiting: true, commandId: 'e2', receivedAt: at(5), requestedTarget: halfway }) },
+      third = { receipt: receipt({ waiting: true, commandId: 'e3', receivedAt: at(9), requestedTarget: halfway }) };
+    expect(offer(state, true, [first])).toEqual({
+      kind: 'engaged',
+      message: 'Départ enregistré · dès qu’un cartographe se réveille, dans 30 min au plus.',
+      cancel: 'e1',
+    });
+    expect(waitingDepartures(state, [third, second, first], NOW)).toEqual([
+      { commandId: 'e1', when: 'dès qu’un cartographe se réveille, dans 30 min au plus' },
+      { commandId: 'e2', when: 'dès qu’un cartographe se réveille, dans 2 h au plus' },
+      { commandId: 'e3', when: 'dès que l’un d’eux sera libre' },
+    ]);
+    expect(departureLines([first], NOW)).toEqual([]);
+  });
+  it('counts who is ready, asleep, away, at work, and in the other villages', () => {
+    const crew = cartographerCrew(
+      view(2, [
+        cohort(),
+        cohort({ activity: 'resting', wakesAt: at(3000) }),
+        cohort({ activity: 'resting', wakesAt: at(9000) }),
+        cohort({ activity: 'working', assignmentId: 'a', assignmentKind: 'science' }),
+        cohort({ activity: 'working', assignmentId: 'b', assignmentKind: 'garden' }),
+        cohort({ cartographer: false }),
+      ]),
+      NOW,
+    );
+    expect(crewText(crew, 7)).toBe(
+      '1 prêt · 2 endormis, réveil dans 50 min · 1 en mission · 1 au travail · 2 dans vos autres villages',
+    );
   });
   it('offers nothing to click while a mission to this place is prepared or on its way', () => {
     const preparing = { kind: 'engaged', message: 'Le cartographe prépare son départ…' };
@@ -193,6 +234,23 @@ describe('what is announced wherever the player is', () => {
       { message: 'Cartographe parti · retour dans 4 min', tone: 'default' },
     ]);
     expect(departureNews(waiting, [{ receipt: admitted() }], NOW)).toEqual([]);
+  });
+  it('says once that an order is kept, then that it left; withdrawn by its player, it is not news', () => {
+    const waiting = new Set<string>(),
+      kept = [{ receipt: receipt({ waiting: true }) }];
+    departureNews(waiting, [{ intent: { commandId: 'e1', target } }], NOW);
+    expect(departureNews(waiting, kept, NOW)).toEqual([
+      { message: 'Départ enregistré : un cartographe partira dès qu’il sera libre.', tone: 'default' },
+    ]);
+    expect(departureNews(waiting, kept, NOW)).toEqual([]);
+    expect(departureNews(waiting, [{ receipt: receipt() }], NOW)).toEqual([]);
+    expect(departureNews(waiting, [{ receipt: admitted() }], NOW)).toHaveLength(1);
+    // Already kept when the page loads: old news.
+    const reloaded = new Set<string>();
+    expect(departureNews(reloaded, kept, NOW)).toEqual([]);
+    const withdrawn = receipt({ status: 'rejected', code: 'EXPEDITION_CANCELLED', message: 'Départ annulé.' });
+    expect(departureNews(reloaded, [{ receipt: withdrawn }], NOW)).toEqual([]);
+    expect(departureLines([{ receipt: withdrawn }], NOW)).toEqual([]);
   });
   it('calls neither cut short nor missed a mission that ends beside the building touched', () => {
     const beside = { ...admitted({ cellX: target.cellX + 1, cellY: target.cellY }), besideTarget: true as const };
@@ -285,7 +343,10 @@ describe('the sheet', () => {
     expect(missing).toContain('Il faut Géographie 2');
     expect(missing).toContain('Ouvrir l’Université</button>');
     expect(missing).not.toContain('Envoyer un cartographe</button>');
-    expect(sheet(offer(view(2, [cohort({ activity: 'resting' })])))).not.toContain('<button');
+    const later = offer(view(2, [cohort({ activity: 'resting' })]));
+    expect(sheet(later)).toContain('Il partira dès que l’un d’eux sera libre.');
+    expect(sheet(later)).toContain('Envoyer un cartographe</button>');
+    expect(sheet({ kind: 'engaged', message: 'Départ enregistré.', cancel: 'e1' })).toContain('Annuler ce départ');
   });
   it('of a resource too far away offers its survey; protected or closed in, it keeps its refusal', () => {
     const open = sheet(offer(view(1), false), far);
@@ -322,6 +383,7 @@ describe('the University', () => {
         serverNow: NOW,
         error: null,
         onSend: () => {},
+        onCancel: () => {},
         onCommand: () => {},
         onClose: () => {},
       }),
@@ -364,6 +426,11 @@ describe('departureLines', () => {
       'Le dernier.',
     ]);
     expect(departureLines([refused(-601, 'Trop ancien.')], NOW)).toEqual([]);
+    // It had waited for a cartographer all night: its player was away.
+    const late = refused(-30_000, 'Au matin.');
+    expect(
+      departureLines([{ receipt: { ...late.receipt, answeredAt: at(-20_000) } as ExpeditionReceipt }], NOW),
+    ).toEqual(['Au matin.']);
     expect(departureLines([refused(-10, 'Oublié.'), { receipt: admitted() }], NOW)).toEqual([]);
     expect(departureLines([{ intent: { commandId: 'e1', target }, message: 'Refus immédiat.' }], NOW)).toEqual([
       'Refus immédiat.',

@@ -1,8 +1,9 @@
 import type { ExpeditionIntent, ExpeditionReceipt } from '@arbestra/contracts';
+/** An expedition order, or the withdrawal of one. */
 export async function sendExpedition(
   slug: string,
   villageId: string,
-  intent: ExpeditionIntent,
+  intent: ExpeditionIntent | { action: 'cancel'; commandId: string },
 ): Promise<ExpeditionReceipt> {
   return parseResponse(
     await fetch('/api/worlds/' + encodeURIComponent(slug) + '/villages/' + encodeURIComponent(villageId) + '/science', {

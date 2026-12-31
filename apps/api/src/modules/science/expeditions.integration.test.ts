@@ -12,6 +12,8 @@ import { testDatabaseUrl } from '../../database/test-environment.js';
 import { migrateToLatest } from '../../database/migrate.js';
 import {
   receiveExpedition,
+  cancelExpedition,
+  resumeExpeditions,
   acquireExpedition,
   finaliseExpedition,
   renewExpeditionLease,
@@ -19,6 +21,7 @@ import {
   ExpeditionCoordinator,
   explorationGoals,
 } from './expeditions.js';
+import { eligibleWorkers, projectCohorts } from '../population/work.js';
 import { scienceCommand, completeScienceAt } from './service.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
 import { NavigationCompute } from '../navigation/compute.js';
@@ -233,6 +236,7 @@ beforeEach(async () => {
       energyProgress: 0,
       energyUpdatedAt: new Date(),
       restingSince: null,
+      restBuildingId: null,
       scienceActivityId: null,
     })
     .where('worldId', '=', world)
@@ -689,6 +693,127 @@ describe.sequential('durable FIFO expedition admission on a private world', () =
     expect((await readExpeditionReceipts(db, account, slug, village))[0]).toMatchObject({
       status: 'rejected',
       code: 'CARTOGRAPHERS_UNAVAILABLE',
+    });
+  });
+  describe('an order given while no cartographer is awake', () => {
+    const receiptOf = async (r: ExpeditionIntent) =>
+      (await readExpeditionReceipts(db, account, slug, village, [r.commandId]))[0]!;
+    const asleep = (since = Date.now()) =>
+      db
+        .updateTable('populationCohorts')
+        .set({
+          activity: 'resting',
+          energy: 0,
+          energyProgress: 0,
+          energyUpdatedAt: new Date(since),
+          restingSince: new Date(since),
+        })
+        .where('id', '=', cohort)
+        .execute();
+    const order = (x?: number): ExpeditionIntent => ({ ...request(x), restOnTheWay: true });
+    /** One turn of the coordinator for this village. */
+    const turn = async () => {
+      await resumeExpeditions(db);
+      const claim = await acquireExpedition(db);
+      if (claim) await finaliseExpedition(db, claim, await prepare(claim));
+      return claim?.commandId;
+    };
+    const idleCohort = () =>
+      db.transaction().execute(async (tx) => {
+        const cohorts = await projectCohorts(tx, world, village, new Date());
+        return { work: eligibleWorkers(cohorts, 1000).length, expedition: eligibleWorkers(cohorts, 0, true).length };
+      });
+
+    it('waits without expiring, then leaves with the first one awake, the oldest order first', async () => {
+      await asleep();
+      const first = order(),
+        second = order(50);
+      await send(first);
+      await send(second);
+      expect([await turn(), await turn()]).toEqual([first.commandId, second.commandId]);
+      for (const r of [first, second]) expect(await receiptOf(r)).toMatchObject({ status: 'pending', waiting: true });
+      await db
+        .updateTable('expeditionSubmissions')
+        .set({ expiresAt: new Date(0) })
+        .where('worldId', '=', world)
+        .execute();
+      await expireExpeditions(db);
+      expect(await turn()).toBeUndefined();
+      expect(await receiptOf(first)).toMatchObject({ status: 'pending', waiting: true });
+      // Awake: the task of the village's energy writes it, here the test does.
+      await db
+        .updateTable('populationCohorts')
+        .set({ activity: 'idle', energy: 10, energyUpdatedAt: new Date(), restingSince: null, restBuildingId: null })
+        .where('id', '=', cohort)
+        .execute();
+      // Kept for the expedition: a worksite does not take it in between.
+      expect(await idleCohort()).toEqual({ work: 0, expedition: 1 });
+      expect(await turn()).toBe(first.commandId);
+      expect(await receiptOf(first)).toMatchObject({ status: 'admitted' });
+      expect(await turn()).toBeUndefined();
+      expect(await receiptOf(second)).toMatchObject({ status: 'pending', waiting: true });
+    });
+    it('does not resume on a sleeper the table still shows awake, and makes sure its waking is told', async () => {
+      await db
+        .updateTable('populationCohorts')
+        .set({ energy: 0, energyProgress: 1, energyUpdatedAt: new Date(Date.now() - 60_000) })
+        .where('id', '=', cohort)
+        .execute();
+      const r = order();
+      await send(r);
+      expect(await turn()).toBe(r.commandId);
+      expect(await receiptOf(r)).toMatchObject({ status: 'pending', waiting: true });
+      expect(await turn()).toBeUndefined();
+      const wake = await db
+        .selectFrom('scheduledTasks')
+        .select('dueAt')
+        .where('worldId', '=', world)
+        .where('taskType', '=', 'population.energy')
+        .where('completedAt', 'is', null)
+        .execute();
+      expect(wake.some((t) => t.dueAt.getTime() - Date.now() > 4 * 3_600_000)).toBe(true);
+    });
+    it('is withdrawn once, by its player only, and frees the cartographer', async () => {
+      await asleep();
+      const r = order();
+      await send(r);
+      await turn();
+      const command = { action: 'cancel', commandId: r.commandId },
+        ask = (payload: object) =>
+          app.inject({
+            method: 'POST',
+            url: '/api/worlds/' + slug + '/villages/' + village + '/science',
+            headers: { cookie: 'arbestra_session=' + token },
+            payload,
+          });
+      expect((await ask({ ...command, commandId: randomUUID() })).statusCode).toBe(404);
+      await expect(cancelExpedition(db, randomUUID(), slug, village, r.commandId)).rejects.toMatchObject({
+        statusCode: 404,
+      });
+      const answer = await ask(command);
+      expect(answer.statusCode).toBe(200);
+      expect(answer.json()).toMatchObject({ status: 'rejected', code: 'EXPEDITION_CANCELLED' });
+      expect((await ask(command)).json()).toEqual(answer.json());
+      await db
+        .updateTable('populationCohorts')
+        .set({ activity: 'idle', energy: 10, energyUpdatedAt: new Date(), restingSince: null, restBuildingId: null })
+        .where('id', '=', cohort)
+        .execute();
+      expect(await turn()).toBeUndefined();
+      expect(await idleCohort()).toEqual({ work: 1, expedition: 1 });
+    });
+    it('withdrawn during its preparation, does not leave; already gone, it says so', async () => {
+      const r = order();
+      await send(r);
+      const claim = (await acquireExpedition(db))!,
+        prepared = await prepare(claim);
+      await cancelExpedition(db, account, slug, village, r.commandId);
+      await finaliseExpedition(db, claim, prepared);
+      expect(await receiptOf(r)).toMatchObject({ status: 'rejected', code: 'EXPEDITION_CANCELLED' });
+      const gone = order();
+      await send(gone);
+      await turn();
+      expect(await cancelExpedition(db, account, slug, village, gone.commandId)).toMatchObject({ status: 'admitted' });
     });
   });
   it('excludes a physical writer until final admission commits, with observed PostgreSQL waiting', async () => {

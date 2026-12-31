@@ -15,6 +15,7 @@ import type { Database } from '../../database/schema.js';
 import { HttpError } from '../../errors.js';
 import { ownedVillage } from '../villages/service.js';
 import { beginVillageEconomy } from '../villages/reconcile-economy.js';
+import { reconcileRestHousing } from '../population/work.js';
 import { levelsFor, lockScience, scienceCommand } from './service.js';
 import { SMOKE_BUDGET_SECONDS, SMOKE_REACH, loseSmoke, smokeOf, type SmokeSource } from './smoke.js';
 import { luggageOf } from './visits.js';
@@ -31,6 +32,8 @@ import type { WorkBell } from '../villages/sync-v2-wakeups.js';
 import { normalizeCell } from '../worlds/coordinates.js';
 type Submission = Selectable<Database['expeditionSubmissions']>;
 const isPending = (row: Submission) => row.receipt.status === 'pending';
+/** Waits for a cartographer: neither prepared nor expired meanwhile. */
+const isWaiting = sql<boolean>`receipt->>'waiting' is not null`;
 const base = (r: Submission) => ({
   kind: 'expedition-receipt' as const,
   commandId: r.commandId,
@@ -45,6 +48,7 @@ const terminal = (r: Submission, status: 'failed' | 'rejected', code: string, me
   status,
   code,
   message,
+  answeredAt: new Date().toISOString(),
 });
 async function store(tx: Transaction<Database>, row: Submission, receipt: ExpeditionReceipt) {
   await tx
@@ -133,7 +137,7 @@ export async function receiveExpedition(
     const counts = await sql<{
       total: string;
       local: string;
-    }>`select count(*)::text total,count(*) filter(where village_id=${villageId} and world_id=${v.worldId})::text local from expedition_submissions where receipt->>'status'='pending'`.execute(
+    }>`select count(*) filter(where not (${isWaiting}))::text total,count(*) filter(where village_id=${villageId} and world_id=${v.worldId})::text local from expedition_submissions where receipt->>'status'='pending'`.execute(
       tx,
     );
     if (Number(counts.rows[0]!.total) >= 64 || Number(counts.rows[0]!.local) >= 4)
@@ -163,12 +167,82 @@ export async function receiveExpedition(
     return receipt;
   });
 }
+/** Withdraws an order that has not left; one that has is told as it is. The row alone is locked: a
+ * preparation takes it before the village. */
+export async function cancelExpedition(
+  db: Kysely<Database>,
+  accountId: string,
+  slug: string,
+  villageId: string,
+  commandId: string,
+): Promise<ExpeditionReceipt> {
+  return spatialTransaction(db, async (tx) => {
+    const village = await ownedVillage(tx, accountId, slug, villageId),
+      row = await tx
+        .selectFrom('expeditionSubmissions')
+        .selectAll()
+        .where('worldId', '=', village.worldId)
+        .where('villageId', '=', villageId)
+        .where('accountId', '=', accountId)
+        .where('commandId', '=', commandId)
+        .forUpdate()
+        .executeTakeFirst();
+    if (!row) throw new HttpError(404, 'EXPEDITION_NOT_FOUND', 'Départ introuvable.');
+    if (!isPending(row)) return row.receipt;
+    const receipt = terminal(row, 'rejected', 'EXPEDITION_CANCELLED', 'Départ annulé.');
+    await store(tx, row, receipt);
+    return receipt;
+  });
+}
+/** Hands over the oldest waiting order of each village where a cartographer is awake and free. It is
+ * prepared as a new one: the world may have changed since it was received. */
+export async function resumeExpeditions(db: Kysely<Database>): Promise<number> {
+  const { rows: ready } = await sql<{ worldId: string; villageId: string; commandId: string }>`
+    select distinct on (s.world_id, s.village_id) s.world_id as "worldId", s.village_id as "villageId",
+      s.command_id as "commandId"
+    from expedition_submissions s
+    where s.receipt->>'status'='pending' and s.receipt->>'waiting' is not null
+      and not exists(select 1 from expedition_submissions p where p.world_id=s.world_id and p.village_id=s.village_id
+        and p.receipt->>'status'='pending' and p.receipt->>'waiting' is null)
+      and exists(select 1 from population_cohorts c where c.world_id=s.world_id and c.village_id=s.village_id
+        and c.cartographer and c.activity='idle' and c.harvest_id is null and c.extraction_id is null
+        and c.science_activity_id is null and c.processing_lot_id is null and c.trade_journey_id is null)
+    order by s.world_id, s.village_id, s.received_order`.execute(db);
+  for (const { worldId, villageId, commandId } of ready)
+    await db.transaction().execute(async (tx) => {
+      const row = await tx
+        .selectFrom('expeditionSubmissions')
+        .selectAll()
+        .where('worldId', '=', worldId)
+        .where('villageId', '=', villageId)
+        .where('commandId', '=', commandId)
+        .where(isWaiting)
+        .forUpdate()
+        .skipLocked()
+        .executeTakeFirst();
+      if (!row || !isPending(row)) return;
+      await tx
+        .updateTable('expeditionSubmissions')
+        .set({
+          receipt: JSON.stringify({ ...base(row), status: 'pending' }),
+          attempt: 0,
+          // A new preparation, and its answer stays as long in the player's snapshot.
+          createdAt: sql`statement_timestamp()`,
+          expiresAt: sql`statement_timestamp()+interval '30 seconds'`,
+        })
+        .where('worldId', '=', worldId)
+        .where('villageId', '=', villageId)
+        .where('commandId', '=', commandId)
+        .execute();
+    });
+  return ready.length;
+}
 export async function acquireExpedition(db: Kysely<Database>): Promise<Submission | undefined> {
   return db.transaction().execute(async (tx) => {
     const row = await tx
       .selectFrom('expeditionSubmissions as s')
       .selectAll('s')
-      .where(sql<boolean>`s.receipt->>'status'='pending'`)
+      .where(sql<boolean>`s.receipt->>'status'='pending' and s.receipt->>'waiting' is null`)
       .where('s.expiresAt', '>', sql<Date>`statement_timestamp()`)
       .where((eb) =>
         eb.or([eb('s.leaseUntil', 'is', null), eb('s.leaseUntil', '<=', sql<Date>`statement_timestamp()`)]),
@@ -182,7 +256,7 @@ export async function acquireExpedition(db: Kysely<Database>): Promise<Submissio
               .whereRef('prior.worldId', '=', 's.worldId')
               .whereRef('prior.villageId', '=', 's.villageId')
               .whereRef('prior.receivedOrder', '<', 's.receivedOrder')
-              .where(sql<boolean>`prior.receipt->>'status'='pending'`),
+              .where(sql<boolean>`prior.receipt->>'status'='pending' and prior.receipt->>'waiting' is null`),
           ),
         ),
       )
@@ -239,7 +313,7 @@ export async function expireExpeditions(db: Kysely<Database>) {
     const rows = await tx
       .selectFrom('expeditionSubmissions')
       .selectAll()
-      .where(sql<boolean>`receipt->>'status'='pending'`)
+      .where(sql<boolean>`receipt->>'status'='pending' and receipt->>'waiting' is null`)
       .where('expiresAt', '<=', sql<Date>`statement_timestamp()`)
       .orderBy('receivedOrder')
       .limit(64)
@@ -520,6 +594,15 @@ export async function finaliseExpedition(
       await sql`rollback to savepoint expedition_admission`.execute(tx);
       await sql`release savepoint expedition_admission`.execute(tx);
       if (!(error instanceof HttpError) || error.statusCode >= 500) throw error;
+      if (
+        error.code === 'CARTOGRAPHERS_UNAVAILABLE' &&
+        row.request.restOnTheWay &&
+        // Written here: an order must not resume on a sleeper the table still shows awake. Its waking is due.
+        (await reconcileRestHousing(tx, row.worldId, row.villageId, economy.through)).some((c) => c.cartographer)
+      ) {
+        await store(tx, row, { ...base(row), status: 'pending', waiting: true });
+        return;
+      }
       await store(tx, row, terminal(row, 'rejected', error.code, error.message));
     }
   });
@@ -579,11 +662,15 @@ export class ExpeditionCoordinator {
     this.rung = false;
     let pending = true;
     try {
-      const { rows } = await sql<{ live: boolean }>`select expires_at > statement_timestamp() as live
-        from expedition_submissions where receipt->>'status'='pending' order by live desc limit 1`.execute(this.db);
-      pending = rows.length > 0;
+      // One look for both: idle, the coordinator asks nothing else.
+      const { rows } = await sql<{ live: boolean; waiting: boolean }>`
+        select expires_at > statement_timestamp() and not (${isWaiting}) as live, ${isWaiting} as waiting
+        from expedition_submissions where receipt->>'status'='pending'
+        group by 1, 2`.execute(this.db);
+      const resumed = rows.some((row) => row.waiting) ? await resumeExpeditions(this.db) : 0;
+      pending = resumed > 0 || rows.some((row) => !row.waiting);
       if (this.compute instanceof NavigationCompute)
-        this.compute.setExpeditionDemand(this.compute.observing && Boolean(rows[0]?.live));
+        this.compute.setExpeditionDemand(this.compute.observing && (resumed > 0 || rows.some((row) => row.live)));
       if (pending) await expireExpeditions(this.db);
       while (pending && this.compute.available && this.flights.size < 2) {
         const claim = await acquireExpedition(this.db);

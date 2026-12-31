@@ -1,3 +1,5 @@
+import { ENERGY_POINT_UNITS as UNITS, RESTING_RATE } from '@arbestra/contracts';
+
 export type PopulationActivity = 'idle' | 'working' | 'resting';
 
 export interface EnergyState {
@@ -10,12 +12,10 @@ export interface EnergyState {
   updatedAt: Date;
 }
 
-/** 22 idle hours are exactly ten points at millisecond precision. */
-const UNITS = 79_200_000;
 const RATE_PER_MILLISECOND: Record<PopulationActivity, number> = {
   idle: -10,
   working: -22,
-  resting: 44,
+  resting: RESTING_RATE,
 };
 const REST_RESET_MS = 5 * 60 * 60 * 1_000;
 

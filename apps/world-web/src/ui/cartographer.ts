@@ -70,10 +70,10 @@ export function missionBudgetSeconds(state: View, target: Cell): number {
 }
 
 export type CartographerOffer =
-  /** One click sends it. */
-  | { kind: 'ready'; command: Mission }
-  /** Nothing to click: a mission to this place is being prepared or is on its way. */
-  | { kind: 'engaged'; message: string }
+  /** One click sends it; `later` says when it leaves, when nobody is awake to go now. */
+  | { kind: 'ready'; command: Mission; later?: string }
+  /** A mission to this place is being prepared, waits (`cancel` is its order) or is on its way. */
+  | { kind: 'engaged'; message: string; cancel?: string }
   /** What is missing; `university` when it is found there. */
   | { kind: 'missing'; message: string; university: boolean };
 
@@ -99,8 +99,13 @@ export function cartographerOffer(
       kind: 'engaged',
       message: `Un cartographe est en route · retour dans ${countdown(Date.parse(travelling.completesAt) - now)}.${pause ? ` ${pause}` : ''}`,
     };
-  if (departures.some((d) => open(d) && same((d.receipt?.requestedTarget ?? d.intent?.target)!, target)))
-    return { kind: 'engaged', message: 'Le cartographe prépare son départ…' };
+  const asked = departures.find((d) => open(d) && same((d.receipt?.requestedTarget ?? d.intent?.target)!, target));
+  if (asked) {
+    const waiting = waitingDepartures(state, departures, now).find((w) => w.commandId === asked.receipt?.commandId);
+    return waiting
+      ? { kind: 'engaged', message: `Départ enregistré · ${waiting.when}.`, cancel: waiting.commandId }
+      : { kind: 'engaged', message: 'Le cartographe prépare son départ…' };
+  }
   const geography = science?.levels.geography ?? 0;
   if (unknown && geography < 2)
     return {
@@ -130,14 +135,12 @@ export function cartographerOffer(
           university: true,
         };
   }
-  if (!cartographers.some((c) => c.activity === 'idle' && !c.assignmentId))
-    return {
-      kind: 'missing',
-      message: 'Vos cartographes sont en mission ou se reposent.',
-      university: false,
-    };
+  const crew = cartographerCrew(state, now);
   return {
     kind: 'ready',
+    ...(crew.ready
+      ? {}
+      : { later: `Aucun cartographe n’est libre. Il partira ${turn(crew, departures.filter(waits).length)}.` }),
     command: {
       action: unknown ? 'explore' : 'survey',
       target: { cellX: target.cellX, cellY: target.cellY },
@@ -159,7 +162,7 @@ export function smokeOffer(state: View, departures: readonly Departure[], now: n
   if (state.science?.smoke?.underway && offer.kind !== 'engaged')
     return { kind: 'engaged', message: 'Un cartographe suit déjà cette fumée.' };
   return offer.kind === 'ready'
-    ? { kind: 'ready', command: { ...offer.command, budgetSeconds: 86_400, followSmoke: true } }
+    ? { ...offer, command: { ...offer.command, budgetSeconds: 86_400, followSmoke: true } }
     : offer;
 }
 
@@ -179,12 +182,73 @@ function open(d: Departure): boolean {
   return d.receipt.status === 'pending';
 }
 
+/** An order kept until a cartographer is awake and free. */
+const waits = (d: Departure) => d.receipt?.status === 'pending' && d.receipt.waiting === true;
+
+export type Crew = { ready: number; resting: number; away: number; working: number; wakes: number[] };
+/** What the cartographers of this village are doing, and in how long those asleep wake, soonest first. */
+export function cartographerCrew(state: Pick<View, 'village'>, now: number): Crew {
+  const crew: Crew = { ready: 0, resting: 0, away: 0, working: 0, wakes: [] };
+  for (const c of state.village.population.cohorts ?? []) {
+    if (!c.cartographer) continue;
+    if (c.assignmentId) crew[c.assignmentKind === 'science' ? 'away' : 'working'] += c.memberCount;
+    else if (c.activity === 'idle') crew.ready += c.memberCount;
+    else {
+      crew.resting += c.memberCount;
+      if (c.wakesAt) crew.wakes.push(Date.parse(c.wakesAt) - now);
+    }
+  }
+  crew.wakes.sort((a, b) => a - b);
+  return crew;
+}
+
+/** « 2 prêts · 3 endormis, réveil dans 60 min · 1 en mission »: this village's, then the others'. */
+export function crewText(crew: Crew, everywhere: number): string {
+  const here = crew.ready + crew.resting + crew.away + crew.working,
+    many = (n: number, one: string, more = `${one}s`) => `${n} ${n > 1 ? more : one}`,
+    parts = [many(crew.ready, 'prêt')];
+  if (crew.resting)
+    parts.push(
+      many(crew.resting, 'endormi') +
+        (crew.wakes.length ? `, réveil dans ${countdown(Math.max(0, crew.wakes[0]!))}` : ''),
+    );
+  if (crew.away) parts.push(`${crew.away} en mission`);
+  if (crew.working) parts.push(`${crew.working} au travail`);
+  if (everywhere > here) parts.push(`${everywhere - here} dans vos autres villages`);
+  return parts.join(' · ');
+}
+
+/** When the order that has `before` others ahead of it leaves. Only a sleep has a known end. */
+function turn(crew: Crew, before: number): string {
+  const wake = crew.wakes[before];
+  return wake === undefined
+    ? 'dès que l’un d’eux sera libre'
+    : `dès qu’un cartographe se réveille, dans ${countdown(Math.max(0, wake))} au plus`;
+}
+
+/** The orders waiting for a cartographer, in the order they leave. */
+export function waitingDepartures(
+  state: Pick<View, 'village'>,
+  departures: readonly Departure[],
+  now: number,
+): Array<{ commandId: string; when: string }> {
+  const crew = cartographerCrew(state, now);
+  return departures
+    .filter(waits)
+    .sort((a, b) => Date.parse(a.receipt!.receivedAt) - Date.parse(b.receipt!.receivedAt))
+    .map((d, before) => ({ commandId: d.receipt!.commandId, when: turn(crew, before) }));
+}
+
 export type ExpeditionNews = { message: string; tone: 'default' | 'warning' };
 
 /** Why a departure did not happen; null for one that did, or that waits for its answer. */
 function refusal(d: Departure): string | null {
   if (open(d) || d.receipt?.status === 'admitted') return null;
   const refused = d.receipt && 'code' in d.receipt ? d.receipt : null;
+  // Its own player did it.
+  if (refused?.code === 'EXPEDITION_CANCELLED') return null;
+  if (refused?.code === 'TRADE_STOCK')
+    return 'L’offrande manque dans vos réserves : le cartographe reste au village. Choisissez-en une autre.';
   return refused && NO_WAY.includes(refused.code)
     ? 'Aucun chemin ne mène jusque-là : le cartographe reste au village.'
     : (refused?.message ?? d.message ?? 'Départ impossible.');
@@ -192,6 +256,14 @@ function refusal(d: Departure): string | null {
 
 /** How long the University still tells why the last departure failed. */
 const REFUSAL_SHOWN_MS = 10 * 60_000;
+/** The same for an order that waited: its player was probably away. */
+const LATE_REFUSAL_SHOWN_MS = 24 * 3_600_000;
+function refusalStillShown(receipt: ExpeditionReceipt, now: number): boolean {
+  const received = Date.parse(receipt.receivedAt),
+    answered = 'answeredAt' in receipt && receipt.answeredAt ? Date.parse(receipt.answeredAt) : received;
+  // A preparation lasts 30 seconds at most.
+  return now - answered < (answered - received > 60_000 ? LATE_REFUSAL_SHOWN_MS : REFUSAL_SHOWN_MS);
+}
 
 /**
  * What the University says of the departures: those in preparation, and why the last one failed. Those
@@ -202,7 +274,7 @@ export function departureLines(departures: readonly Departure[], now: number): s
   // refused before any receipt is only known to this page, where the last sent is the last entry; it
   // has no time, and is told until the next departure.
   const received = (d: Departure) => Date.parse(d.receipt!.receivedAt),
-    waiting = departures.filter(open),
+    waiting = departures.filter((d) => open(d) && !waits(d)),
     sent = departures.at(-1),
     last =
       sent && !sent.receipt
@@ -219,7 +291,7 @@ export function departureLines(departures: readonly Departure[], now: number): s
           ? `${waiting.length} cartographes préparent leur départ…`
           : 'Le cartographe prépare son départ…'),
     );
-  if (refused && (!last.receipt || now - Date.parse(last.receipt.receivedAt) < REFUSAL_SHOWN_MS)) lines.push(refused);
+  if (refused && (!last.receipt || refusalStillShown(last.receipt, now))) lines.push(refused);
   return lines;
 }
 
@@ -246,14 +318,21 @@ export function departureNews(waiting: Set<string>, departures: readonly Departu
   for (const d of departures) {
     const id = d.receipt?.commandId ?? d.intent?.commandId;
     if (!id) continue;
+    const kept = `${id}:kept`;
     if (open(d)) {
+      if (waits(d) && waiting.has(id) && !waiting.has(kept))
+        news.push({ message: 'Départ enregistré : un cartographe partira dès qu’il sera libre.', tone: 'default' });
+      if (waits(d)) waiting.add(kept);
       waiting.add(id);
       continue;
     }
+    waiting.delete(kept);
     if (!waiting.delete(id)) continue;
     const receipt = d.receipt;
-    if (receipt?.status !== 'admitted') news.push({ message: refusal(d)!, tone: 'warning' });
-    else if (goesAllTheWay(receipt))
+    if (receipt?.status !== 'admitted') {
+      const why = refusal(d);
+      if (why) news.push({ message: why, tone: 'warning' });
+    } else if (goesAllTheWay(receipt))
       news.push({
         message: `Cartographe parti · retour dans ${countdown(Date.parse(receipt.completesAt) - now)}`,
         tone: 'default',

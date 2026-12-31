@@ -140,6 +140,8 @@ export const ScienceCommandSchema = Type.Union([
     budgetSeconds: Type.Integer({ minimum: 60, maximum: 86400 }),
     ...ExpeditionStopSchema,
   }),
+  /** Withdraws an expedition that has not left. */
+  Type.Object({ action: Type.Literal('cancel'), commandId: Type.String({ format: 'uuid' }) }),
   Type.Object({ action: Type.Literal('recall'), activityId: Type.String({ format: 'uuid' }) }),
 ]);
 export type ScienceCommand = Static<typeof ScienceCommandSchema>;

@@ -20,10 +20,10 @@ export async function requireProtocolV2(request: FastifyRequest): Promise<void> 
   if (request.headers['x-arbestra-protocol'] !== '2') throw clientUpgradeRequired();
 }
 
-/** Science also carries expedition receipts (survey, explore), which have no protocol header. */
+/** Science also carries expedition receipts (survey, explore, cancel), which have no protocol header. */
 export async function requireProtocolV2ExceptExpeditions(request: FastifyRequest): Promise<void> {
   const action = (request.body as { action?: unknown } | null | undefined)?.action;
-  if (action === 'survey' || action === 'explore') return;
+  if (action === 'survey' || action === 'explore' || action === 'cancel') return;
   return requireProtocolV2(request);
 }
 
