@@ -8,7 +8,7 @@ import {
   plazaElementSpan,
   plazaEntrances,
   plazaFloor,
-  plazaHedges,
+  plazaJoinedPieces,
   plazaRecipeRefusal,
   plazaRoutes,
   type PlazaAnchor,
@@ -93,7 +93,7 @@ describe('squares', () => {
       if (blockers.size) closed++;
       expect(plazaRecipeRefusal(recipe(3, ...anchors.filter((_, index) => !blockers.has(index))))).toBeNull();
       // Every bush has a shape too.
-      expect(plazaHedges(recipe(3, ...anchors))).toHaveLength(anchors.length);
+      expect(plazaJoinedPieces(recipe(3, ...anchors))).toHaveLength(anchors.length);
     }
     expect(closed).toBeGreaterThan(10);
   });
@@ -151,8 +151,8 @@ describe('squares', () => {
           }),
         ),
       );
+    // Within the width of the line the workshop draws.
     for (const { x, y } of routes.flat())
-      // Within the width of the line the workshop draws.
       for (const mirrored of [
         { x: -x, y },
         { x, y: -y },
@@ -172,16 +172,40 @@ describe('squares', () => {
 
   it('joins the hedge of a corner, and leaves a brazier or a round bush out of it', () => {
     const corner = [put('bush-quarter', 0, 0, 2), put('bush-cube', 1, 0), put('bush-cube', 2, 0)];
-    expect(plazaHedges(recipe(3, ...corner)).map((p) => [p.shape, p.quarterTurns])).toEqual([
+    expect(plazaJoinedPieces(recipe(3, ...corner)).map((p) => [p.shape, p.quarterTurns])).toEqual([
       // Joined towards +x only: base side 2 turned twice.
       ['quart-bout-a', 2],
       ['cube-droit', 0],
       ['cube-bout', 2],
     ]);
     const broken = [put('bush-cube', 0, 0), put('brazier', 1, 0), put('bush-round', 0, 1)];
-    expect(plazaHedges(recipe(3, ...broken)).map((p) => p.shape)).toEqual(['cube-seul']);
+    expect(plazaJoinedPieces(recipe(3, ...broken)).map((p) => p.shape)).toEqual(['cube-seul']);
     // The round side of a quarter never joins.
     const turned = [put('bush-quarter', 0, 0, 0), put('bush-cube', 1, 0)];
-    expect(plazaHedges(recipe(3, ...turned)).map((p) => p.shape)).toEqual(['quart-seul', 'cube-seul']);
+    expect(plazaJoinedPieces(recipe(3, ...turned)).map((p) => p.shape)).toEqual(['quart-seul', 'cube-seul']);
+  });
+
+  it('makes one long planter of a row, never joined to a hedge or to the other profile', () => {
+    const shapes = (...anchors: PlazaAnchor[]) =>
+      plazaJoinedPieces(recipe(3, ...anchors)).map((p) => [p.family, p.shape, p.quarterTurns]);
+    expect([plazaElementSpan('bench'), plazaElementSpan('well'), plazaElementSpan('planter-low')]).toEqual([2, 2, 1]);
+    // A right corner between two planters, then a round one.
+    expect(shapes(put('planter-low', 1, 0), put('planter-low', 0, 0), put('planter-low', 0, 1))).toEqual([
+      ['planter-low', 'cube-bout', 2],
+      ['planter-low', 'cube-angle', 2],
+      ['planter-low', 'cube-bout', 3],
+    ]);
+    expect(shapes(put('planter-high-quarter', 0, 0, 2), put('planter-high', 0, 1))).toEqual([
+      ['planter-high', 'quart-bout-b', 2],
+      ['planter-high', 'cube-bout', 3],
+    ]);
+    expect(shapes(put('planter-low', 0, 0), put('planter-high', 1, 0), put('bush-cube', 0, 1))).toEqual([
+      ['planter-low', 'cube-seul', 0],
+      ['planter-high', 'cube-seul', 0],
+      ['hedge', 'cube-seul', 0],
+    ]);
+    // Alone in the middle of a larger anchor.
+    const large = { ...empty(1, 0, 2), element: { kind: 'planter-low' as const, quarterTurns: 0 } };
+    expect(shapes(put('planter-low', 0, 0), large).map(([, shape]) => shape)).toEqual(['cube-seul', 'cube-seul']);
   });
 });

@@ -173,7 +173,7 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 - **Validé** : une place est un assemblage d'éléments de base, partageable (décisions 7, 11 et 12).
 - **Validé le 31 décembre** : elle est décrite par une **taille** (2 × 2 ou 3 × 3), un **sol peint** carreau par carreau (un quart de case ; terre, cailloux, pavés ou dalles) et la liste de ses **ancrages** : place, taille, et l'accessoire posé dessus, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
 - **Proposé** : les places du catalogue interne (S5) utilisent ce même format dès le départ. L'éditeur des joueurs n'aura alors aucune donnée à convertir.
-- **Éléments** (conception interne, factory) : fontaine, buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
+- **Éléments** (conception interne, factory) : fontaine, buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. **Ajoutés le 31 décembre à la demande de Tristan, à valider** : petit banc, puits, bacs à fleurs bas (pierre) et hauts (hors-sol, bois). Les bacs se raccordent entre eux comme les haies : carré seul, rectangle à la suite, angle droit déduit, pièce d'angle arrondie au choix. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
 
 ### 6.2 Ancrages et passage
 
@@ -181,7 +181,7 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 
 - Un ancrage couvre 1, 2 ou 4 carreaux de côté (un quart de case, une demi-case, une case). Il n'en chevauche pas un autre et reste dans la place.
 - La taille de l'accessoire décide des ancrages qui l'acceptent : la fontaine (0,98 case) demande un grand ancrage, une haie ou un brasero un petit.
-- Les deux carreaux du milieu de chaque côté sont les **quatre entrées** ; aucun ancrage ne s'y pose.
+- Les quatre carreaux du milieu de chaque côté (une case de large) sont les **quatre entrées** ; aucun ancrage ne s'y pose.
 - Une route se raccorde aux entrées : l'aperçu de pose doit les montrer.
 - **Proposé** : poser un accessoire dans le vide crée son ancrage.
 

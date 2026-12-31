@@ -31,7 +31,7 @@ import {
   plazaElementSpan,
   plazaEntrances,
   plazaFloor,
-  plazaHedges,
+  plazaJoinedPieces,
   plazaRecipeRefusal,
   plazaRoutes,
   plazaSide,
@@ -40,6 +40,7 @@ import {
   type PlazaAnchor,
   type PlazaAnchorSpan,
   type PlazaElementKind,
+  type PlazaJoinedFamily,
   type PlazaPoint,
   type PlazaRecipe,
   type PlazaSize,
@@ -115,7 +116,16 @@ let fountainMarks: TransformNode[] = [];
 async function loadShapes(): Promise<void> {
   const materials = new Map<Material | null, StandardMaterial>();
   const containers = await Promise.all(
-    ['essai-haies', 'buisson-cube-pres', 'buisson-quart-pres', 'buisson-rond-pres', 'fontaine'].map(
+    [
+      'essai-haies',
+      'buisson-cube-pres',
+      'buisson-quart-pres',
+      'buisson-rond-pres',
+      'bacs',
+      'banc',
+      'puits',
+      'fontaine',
+    ].map(
       (file): Promise<AssetContainer> =>
         LoadAssetContainerAsync(FILES[`./assets/accessoires/${file}.glb`]!, scene, {
           pluginExtension: '.glb',
@@ -163,6 +173,28 @@ function trial(size: PlazaSize): PlazaRecipe {
   }
   if (size === 3) result.anchors.push(standing('fountain', 4, 4));
   else result.anchors.push({ column: 3, row: 3, span: 2, element: { kind: 'brazier', quarterTurns: 0 } });
+  return result;
+}
+
+/** Benches facing a well, planters of both profiles with their square and round corners. */
+function flowered(): PlazaRecipe {
+  const result = blank(3);
+  for (const [turns, column, row, low] of [
+    [0, 11, 11, true],
+    [1, 0, 11, false],
+    [2, 0, 0, true],
+    [3, 11, 0, false],
+  ] as const) {
+    const dx = column ? -1 : 1,
+      dy = row ? -1 : 1,
+      kind = low ? 'planter-low' : 'planter-high';
+    result.anchors.push(standing(turns < 2 ? `${kind}-quarter` : kind, column, row, turns));
+    for (let i = 1; i <= 3; i++)
+      result.anchors.push(standing(kind, column + dx * i, row), standing(kind, column, row + dy * i));
+    // Against the planter that runs along x, looking at the middle of the square.
+    result.anchors.push(standing('bench', column ? 9 : 1, row ? 9 : 1, row ? 3 : 1));
+  }
+  result.anchors.push(standing('well', 5, 5));
   return result;
 }
 
@@ -236,6 +268,12 @@ function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: bo
     if (red) copy.material = reddened(part.material);
   }
 }
+const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
+  // The mirrored end of a hedge is not exported by the bench yet: close enough for a trial.
+  hedge: (shape) => `buisson-${shape.replace('bout-b', 'bout-a')}-pres`,
+  'planter-low': (shape) => `bac-bas-${shape}-pres`,
+  'planter-high': (shape) => `bac-haut-${shape}-pres`,
+};
 let paintedBraziers: Array<{ mesh: AbstractMesh; material: Material | null }> = [];
 function drawElements(closing: ReadonlySet<number>): void {
   stage.dispose();
@@ -243,10 +281,11 @@ function drawElements(closing: ReadonlySet<number>): void {
   for (const system of drops) system.dispose(false);
   drops = [];
   const at = new Map(plaza.anchors.map((anchor, index) => [`${anchor.column}:${anchor.row}`, { anchor, index }]));
-  for (const { shape, column, row, quarterTurns } of plazaHedges(plaza)) {
-    const { anchor, index } = at.get(`${column}:${row}`)!;
-    // Not exported by the bench yet: the mirrored end is close enough for a trial.
-    stand(`buisson-${shape.replace('bout-b', 'bout-a')}-pres`, anchor, quarterTurns, closing.has(index));
+  for (const { family, shape, column, row, quarterTurns } of plazaJoinedPieces(plaza)) {
+    const { anchor, index } = at.get(`${column}:${row}`)!,
+      // Half a turn leaves a straight piece the same: one in two, so that the flowers do not repeat.
+      half = shape === 'cube-droit' && (column + row) % 2 ? 2 : 0;
+    stand(FAMILIES[family](shape), anchor, quarterTurns + half, closing.has(index));
   }
   for (const { mesh, material } of paintedBraziers) if (!mesh.isDisposed()) mesh.material = material;
   paintedBraziers = [];
@@ -263,10 +302,8 @@ function drawElements(closing: ReadonlySet<number>): void {
     const { element: held } = anchor,
       red = closing.has(index);
     if (held?.kind === 'bush-round') stand('buisson-rond-pres', anchor, held.quarterTurns, red);
-    // A small bush on a larger anchor stands alone in its middle.
-    if (anchor.span > 1 && held?.kind === 'bush-cube') stand('buisson-cube-seul-pres', anchor, 0, red);
-    if (anchor.span > 1 && held?.kind === 'bush-quarter')
-      stand('buisson-quart-seul-pres', anchor, held.quarterTurns, red);
+    if (held?.kind === 'bench') stand('banc', anchor, held.quarterTurns, red);
+    if (held?.kind === 'well') stand('puits', anchor, held.quarterTurns, red);
     if (held?.kind === 'brazier' && red)
       for (const mesh of fires.meshesOf(`${anchor.column}:${anchor.row}`)) {
         paintedBraziers.push({ mesh, material: mesh.material });
@@ -493,13 +530,30 @@ function use(point: PlazaPoint, first: boolean): void {
     right = index % side > centre,
     far = Math.floor(index / side) > centre,
     held = plaza.anchors[there];
-  // A quarter turns its round side outwards; clicking it again turns it.
-  const outwards = right ? (far ? 0 : 3) : far ? 1 : 2;
+  // A quarter turns its round side outwards, a bench looks at the middle; clicking them again turns them.
+  const turns = kind === 'bench' || kind === 'well' || kind.endsWith('-quarter'),
+    { x, y } = point,
+    outwards =
+      kind === 'bench'
+        ? Math.abs(x) > Math.abs(y)
+          ? x > 0
+            ? 2
+            : 0
+          : y > 0
+            ? 3
+            : 1
+        : right
+          ? far
+            ? 0
+            : 3
+          : far
+            ? 1
+            : 2;
   if (!held)
     return show(tryAnchor({ ...anchorAt(point, plazaElementSpan(kind)), element: { kind, quarterTurns: outwards } }));
   if (PLAZA_ELEMENT_WIDTHS[kind] > held.span / PLAZA_TILES_PER_CELL)
     return show(first ? REFUSALS.ELEMENT_TOO_LARGE : '');
-  if (held.element?.kind === kind && !(first && kind === 'bush-quarter')) return;
+  if (held.element?.kind === kind && !(first && turns)) return;
   const quarterTurns = held.element?.kind === kind ? (held.element.quarterTurns + 1) % 4 : outwards;
   plaza = {
     ...plaza,
@@ -598,6 +652,12 @@ for (const [label, kind] of [
   ['Boule', 'bush-round'],
   ['Brasero', 'brazier'],
   ['Fontaine', 'fountain'],
+  ['Banc', 'bench'],
+  ['Puits', 'well'],
+  ['Bac bas', 'planter-low'],
+  ['Bac bas arrondi', 'planter-low-quarter'],
+  ['Bac haut', 'planter-high'],
+  ['Bac haut arrondi', 'planter-high-quarter'],
 ] as const)
   addTool('accessoires', label, { kind: 'element', element: kind });
 addTool('autres', 'Effacer', { kind: 'erase' });
@@ -605,6 +665,7 @@ addTool('autres', 'Regarder', { kind: 'look' });
 for (const [label, make] of [
   ['Grande place', () => trial(3)],
   ['Placette', () => trial(2)],
+  ['Place fleurie', flowered],
   ['Vide 3 × 3', () => blank(3)],
   ['Vide 2 × 2', () => blank(2)],
 ] as const) {

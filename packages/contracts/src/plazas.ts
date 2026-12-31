@@ -27,6 +27,12 @@ export const PLAZA_ELEMENT_WIDTHS = {
   'bush-quarter': 0.25,
   'bush-round': 0.25,
   brazier: 0.25,
+  bench: 0.45,
+  well: 0.48,
+  'planter-low': 0.25,
+  'planter-low-quarter': 0.25,
+  'planter-high': 0.25,
+  'planter-high-quarter': 0.25,
 } as const;
 export type PlazaElementKind = keyof typeof PLAZA_ELEMENT_WIDTHS;
 export const PLAZA_ELEMENT_KINDS = Object.keys(PLAZA_ELEMENT_WIDTHS) as PlazaElementKind[];
@@ -293,9 +299,9 @@ export function plazaRecipeRefusal(value: unknown): PlazaRefusalCode | null {
   return plazaBlockers(value).length ? 'PASSAGE_BLOCKED' : null;
 }
 
-/** Shapes of a hedge, with the sides they join before any turn (0 +x, 1 +y, 2 −x, 3 −y).
+/** Shapes of a hedge or a planter, with the sides they join before any turn (0 +x, 1 +y, 2 −x, 3 −y).
  * Same table as `FORMES` in blender-elements/accessoires/buissons.py. */
-export const HEDGE_SHAPES = {
+export const PLAZA_JOINED_SHAPES = {
   'cube-seul': [],
   'cube-bout': [0],
   'cube-droit': [0, 2],
@@ -307,47 +313,53 @@ export const HEDGE_SHAPES = {
   'quart-bout-b': [3],
   'quart-raccorde': [2, 3],
 } as const satisfies Record<string, readonly number[]>;
-export type HedgeShape = keyof typeof HEDGE_SHAPES;
-export interface HedgePiece {
-  shape: HedgeShape;
+/** What joins its neighbours, always within its own family: a square piece on
+ * every side, a quarter round only on its two flat ones. */
+const JOINING: Partial<Record<PlazaElementKind, { family: PlazaJoinedFamily; quarter: boolean }>> = {
+  'bush-cube': { family: 'hedge', quarter: false },
+  'bush-quarter': { family: 'hedge', quarter: true },
+  'planter-low': { family: 'planter-low', quarter: false },
+  'planter-low-quarter': { family: 'planter-low', quarter: true },
+  'planter-high': { family: 'planter-high', quarter: false },
+  'planter-high-quarter': { family: 'planter-high', quarter: true },
+};
+export type PlazaJoinedFamily = 'hedge' | 'planter-low' | 'planter-high';
+export type PlazaJoinedShape = keyof typeof PLAZA_JOINED_SHAPES;
+export interface PlazaJoinedPiece {
+  family: PlazaJoinedFamily;
+  shape: PlazaJoinedShape;
   column: number;
   row: number;
   quarterTurns: number;
 }
 
-/** The shape of each cube and quarter bush, inferred from its
- * neighbours like a road cell. The player only chooses the kind. */
-export function plazaHedges(recipe: PlazaRecipe): HedgePiece[] {
-  const bushes = new Map<string, PlazaAnchor & { element: PlazaElement }>();
-  for (const { element, ...anchor } of recipe.anchors)
-    if (anchor.span === 1 && (element?.kind === 'bush-cube' || element?.kind === 'bush-quarter'))
-      bushes.set(`${anchor.column}:${anchor.row}`, { ...anchor, element });
-  // A cube joins on every side; a quarter only on its two flat ones.
-  const joins = (element: PlazaElement | undefined, side: number) =>
-    !!element &&
-    (element.kind === 'bush-cube' ||
-      side === (2 + element.quarterTurns) % 4 ||
-      side === (3 + element.quarterTurns) % 4);
-  const pieces: HedgePiece[] = [];
-  for (const { column, row, element } of bushes.values()) {
-    const sides = STEPS.flatMap(([dx, dy], side) => {
-        const neighbour = bushes.get(`${column + dx}:${row + dy}`)?.element;
-        return joins(element, side) && joins(neighbour, (side + 2) % 4) ? [side] : [];
-      }).join(),
-      family = element.kind === 'bush-cube' ? 'cube' : 'quart',
-      turns = element.kind === 'bush-cube' ? [0, 1, 2, 3] : [element.quarterTurns];
-    find: for (const quarterTurns of turns)
-      for (const [shape, base] of Object.entries(HEDGE_SHAPES) as Array<[HedgeShape, readonly number[]]>)
+/** The shape of each piece of hedge or planter, inferred from its neighbours
+ * like a road cell: planters in a row make one long one. The player only
+ * chooses the kind. On a larger anchor, a piece stands alone. */
+export function plazaJoinedPieces(recipe: PlazaRecipe): PlazaJoinedPiece[] {
+  const pieces = recipe.anchors.flatMap(({ column, row, span, element }) => {
+      const joining = element && JOINING[element.kind];
+      return joining ? [{ ...joining, column, row, span, turns: element.quarterTurns }] : [];
+    }),
+    small = new Map(pieces.filter(({ span }) => span === 1).map((piece) => [`${piece.column}:${piece.row}`, piece])),
+    opens = (piece: (typeof pieces)[number], side: number) =>
+      !piece.quarter || side === (2 + piece.turns) % 4 || side === (3 + piece.turns) % 4;
+  return pieces.map((piece) => {
+    const { family, quarter, column, row, span } = piece,
+      sides = STEPS.flatMap(([dx, dy], side) => {
+        const neighbour = span === 1 ? small.get(`${column + dx}:${row + dy}`) : undefined;
+        return neighbour?.family === family && opens(piece, side) && opens(neighbour, (side + 2) % 4) ? [side] : [];
+      }).join();
+    for (const quarterTurns of quarter ? [piece.turns] : [0, 1, 2, 3])
+      for (const [shape, base] of Object.entries(PLAZA_JOINED_SHAPES) as Array<[PlazaJoinedShape, readonly number[]]>)
         if (
-          shape.startsWith(family) &&
+          shape.startsWith(quarter ? 'quart' : 'cube') &&
           base
             .map((side) => (side + quarterTurns) % 4)
             .sort()
             .join() === sides
-        ) {
-          pieces.push({ shape, column, row, quarterTurns });
-          break find;
-        }
-  }
-  return pieces;
+        )
+          return { family, shape, column, row, quarterTurns };
+    throw new Error(`No shape joins the sides ${sides}`);
+  });
 }
