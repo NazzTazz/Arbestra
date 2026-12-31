@@ -1,5 +1,7 @@
 # Déploiements natifs OVH : alpha et staging
 
+**31 décembre 2026 — tronc couché et équipes prioritaires, staging seul :** `staging-2026.12.31.4` (commit `86f0b7a`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53025511327)). Aucune nouvelle migration. Contrôles publics verts en staging et en alpha. L'alpha n'a pas été touchée.
+
 **31 décembre 2026 — trajets entre accessoires, staging seul :** `staging-2026.12.31.3` (commit `85053c8`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/53011079633)). Aucune nouvelle migration. Trois services actifs, contrôles publics verts en [staging](https://github.com/NazzTazz/Arbestra/actions/runs/53012305197) et en [alpha](https://github.com/NazzTazz/Arbestra/actions/runs/53012312115). L'alpha n'a pas été touchée.
 
 **31 décembre 2026 — repousse du bois, staging seul :** `staging-2026.12.31.2` (commit `93496f6`, [déploiement](https://github.com/NazzTazz/Arbestra/actions/runs/52881300829)). Migration 096 : base copiée en 1,4 s, migrée en 2,1 s. Le bois restant de chacune des 506 cases entamées égale celui de ses arbres, avant comme après ; total inchangé. Comptes, villages et bâtiments en même nombre ; trois services actifs ; aucune erreur dans le journal de l'API ; [contrôles publics verts](https://github.com/NazzTazz/Arbestra/actions/runs/52882161890). L'alpha n'a pas été touchée.

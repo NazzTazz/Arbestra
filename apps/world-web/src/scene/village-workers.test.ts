@@ -1817,6 +1817,69 @@ it('wood site: saw pair 0 fells the grove tree at its foot, then cuts the lying 
   }
 });
 
+// Staging, 31 December: every saw of the site moved as soon as one sawyer was at work.
+it('wood site: a saw waits for its own sawyers, and moves once both are there', () => {
+  const grove = groveTree(),
+    f = fixture(() => true, grove.hooks);
+  try {
+    f.view.sync(woodTeam('ten', 10), epoch);
+    const last = new Map<string, { x: number; z: number }>();
+    let moved = 0;
+    for (let t = 0; t <= 60_000; t += 33) {
+      f.view.animate(epoch + t, true);
+      for (const saw of f.scene.meshes.filter((m) => /^saw-ten-\d+$/.test(m.name))) {
+        const at = saw.computeWorldMatrix(true).getTranslation(),
+          before = last.get(saw.name);
+        last.set(saw.name, { x: at.x, z: at.z });
+        if (!saw.isEnabled()) continue;
+        const beside = f.view.figures.filter(
+          (p) => p.root.isEnabled() && Math.hypot(p.root.position.x - at.x, p.root.position.z - at.z) < 0.7,
+        ).length;
+        expect(beside, `${saw.name} shown at ${t} ms`).toBeGreaterThanOrEqual(1);
+        if (!before || Math.hypot(at.x - before.x, at.z - before.z) < 1e-4) continue;
+        moved++;
+        expect(beside, `${saw.name} moving at ${t} ms`).toBeGreaterThanOrEqual(2);
+      }
+    }
+    expect(moved).toBeGreaterThan(100);
+  } finally {
+    f.dispose();
+  }
+});
+
+const lean = (figure: VillageWorkers['figures'][number]) =>
+  (figure as typeof figure & { waist: { rotation: { x: number } } }).waist.rotation.x;
+// Staging, 31 December: along the lying trunk the blade went against the arms.
+it('wood site: the blade follows the arms of its sawyers, before the fall and along the trunk', () => {
+  const grove = groveTree(),
+    f = fixture(() => true, grove.hooks);
+  try {
+    f.view.sync(woodTeam('arms', 4), epoch);
+    const saw = f.scene.getMeshByName('saw-arms-0')!,
+      push = { standing: 0, lying: 0 };
+    for (let t = 0; t <= 65_000; t += 33) {
+      f.view.animate(epoch + t, true);
+      const [a, b] = f.view.figures.slice(0, 2),
+        dx = b!.root.position.x - a!.root.position.x,
+        dz = b!.root.position.z - a!.root.position.z,
+        apart = Math.hypot(dx, dz),
+        at = saw.computeWorldMatrix(true).getTranslation();
+      // Both at their posts, the blade between them.
+      if (!saw.isEnabled() || Math.abs(apart - 0.98) > 0.02) continue;
+      const stroke =
+        ((at.x - (a!.root.position.x + b!.root.position.x) / 2) * dx +
+          (at.z - (a!.root.position.z + b!.root.position.z) / 2) * dz) /
+        apart;
+      // The one who pushes leans further than the one who pulls.
+      push[tilt(f, 'arms') > 1.5 ? 'lying' : 'standing'] += stroke * (lean(a!) - lean(b!));
+    }
+    expect(push.standing).toBeGreaterThan(0.01);
+    expect(push.lying).toBeGreaterThan(0.01);
+  } finally {
+    f.dispose();
+  }
+});
+
 // Alpha, 28 October: in a dense forest the ordinary posts test refused every
 // place around the real tree, so pair 0 kept sawing its sawhorse trunk.
 it('wood site: places pair 0 at the real tree in a dense forest, from the felling layout test', () => {

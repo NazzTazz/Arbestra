@@ -302,6 +302,8 @@ interface Group {
   /** Gesture seeds, from the mission key: the team's task sharing and each saw pair. */
   seed: number;
   sawSeeds: Map<number, number>;
+  /** When both sawyers of a pair were at their posts, in seconds from W0. */
+  sawReady: Map<number, number>;
   saws: Mesh[];
   blocks: Mesh[];
   /** Felled tree, trunk sections and log pile of a wood site (presentation only). */
@@ -924,6 +926,7 @@ export class VillageWorkers {
       root,
       seed: gestureSeed(mission.key, -1),
       sawSeeds: new Map(),
+      sawReady: new Map(),
       people: [],
       saws: [],
       blocks: [],
@@ -2516,9 +2519,9 @@ export class VillageWorkers {
       for (const saw of g.saws) {
         const meta = saw.metadata as { x: number; z: number; ux: number; uz: number; pair: number };
         const station = g.layout.stations.find((s) => s.role === 'saw' && s.pair === meta.pair)!;
-        saw.setEnabled(sawing && g.people.some((p) => p.role === 'saw' && this.#workingAtPost(p, g)));
+        saw.setEnabled(sawing && this.#sawyersAtWork(g, meta.pair) > 0);
         const height = this.hooks.ground(station),
-          stroke = sawStroke(this.#sawSeed(g, meta.pair), t) * SAW_GRIP.stroke;
+          stroke = this.#pairStroke(g, meta.pair, t) * SAW_GRIP.stroke;
         saw.isVisible = height !== null;
         for (const handle of saw.getChildMeshes()) handle.isVisible = saw.isVisible;
         saw.position.y = (height ?? 0) + SAW_BLADE.y;
@@ -2640,9 +2643,10 @@ export class VillageWorkers {
       const meta = saw.metadata as { x: number; z: number; ux: number; uz: number };
       meta.x = centre.x;
       meta.z = centre.z;
-      meta.ux = plan.across.x;
-      meta.uz = plan.across.z;
-      saw.rotation.y = -Math.atan2(plan.across.z, plan.across.x);
+      // From the first sawyer, on the `across` side, towards the partner: the way the arms push.
+      meta.ux = -plan.across.x;
+      meta.uz = -plan.across.z;
+      saw.rotation.y = -Math.atan2(meta.uz, meta.ux);
     }
   }
   #workingAtPost(p: Person, g: Group) {
@@ -2714,7 +2718,7 @@ export class VillageWorkers {
       motion = 'garden';
     } else if (working && role === 'saw') {
       const pair = g.layout.variant === 'compact' ? 0 : g.layout.stations[p.index]!.pair;
-      sawPose(sawStroke(this.#sawSeed(g, pair), t), this.#sawPartner(g, p, pair), pose);
+      sawPose(this.#pairStroke(g, pair, t), this.#sawPartner(g, p, pair), pose);
       motion = 'saw';
     } else if (working && role === 'carry' && !moving) {
       carryPose(pose);
@@ -2755,6 +2759,28 @@ export class VillageWorkers {
     return stop
       ? { start: m.startedAt + stop.arrivesAfterMs, end: m.startedAt + stop.workEndsAfterMs }
       : { start: m.startedAt + m.transportMs, end: m.completesAt - m.transportMs };
+  }
+  /** Sawyers of a pair at their posts. */
+  #sawyersAtWork(g: Group, pair: number) {
+    let count = 0;
+    for (const p of g.people)
+      if (
+        p.role === 'saw' &&
+        (g.layout.variant === 'compact' || g.layout.stations[p.index]!.pair === pair) &&
+        this.#workingAtPost(p, g)
+      )
+        count++;
+    return count;
+  }
+  /** Stroke of a pair's saw, for the blade and the arms: still until both sawyers hold it. */
+  #pairStroke(g: Group, pair: number, t: number) {
+    if (this.#sawyersAtWork(g, pair) < 2) {
+      g.sawReady.delete(pair);
+      return 0;
+    }
+    let ready = g.sawReady.get(pair);
+    if (ready === undefined) g.sawReady.set(pair, (ready = t));
+    return sawStroke(this.#sawSeed(g, pair), t) * Math.min(1, (t - ready) / 0.3);
   }
   #sawSeed(g: Group, pair: number) {
     let seed = g.sawSeeds.get(pair);
