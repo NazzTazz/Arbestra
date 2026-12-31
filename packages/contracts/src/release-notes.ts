@@ -12,6 +12,24 @@ import type { Release } from './releases.js';
  */
 export const RELEASE_NOTES: readonly Release[] = [
   {
+    id: 'alpha-2027.01.01.1',
+    date: '2027-01-01',
+    items: [
+      {
+        title: 'La forêt a de la mémoire',
+        text: 'Une souche redevient un arbre en vingt-huit jours, au même endroit. J’ai proposé d’aller plus vite. Les arbres ont refusé, à l’unanimité.',
+      },
+      {
+        title: 'Un tronc n’attend pas',
+        text: 'Laissez-le au sol trois jours, et il pourrit avec tout son bois. Je ne dirai pas qui en a oublié. J’ai simplement la liste.',
+      },
+      {
+        title: 'Vous l’avez oublié ?',
+        text: 'Un mot de passe perdu se remplace depuis l’entrée du jeu : un lien arrive par e-mail. Ne me demandez pas l’ancien, on ne me l’a jamais confié. J’essaie de ne pas mal le prendre.',
+      },
+    ],
+  },
+  {
     id: 'alpha-2026.12.31.1',
     date: '2026-12-31',
     items: [

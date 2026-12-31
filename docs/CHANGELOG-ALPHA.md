@@ -4,6 +4,19 @@ Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de l
 
 Mis à jour le 31 décembre 2026.
 
+## alpha-2027.01.01.1 — 1er janvier 2027
+
+- **Le bois repousse** : une souche donne un plant après 2 jours, un arbuste après 8 et un arbre de 500 bois après 28, au même endroit. Seul l'arbre adulte se coupe ; la fiche du bosquet donne les dates.
+- **Troncs abandonnés** : un tronc laissé trois jours pourrit et son bois est perdu. Deux jours plus tard, il ne reste que la souche.
+- **Défrichage** : il faut un bâtiment à 8 cases ou moins. Souche, plant, arbuste ou tronc pourri retiré : rien n'y repousse. La coupe garde sa portée.
+- **Bois trop loin** : un cercle bleu signale un bosquet à faire relever par un cartographe.
+- **Souches et troncs déjà présents** : leur compte part de la livraison, plus 0 à 3 jours. Rien ne repousse ni ne pourrit d'un coup.
+- **Retours de récolte** : les « +500 » apparaissent au fil du geste, plus en bloc à la fin. Une quantité différente n'affiche plus de correction, et le gain d'un jardin compte ce qui a poussé depuis le chargement.
+- **Chantiers** : les équipes doublent les flâneurs, une scie attend ses deux scieurs, et un tronc couché ne se redresse plus.
+- **Trajets de village** : on ne passe plus entre deux accessoires collés.
+- **Connu** : un arbre peut encore tomber avant l'arrivée de l'équipe. Un onglet ouvert avant la mise à jour doit être rechargé.
+- *Technique :* migration 096.
+
 ## alpha-2026.12.31.2 — 31 décembre 2026
 
 - **Mot de passe oublié** : le lobby envoie un lien par e-mail pour en choisir un nouveau. Il dure une heure et ne sert qu'une fois ; les autres appareils sont déconnectés.
