@@ -79,10 +79,10 @@ export class RoadAnchorIndex {
     for (const c of roadAnchorCells(v, this.world)) if (this.#roads.has(key(c.cellX, c.cellY))) return true;
     return false;
   }
-  /** Where an accessory put there would look, turned from the road by `quarterTurns` (as the server does). */
-  facing(v: Vertex, kind: RoadAccessoryKind, quarterTurns: number): number {
+  /** Where an accessory put there would look, towards the road or `backwards` (as the server does). */
+  facing(v: Vertex, kind: RoadAccessoryKind, backwards: boolean): number {
     if (!roadAccessoryTurns(kind)) return 0;
-    return (roadAnchorFacing(v, (c) => this.#roads.has(key(c.cellX, c.cellY)), this.world) + quarterTurns) % 4;
+    return roadAnchorFacing(v, (c) => this.#roads.has(key(c.cellX, c.cellY)), this.world, backwards);
   }
   /** Place: an anchor without a shown accessory (a removed automatic brazier
    * included, restored for free); remove: an anchor showing one. */
@@ -155,8 +155,8 @@ export class RoadAnchorGesture {
   readonly vertices = new Map<string, Vertex>();
   mode: RoadAnchorMode = 'place';
   accessory: RoadAccessoryKind = 'brazier';
-  /** From the road, for an accessory with a front. */
-  quarterTurns = 0;
+  /** Its back to the road, for an accessory with a front. */
+  backwards = false;
   drawing = false;
   busy = false;
   limited = false;
@@ -184,10 +184,10 @@ export class RoadAnchorGesture {
     this.notice = null;
     this.deps.changed?.();
   }
-  setAccessory(accessory: RoadAccessoryKind, quarterTurns = 0) {
+  setAccessory(accessory: RoadAccessoryKind, backwards = false) {
     this.setMode(this.mode);
     this.accessory = accessory;
-    this.quarterTurns = roadAccessoryTurns(accessory) ? quarterTurns : 0;
+    this.backwards = backwards && roadAccessoryTurns(accessory);
   }
   /** A press away from any anchor (null) starts the gesture without designating. */
   down(vertex: Vertex | null) {
@@ -287,8 +287,8 @@ export class RoadAnchorGesture {
     return this.mode === 'remove' ? { action: 'remove', anchors } : { ...this.#placed(), anchors };
   }
   #placed() {
-    const { accessory, quarterTurns } = this;
-    return { action: 'place' as const, accessory, ...(quarterTurns ? { quarterTurns } : {}) };
+    const { accessory, backwards } = this;
+    return { action: 'place' as const, accessory, ...(backwards ? { backwards } : {}) };
   }
   #schedulePreview() {
     if (this.#timer !== null || this.#disposed) return;

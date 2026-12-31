@@ -177,7 +177,7 @@ async function prepareRoadAnchors(
   const accessory: RoadAccessoryKind = named.accessory;
   const turn = (v: Vertex) =>
     roadAccessoryTurns(accessory)
-      ? (roadAnchorFacing(v, (c) => roads.get(cellKey(c)) === villageId, world) + (named.quarterTurns ?? 0)) % 4
+      ? roadAnchorFacing(v, (c) => roads.get(cellKey(c)) === villageId, world, named.backwards)
       : 0;
   const refused = new Map<string, RoadAnchorSkipCode>();
   const appears: Vertex[] = [];
@@ -274,8 +274,8 @@ function canonical(request: RoadAnchorsRequest) {
     ? {
         action: request.action,
         accessory: request.accessory,
-        // Left out when 0: the receipts written before it stay readable.
-        ...(request.quarterTurns ? { quarterTurns: request.quarterTurns } : {}),
+        // Left out when it faces the road: the receipts written before it stay readable.
+        ...(request.backwards ? { backwards: true } : {}),
         anchors,
         expectedQuote: { stone: request.expectedQuote.stone, wood: request.expectedQuote.wood },
       }
@@ -353,7 +353,7 @@ async function writeRoadAnchors(
         })),
       )
       .execute();
-  // One update per state: a gesture writes one accessory, a bench in four directions at most.
+  // One update per state: a gesture writes one accessory, a bench one per direction.
   const updates = new Map<string, Prepared['write']>();
   for (const w of prepared.write) {
     if (w.insert) continue;

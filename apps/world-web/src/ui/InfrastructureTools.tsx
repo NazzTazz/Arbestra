@@ -86,7 +86,7 @@ export function InfrastructureTools({
     [surface, setSurface] = useState<Surface>('earth'),
     [sidewalks, setSidewalks] = useState(false),
     [accessory, setAccessory] = useState<RoadAccessoryKind>('brazier'),
-    [quarterTurns, setQuarterTurns] = useState(0);
+    [backwards, setBackwards] = useState(false);
   const turns = family === 'Accessoires' && roadAccessoryTurns(accessory);
   const [menu, setMenu] = useState<{ code: 'earth' | 'stone-1' | 'stone-2'; anchor: HTMLButtonElement } | null>(null),
     menuId = useId();
@@ -173,17 +173,17 @@ export function InfrastructureTools({
     };
   }, [lighting, scene]);
   useEffect(() => {
-    lighting.setAccessory(accessory, quarterTurns);
+    lighting.setAccessory(accessory, backwards);
     showGhost();
-  }, [lighting, accessory, quarterTurns]);
+  }, [lighting, accessory, backwards]);
   /** The accessory follows the pointer and settles, as it will stand, on a free anchor it snaps to. */
   const showGhost = () => {
-    const { accessory: kind, quarterTurns: extra } = lighting,
+    const { accessory: kind, backwards: turned } = lighting,
       snapped = snappedRef.current,
       free = snapped && anchors.current.designable(snapped, 'place') ? snapped : null;
     scene.current?.roadAnchorGhost(pointed.current, free, {
       kind,
-      quarterTurns: free ? anchors.current.facing(free, kind, extra) : extra,
+      quarterTurns: free ? anchors.current.facing(free, kind, turned) : turned ? 2 : 0,
     });
   };
   /** Bounded highlight around the pointer: at most (2r+1)² lookups, MAX_HIGHLIGHTS
@@ -296,7 +296,7 @@ export function InfrastructureTools({
         return;
       if (e.key.toLowerCase() === 'r' && latest.current.turns && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        setQuarterTurns((t) => (t + 1) % 4);
+        setBackwards((b) => !b);
         return;
       }
       if (e.key === 'Escape') {
@@ -368,7 +368,7 @@ export function InfrastructureTools({
           ? 'Synchronisation en cours…'
           : (lighting.notice ??
             (turns
-              ? 'Cliquez ou glissez au bord des routes · R : pivoter'
+              ? 'Cliquez ou glissez au bord des routes · R : face ou dos à la route'
               : 'Cliquez ou glissez au bord des routes · clic droit ou Échap : annuler'));
   return (
     <>
@@ -412,7 +412,7 @@ export function InfrastructureTools({
                 aria-pressed={accessory === kind}
                 onClick={() => {
                   setAccessory(kind);
-                  setQuarterTurns(0);
+                  setBackwards(false);
                 }}
               >
                 <strong>{name}</strong>
@@ -496,7 +496,7 @@ export function InfrastructureTools({
       {active && family === 'Accessoires' && (
         <aside className="construction-feedback infrastructure-feedback" aria-label="Action Accessoires">
           <span role="status">{lightStatus}</span>
-          {turns && <button onClick={() => setQuarterTurns((t) => (t + 1) % 4)}>Pivoter</button>}
+          {turns && <button onClick={() => setBackwards((b) => !b)}>Pivoter</button>}
           {lighting.uncertain && (
             <button disabled={lighting.busy} onClick={() => lighting.retry()}>
               Vérifier la même commande

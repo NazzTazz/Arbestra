@@ -420,14 +420,14 @@ it('turns each bench to the road, blocks its whole length, and removes it like a
     ['anchor:61:80:1', x - 1, y],
     ['anchor:61:80:2', x + 1, y],
   ]);
-  // Another accessory there is refused; a turned planter has no front.
+  // Another accessory there is refused; a planter has no front.
   const other = await preview({ action: 'place', accessory: 'bush-cube', anchors: [vertex(61, 80)] });
   expect(other).toMatchObject({ valid: false, code: 'ANCHOR_OCCUPIED' });
   const turned = await post('/road-anchors', {
     commandId: randomUUID(),
     action: 'place',
     accessory: 'bench',
-    quarterTurns: 1,
+    backwards: true,
     anchors: [vertex(60, 80)],
     expectedQuote: { stone: 0, wood: 3 },
   });
@@ -436,7 +436,7 @@ it('turns each bench to the road, blocks its whole length, and removes it like a
     commandId: randomUUID(),
     action: 'place',
     accessory: 'planter-low',
-    quarterTurns: 1,
+    backwards: true,
     anchors: [vertex(63, 81)],
     expectedQuote: { stone: 2, wood: 0 },
   });
@@ -448,9 +448,9 @@ it('turns each bench to the road, blocks its whole length, and removes it like a
     .where('vertexX', 'in', [60, 63])
     .orderBy('vertexX')
     .execute();
-  // Vertex 60 touches the road by its right side only: it looks right, then a quarter turn.
+  // Vertex 60 touches the road by its right side only: its back to it, it looks left.
   expect(stored).toEqual([
-    { vertexX: 60, accessory: 'bench', quarterTurns: 1 },
+    { vertexX: 60, accessory: 'bench', quarterTurns: 2 },
     { vertexX: 63, accessory: 'planter-low', quarterTurns: 0 },
   ]);
   // The road goes, and every accessory with it.

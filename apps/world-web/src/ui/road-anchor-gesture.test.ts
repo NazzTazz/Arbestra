@@ -128,22 +128,23 @@ function harness(designable: (vertex: Vertex) => boolean, previewResult: Partial
 }
 
 describe('RoadAnchorGesture', () => {
-  it('turns a bench from the road, and drops the turn with another accessory', async () => {
+  it('faces a bench to the road or away from it, and forgets it with another accessory', async () => {
     // A straight road: a bench above it looks down, one under it looks up.
     const index = new RoadAnchorIndex([cell(5, 5), cell(6, 5)], [row(6, 5, 'bench')], world);
-    expect([index.facing(v(6, 5), 'bench', 0), index.facing(v(6, 6), 'bench', 0)]).toEqual([1, 3]);
-    expect([index.facing(v(6, 6), 'bench', 1), index.facing(v(6, 6), 'bush-cube', 1)]).toEqual([0, 0]);
+    expect([index.facing(v(6, 5), 'bench', false), index.facing(v(6, 6), 'bench', false)]).toEqual([1, 3]);
+    expect([index.facing(v(6, 5), 'bench', true), index.facing(v(6, 6), 'bench', true)]).toEqual([3, 1]);
+    expect(index.facing(v(6, 6), 'bush-cube', true)).toBe(0);
     expect(index.designable(v(6, 5), 'place')).toBe(false);
     const h = harness(() => true);
-    h.gesture.setAccessory('bench', 3);
+    h.gesture.setAccessory('bench', true);
     h.gesture.down(v(4, 4));
     h.gesture.up(v(4, 4));
     await h.flush();
-    const placed = { action: 'place', accessory: 'bench', quarterTurns: 3, anchors: [v(4, 4)] };
+    const placed = { action: 'place', accessory: 'bench', backwards: true, anchors: [v(4, 4)] };
     expect(h.preview).toHaveBeenCalledWith(placed);
     expect(h.command.mock.calls[0]![0]).toMatchObject(placed);
-    h.gesture.setAccessory('planter-high', 3);
-    expect(h.gesture.quarterTurns).toBe(0);
+    h.gesture.setAccessory('planter-high', true);
+    expect(h.gesture.backwards).toBe(false);
   });
   it('places a brazier on a click, with the quote shown', async () => {
     const h = harness(() => true);

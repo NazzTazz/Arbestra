@@ -74,8 +74,8 @@ export type RoadAnchorsQuote = Static<typeof RoadAnchorsQuoteSchema>;
  * - `place`: an empty anchor receives the accessory (price per anchor); an
  *   anchor whose automatic brazier was removed by the village gets it back for
  *   free when the accessory is a brazier (`restored`); an anchor already
- *   showing the accessory is `unchanged`. A bench faces the road;
- *   `quarterTurns` turns it from there.
+ *   showing the accessory is `unchanged`. A bench faces the road, or
+ *   turns its back to it (`backwards`: a garden, a square); never across it.
  * - `remove`: a manual accessory is removed, an automatic brazier is
  *   suppressed (persisted); an empty anchor is `unchanged`. */
 export const RoadAnchorsRequestSchema = Type.Union([
@@ -84,7 +84,7 @@ export const RoadAnchorsRequestSchema = Type.Union([
       commandId: Type.String({ format: 'uuid' }),
       action: Type.Literal('place'),
       accessory: RoadAccessoryKindSchema,
-      quarterTurns: Type.Optional(quarterTurns),
+      backwards: Type.Optional(Type.Boolean()),
       anchors,
       expectedQuote: RoadAnchorsQuoteSchema,
     },
@@ -102,7 +102,7 @@ export const RoadAnchorsPreviewRequestSchema = Type.Union([
     {
       action: Type.Literal('place'),
       accessory: RoadAccessoryKindSchema,
-      quarterTurns: Type.Optional(quarterTurns),
+      backwards: Type.Optional(Type.Boolean()),
       anchors,
     },
     { additionalProperties: false },
@@ -214,7 +214,12 @@ export function roadAnchorSubPoint(vertex: RoadAnchorPosition, world: World): { 
 /** Where an accessory put on an anchor looks: to the village's road, across the
  * side of the cells it borders. 0 is +x, then +y, −x, −y; 0 too where the road
  * is on every side. */
-export function roadAnchorFacing(vertex: RoadAnchorPosition, isRoad: (cell: Cell) => boolean, world: World): number {
+export function roadAnchorFacing(
+  vertex: RoadAnchorPosition,
+  isRoad: (cell: Cell) => boolean,
+  world: World,
+  backwards = false,
+): number {
   let x = 0,
     y = 0;
   roadAnchorCells(vertex, world).forEach((cell, i) => {
@@ -222,8 +227,9 @@ export function roadAnchorFacing(vertex: RoadAnchorPosition, isRoad: (cell: Cell
     x += i % 2 ? 1 : -1;
     y += i > 1 ? 1 : -1;
   });
-  if (x && Math.abs(x) >= Math.abs(y)) return x > 0 ? 0 : 2;
-  return y ? (y > 0 ? 1 : 3) : 0;
+  const road = x && Math.abs(x) >= Math.abs(y) ? (x > 0 ? 0 : 2) : y < 0 ? 3 : y > 0 ? 1 : 0;
+  // The opposite way, never across the road.
+  return backwards ? (road + 2) % 4 : road;
 }
 type Placed = RoadAnchorPosition & { kind: RoadAccessoryKind; quarterTurns?: number };
 const alongX = (quarterTurns = 0) => quarterTurns % 2 === 1;

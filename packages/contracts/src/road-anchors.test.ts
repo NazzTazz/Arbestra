@@ -64,6 +64,9 @@ describe('road anchors', () => {
     expect(facing([15, 4], [15, 5])).toBe(2);
     expect(facing([15, 4], [0, 4])).toBe(3);
     expect(facing([0, 5])).toBe(0);
+    // Its back to the road: the opposite way.
+    const below = (c: { cellY: number }) => c.cellY === 5;
+    expect(roadAnchorFacing({ vertexX: 0, vertexY: 5 }, below, world, true)).toBe(3);
     expect(facing([15, 4], [0, 4], [15, 5], [0, 5])).toBe(0);
   });
 
