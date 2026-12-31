@@ -11,8 +11,8 @@ import { readGlb, type GlbPrimitive } from './glb';
 import type { AccessoryGround } from './road-accessory-braziers';
 import type { WorldSpace } from './world-space';
 
-/** blender-elements/accessoires/exporte.py, named after its content. */
-export const ROAD_ACCESSORIES_URL = '/accessories/road-688e58994c2b417d.glb';
+/** blender-elements/accessoires/exporte.py, lightened by allege.py; named after its content. */
+export const ROAD_ACCESSORIES_URL = '/accessories/road-0d7fa3207d5aaf38.glb.gz';
 /** From here on (scene units) the simple model stands in: the leaves are then a pixel wide. */
 const FAR = 30;
 type Kind = Exclude<RoadAccessoryKind, 'brazier'>;
@@ -53,7 +53,10 @@ export class RoadAccessories {
     private readonly fetchModels: () => Promise<ArrayBuffer> = async () => {
       const response = await fetch(ROAD_ACCESSORIES_URL, { cache: 'force-cache' });
       if (!response.ok) throw new Error(`Accessories HTTP ${response.status}`);
-      return response.arrayBuffer();
+      // Static hosts may decode Content-Encoding themselves; do not decompress twice.
+      return response.headers.get('content-encoding')?.includes('gzip')
+        ? response.arrayBuffer()
+        : new Response(response.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     },
   ) {}
 

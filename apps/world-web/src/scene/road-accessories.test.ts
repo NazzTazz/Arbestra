@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
@@ -7,7 +8,8 @@ import { readGlb } from './glb';
 import { ROAD_ACCESSORIES_URL, RoadAccessories } from './road-accessories';
 import { WorldSpace } from './world-space';
 
-const file = readFileSync(new URL(`../../public${ROAD_ACCESSORIES_URL}`, import.meta.url));
+const download = readFileSync(new URL(`../../public${ROAD_ACCESSORIES_URL}`, import.meta.url)),
+  file = gunzipSync(download);
 const bytes = () => file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
 const view = (column: number, kind: RoadAccessoryView['kind'], quarterTurns = 0): RoadAccessoryView => ({
   id: `${column}:4`,
@@ -32,6 +34,10 @@ async function village(run: (accessories: RoadAccessories, scene: Scene, fetched
   }
 }
 const loaded = () => new Promise((done) => setTimeout(done));
+
+it('stays a small download', () => {
+  expect(download.byteLength).toBeLessThan(400_000);
+});
 
 it('holds every shape of the hedges and planters, a far one for each model but the bench', () => {
   const { nodes, images } = readGlb(bytes());

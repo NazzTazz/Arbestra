@@ -3,10 +3,10 @@
 Dans Blender 5.2 : blender --background --python blender-elements/accessoires/exporte.py
 Sans Blender installé : pip install bpy==5.2.6, puis python blender-elements/accessoires/exporte.py
 """
-import hashlib, math, pathlib, sys
+import math, pathlib, sys
 ICI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(ICI))
-import bpy, bacs, buissons, fontaine, mobilier
+import allege, bpy, bacs, buissons, fontaine, mobilier
 from mathutils import Matrix
 SORTIE = ICI.parents[1] / 'apps/world-web/bench/assets/accessoires'
 
@@ -45,8 +45,8 @@ for code, nom, niveau in (*formes, ('bush-round', 'buisson-rond', '-pres'), ('be
             xs = [v.co.x for v in m.vertices]; m.transform(Matrix.Translation((-(min(xs) + max(xs)) / 2, 0, 0)))
         o = bpy.data.objects.new(code + suffixe, m); bpy.context.collection.objects.link(o); route.append(o)
 JEU.mkdir(exist_ok=True)
-for ancien in JEU.glob('road-*.glb'): ancien.unlink()
+for ancien in JEU.glob('road-*'): ancien.unlink()
 sort('road', route, JEU)
-fichier = JEU / 'road.glb'
-fichier.rename(JEU / f'road-{hashlib.sha256(fichier.read_bytes()).hexdigest()[:16]}.glb')
+allege.ecrit(JEU / 'road.glb', JEU)
+(JEU / 'road.glb').unlink()
 for nom, m in mailles.items(): print(nom, sum(len(f.vertices) - 2 for f in m.polygons), 'triangles')

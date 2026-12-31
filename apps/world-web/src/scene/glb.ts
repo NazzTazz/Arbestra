@@ -32,25 +32,23 @@ export function readGlb(file: ArrayBuffer): { nodes: Map<string, GlbPrimitive[]>
   const length = view.getUint32(12, true),
     gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 20, length))) as Gltf,
     binary = 20 + length + 8;
+  // Normalized integers (KHR_mesh_quantization): positions within a metre, normals, colours.
   const read = (index: number): { values: number[]; size: number } => {
     const accessor = gltf.accessors[index]!,
       buffer = gltf.bufferViews[accessor.bufferView]!,
       size = SIZES[accessor.type]!,
       [bytes, get] = {
+        5120: [1, (at: number) => view.getInt8(at)],
         5121: [1, (at: number) => view.getUint8(at)],
+        5122: [2, (at: number) => view.getInt16(at, true)],
         5123: [2, (at: number) => view.getUint16(at, true)],
         5125: [4, (at: number) => view.getUint32(at, true)],
         5126: [4, (at: number) => view.getFloat32(at, true)],
       }[accessor.componentType] as [number, (at: number) => number],
-      // Colours come as normalized integers.
       scale =
         accessor.type === 'SCALAR'
           ? 1
-          : accessor.componentType === 5121
-            ? 1 / 255
-            : accessor.componentType === 5123
-              ? 1 / 65535
-              : 1,
+          : ({ 5120: 1 / 127, 5121: 1 / 255, 5122: 1 / 32767, 5123: 1 / 65535 }[accessor.componentType] ?? 1),
       stride = buffer.byteStride ?? size * bytes,
       from = binary + (buffer.byteOffset ?? 0) + (accessor.byteOffset ?? 0),
       values: number[] = [];
