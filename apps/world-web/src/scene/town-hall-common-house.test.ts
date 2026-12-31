@@ -4,7 +4,8 @@ import { Scene } from '@babylonjs/core/scene';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Ray } from '@babylonjs/core/Culling/ray';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { buildingPlan, doorConnector, recipeFor } from './building-plan';
+import { bakedTurn } from './building-assets';
+import { buildingPlan, doorConnector, recipeFor, transformPoint } from './building-plan';
 import { WORKER_RADIUS } from './worker-motion';
 import { paintedKit } from './painted-boards';
 import { TimberThatch } from './timber-thatch';
@@ -164,6 +165,66 @@ it.each([1, 2] as const)('leaves the way to the door of level %i free of posts a
     }
   // The same probe finds the bench beside the door.
   expect(touched({ x: -2.5, z: 1.2 }, { x: threshold.x, z: 1.2 })).not.toEqual([]);
+});
+
+it.each(
+  ([1, 2] as const).flatMap((level) =>
+    ([0, 1, 2, 3] as const).flatMap((turn) => (['-x', '+x'] as const).map((face) => [level, turn, face] as const)),
+  ),
+)('leads into level %i through its porch, %i quarter turns, door on %s', (level, quarterTurns, entranceFace) => {
+  const visualLayout = {
+      recipe: 'town-hall' as const,
+      version: 1 as const,
+      quarterTurns,
+      entranceFace,
+      offset: [0, 0] as [number, number],
+    },
+    plan = buildingPlan({
+      id: 'hall',
+      anchor: { cellX: 0, cellY: 0 },
+      cells: [{ cellX: 0, cellY: 0 }, quarterTurns % 2 ? { cellX: 1, cellY: 0 } : { cellX: 0, cellY: 1 }],
+      world: { widthCells: 32, heightCells: 32 },
+      quarterTurns,
+      ...recipeFor({ visualLayout, status: 'completed', targetLevel: null, level })!,
+    }),
+    // As the scene places it (#createFactoryBuilding, #createTownHallModel).
+    body = new Mesh('body', scene);
+  body.position.set(plan.origin.x, 0, plan.origin.z);
+  body.rotation.y = plan.rotation + bakedTurn(plan);
+  const root = buildCommonHouse(body, kit, level);
+  body.computeWorldMatrix(true);
+  for (const mesh of body.getChildMeshes()) {
+    mesh.computeWorldMatrix(true);
+    mesh.isPickable = true;
+  }
+  expect(root.getChildMeshes().some((mesh) => mesh.material?.name === 'hall-painted-boards')).toBe(true);
+  const { threshold, normal } = plan.entry,
+    world = (p: { x: number; z: number }) => transformPoint(plan, { ...p, y: 0 }),
+    probe = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+      const from = world(a),
+        to = world(b),
+        way = new Vector3(to.x - from.x, 0, to.z - from.z),
+        length = way.length();
+      return [0.2, 0.5, 0.9].filter(
+        (y) => scene.pickWithRay(new Ray(new Vector3(from.x, y, from.z), way.normalize(), length))?.hit,
+      );
+    };
+  const { route } = doorConnector(
+      plan,
+      [
+        { x: 0, y: 0, z: 0 },
+        { x: normal.x * 2.5, y: 0, z: 0 },
+        { x: normal.x * 2.5, y: 0, z: 2.5 },
+      ],
+      'in',
+    )!,
+    // As far as the leaf of the door, which an inhabitant passes through.
+    way = route.map((p) => ({ x: normal.x * Math.max(normal.x * p.x, normal.x * threshold.x + 0.12), z: p.z }));
+  for (let i = 1; i < way.length; i++)
+    if (Math.hypot(way[i]!.x - way[i - 1]!.x, way[i]!.z - way[i - 1]!.z) > 0.01)
+      expect(probe(way[i - 1]!, way[i]!)).toEqual([]);
+  // The opposite side is a wall: the porch does stand before the door.
+  expect(probe({ x: -normal.x * 2.5, z: 0.3 }, { x: 0, z: 0.3 })).not.toEqual([]);
 });
 
 it('stops the clock of level 2 with the building', async () => {

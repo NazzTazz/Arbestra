@@ -213,6 +213,8 @@ export function villageStateFromSyncV2(
     ...(visitors.length ? { visitors } : {}),
     market: {
       ...presentation.market,
+      // The server's rule, on the hall just received: the presentation is not read again when works end.
+      ...(townHall && { unlocked: townHall.level >= 2 && townHall.status === 'completed' }),
       exchanges,
       offers: list('tradeOffers').sort((a: TradeOffer, b: TradeOffer) => byTime(b.createdAt, a.createdAt)),
       // Convoys are public: the world traffic stream when subscribed, else
