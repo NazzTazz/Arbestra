@@ -44,7 +44,7 @@ export type RoadAnchorAccessory = Static<typeof RoadAnchorAccessorySchema>;
 /** Most anchors one gesture may name (proposed). */
 export const ROAD_ANCHORS_PER_COMMAND = 64;
 /** Price of a manual accessory. The brazier keeps the price of the legacy manual
- * one (2 stones, 1 wood); the others are proposed. Restoring an automatic brazier is free; removing
+ * one (2 stones, 1 wood); the others were set by Tristan on 31 December. Restoring an automatic brazier is free; removing
  * refunds nothing (default rule of the game). */
 export const ROAD_ACCESSORY_PRICES: Record<RoadAccessoryKind, { stone: number; wood: number }> = {
   brazier: { stone: 2, wood: 1 },

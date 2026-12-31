@@ -151,7 +151,7 @@ Constat dans le code (`road-anchors.ts`, migration 074) :
 - **Orientation du banc, validée par Tristan le 31 décembre** : face à la route ou dos à elle (jardin, place), **jamais perpendiculaire**. Le geste envoie `backwards`, le serveur en déduit le sens et le garde (`road_anchors.quarter_turns`, migration 097). Un geste glissé tourne chaque banc vers sa route.
 - **Emprise** : une boîte de ±1/8 de case, comme le brasero ; le banc en a trois qui se recouvrent, soit 0,25 × 0,5 case. Aucun calcul de trajet n'a changé.
 - **Retrait** : outil Détruire, sans remboursement.
-- **Prix proposés** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, banc 3 bois.
+- **Prix, validés par Tristan le 31 décembre** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, banc 3 bois.
 - **Limites** : un coin où brûle un brasero automatique refuse encore un autre accessoire (détruire le brasero d'abord) ; un banc posé ne se retourne pas, il se détruit et se repose ; seul le village propriétaire voit ses accessoires, comme ses braseros posés.
 
 **Ouvert** : où poser puits et fontaine hors d'une place.
