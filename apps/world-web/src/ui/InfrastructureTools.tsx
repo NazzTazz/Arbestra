@@ -2,14 +2,13 @@ import { randomUUID } from '../random-uuid';
 import { useEffect, useMemo, useReducer, useRef, useState, useId, type RefObject } from 'react';
 import {
   ROAD_ACCESSORY_PRICES,
-  ROAD_ANCHORS_PER_COMMAND,
   ROAD_CELLS_PER_COMMAND,
-  roadAccessoryTurns,
+  RoadAccessorySlots,
+  allBuildingAccesses,
+  type RoadAccessoriesRequest,
+  type RoadAccessoriesResult,
   type RoadAccessoryKind,
-  type RoadAnchorsPreview,
-  type RoadAnchorsPreviewRequest,
-  type RoadAnchorsRequest,
-  type RoadAnchorsResult,
+  type RoadAccessory,
   type RoadCellSurface,
   type RoadCellsPreview,
   type RoadCellsPreviewRequest,
@@ -19,32 +18,24 @@ import {
 } from '@arbestra/contracts';
 import type { TerrainHandle } from '../scene/VillageScene';
 import type { InfrastructureGesture } from '../scene/infrastructure-renderer';
+import { roadCellLinks } from '../scene/road-cell-links';
 import { InfrastructureThumbnail } from './InfrastructureThumbnail';
 import { RoadVariantMenu } from './RoadVariantMenu';
 import { subPointCell } from './demolition-selection';
 import { inRoadCellCore } from './road-cell-line';
 import { RoadCellGesture, skippedLabel } from './road-cell-gesture';
-import {
-  RoadAnchorGesture,
-  RoadAnchorIndex,
-  highlightedAnchors,
-  skippedAnchorsLabel,
-  snapAnchor,
-  subPointVertex,
-  vertexKey,
-  type Vertex,
-} from './road-anchor-gesture';
+import { RoadAccessoryTool } from './road-accessory-tool';
 import './harvest-feedback.css';
 /** Road cells commands of the V2 village session; null while V2 is not ready. */
 export interface RoadCellsApi {
   command: (request: RoadCellsRequest) => Promise<RoadCellsResult>;
   preview: (body: RoadCellsPreviewRequest) => Promise<RoadCellsPreview>;
 }
-/** Road anchors commands of the V2 village session; null while V2 is not ready. */
-export interface RoadAnchorsApi {
-  command: (request: RoadAnchorsRequest) => Promise<RoadAnchorsResult>;
-  preview: (body: RoadAnchorsPreviewRequest) => Promise<RoadAnchorsPreview>;
+/** Road accessories command of the V2 village session; null while V2 is not ready. */
+export interface RoadAccessoriesApi {
+  command: (request: RoadAccessoriesRequest) => Promise<RoadAccessoriesResult>;
 }
+const NO_ACCESSORY: readonly RoadAccessory[] = [];
 // Removal is the Détruire tool's (Tristan, 31 October): no « Pas de route » here.
 const materials = [
   ['earth', 'Terre'],
@@ -60,9 +51,12 @@ const costLabel = (surface: Surface, sidewalks: boolean) => {
 const accessories: ReadonlyArray<[RoadAccessoryKind, string]> = [
   ['brazier', 'Brasero'],
   ['bush-cube', 'Haie'],
+  ['bush-quarter', 'Haie arrondie'],
   ['bush-round', 'Buisson rond'],
   ['planter-low', 'Bac bas'],
+  ['planter-low-quarter', 'Bac bas arrondi'],
   ['planter-high', 'Bac haut'],
+  ['planter-high-quarter', 'Bac haut arrondi'],
   ['bench', 'Banc'],
 ];
 const amounts = ({ stone, wood }: { stone: number; wood: number }, sign = '') =>
@@ -72,27 +66,25 @@ export function InfrastructureTools({
   scene,
   active,
   roadCells,
-  roadAnchors,
+  roadAccessories,
   onWorkshop,
 }: {
   state: VillageState;
   scene: RefObject<TerrainHandle | null>;
   active: boolean;
   roadCells: RoadCellsApi | null;
-  roadAnchors: RoadAnchorsApi | null;
+  roadAccessories: RoadAccessoriesApi | null;
   onWorkshop: () => void;
 }) {
   const [family, setFamily] = useState('Voirie'),
     [surface, setSurface] = useState<Surface>('earth'),
     [sidewalks, setSidewalks] = useState(false),
-    [accessory, setAccessory] = useState<RoadAccessoryKind>('brazier'),
-    [backwards, setBackwards] = useState(false);
-  const turns = family === 'Accessoires' && roadAccessoryTurns(accessory);
+    [accessory, setAccessory] = useState<RoadAccessoryKind>('brazier');
   const [menu, setMenu] = useState<{ code: 'earth' | 'stone-1' | 'stone-2'; anchor: HTMLButtonElement } | null>(null),
     menuId = useId();
-  const latest = useRef({ state, family, menu, roadCells, roadAnchors, turns });
+  const latest = useRef({ state, family, menu, roadCells, roadAccessories });
   const price = useRef<HTMLSpanElement>(null);
-  latest.current = { state, family, menu, roadCells, roadAnchors, turns };
+  latest.current = { state, family, menu, roadCells, roadAccessories };
   // Road cell gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §4.2), one per village.
   const [, render] = useReducer((n: number) => n + 1, 0);
   const road = useMemo(
@@ -127,85 +119,42 @@ export function InfrastructureTools({
   useEffect(() => {
     road.setMode(surface === 'none' ? { action: 'remove' } : { action: 'place', style: { surface, sidewalks } });
   }, [road, surface, sidewalks]);
-  // Accessories: anchors of the village's road cells (§5), indexed once per state change.
+  // Accessories beside the roads (§5), one tool per village.
   const world = useMemo(
     () => ({ widthCells: state.world.widthCells, heightCells: state.world.heightCells }),
     [state.world.widthCells, state.world.heightCells],
   );
-  const anchorIndex = useMemo(
-    () => new RoadAnchorIndex(state.roadCells, state.roadAnchors, world),
-    [state.roadCells, state.roadAnchors, world],
-  );
-  const anchors = useRef(anchorIndex);
-  anchors.current = anchorIndex;
-  const hovered = useRef<Vertex | null>(null),
-    snappedRef = useRef<Vertex | null>(null),
-    pointed = useRef<{ x: number; y: number } | null>(null);
-  const lighting = useMemo(
+  const furnishing = useMemo(
     () =>
-      new RoadAnchorGesture({
-        world: { widthCells: state.world.widthCells, heightCells: state.world.heightCells },
+      new RoadAccessoryTool({
+        world,
         uuid: randomUUID,
-        designable: (vertex, mode) => anchors.current.designable(vertex, mode),
-        preview: (body) => {
-          const api = latest.current.roadAnchors;
-          return api ? api.preview(body) : Promise.reject(Error('Synchronisation indisponible.'));
-        },
         command: (request) => {
-          const api = latest.current.roadAnchors;
+          const api = latest.current.roadAccessories;
           return api ? api.command(request) : Promise.reject(Error('Synchronisation indisponible.'));
         },
-        added: (vertices) => scene.current?.roadAnchorPreviewAdd(vertices),
-        refused: (vertices) => scene.current?.roadAnchorPreviewAdd(vertices, true),
-        cleared: () => scene.current?.roadAnchorPreviewClear(),
-        tone: (tone) => scene.current?.roadAnchorPreviewTone(tone),
+        shown: (items) => scene.current?.roadAccessoriesDraft(items),
+        markers: (places) => scene.current?.roadAccessoryMarkers(places),
+        ghost: (ghost) => scene.current?.roadAccessoryGhost(ghost),
         changed: render,
       }),
-    [state.world.id, state.world.widthCells, state.world.heightCells, state.village.id, scene],
+    [state.world.id, world, state.village.id, scene],
   );
-  useEffect(() => {
-    lighting.resume();
-    return () => {
-      lighting.dispose();
-      scene.current?.roadAnchorPreviewClear();
-      scene.current?.roadAnchorMarkers(null);
-      scene.current?.roadAnchorGhost(null, null);
-    };
-  }, [lighting, scene]);
-  useEffect(() => {
-    lighting.setAccessory(accessory, backwards);
-    showGhost();
-  }, [lighting, accessory, backwards]);
-  /** The accessory follows the pointer and settles, as it will stand, on a free anchor it snaps to. */
-  const showGhost = () => {
-    const { accessory: kind, backwards: turned } = lighting,
-      snapped = snappedRef.current,
-      free = snapped && anchors.current.designable(snapped, 'place') ? snapped : null;
-    scene.current?.roadAnchorGhost(pointed.current, free, {
-      kind,
-      quarterTurns: free ? anchors.current.facing(free, kind, turned) : turned ? 2 : 0,
-    });
-  };
-  /** Bounded highlight around the pointer: at most (2r+1)² lookups, MAX_HIGHLIGHTS
-   * instances; the anchor the pointer snaps to is emphasized when designable. */
-  const highlight = (vertex: Vertex | null, snapped: Vertex | null) => {
-    hovered.current = vertex;
-    snappedRef.current = snapped;
-    const mode = lighting.mode;
-    scene.current?.roadAnchorMarkers(
-      vertex ? highlightedAnchors(anchors.current, vertex, mode) : null,
-      mode === 'remove',
-      snapped && anchors.current.designable(snapped, mode) ? snapped : null,
-    );
-  };
-  useEffect(() => {
-    // The village's anchors or the mode changed: refresh the highlight where the pointer is.
-    if (active && family === 'Accessoires' && hovered.current) highlight(hovered.current, snappedRef.current);
-    else scene.current?.roadAnchorMarkers(null);
-    if (!active || family !== 'Accessoires') scene.current?.roadAnchorGhost(null, null);
-  }, [active, family, anchorIndex]);
+  useEffect(() => () => furnishing.dispose(), [furnishing]);
+  const standing = state.roadAccessories ?? NO_ACCESSORY;
+  useEffect(() => furnishing.setVillage(standing), [furnishing, standing]);
+  // The places are worked out while the tool is in hand only.
+  const furnishable = active && family === 'Accessoires' && !!roadAccessories;
+  const slots = useMemo(
+    () =>
+      furnishable
+        ? new RoadAccessorySlots(state.roadCells ?? [], world, allBuildingAccesses(state), roadCellLinks(state).masks)
+        : null,
+    [furnishable, state.roadCells, state.travelRoutes, state.cells, world],
+  );
+  useEffect(() => furnishing.setSlots(slots), [furnishing, slots]);
   const roadQuote = family === 'Voirie' && road.quoteCurrent ? road.quote : null;
-  const lightQuote = family === 'Accessoires' && lighting.quoteCurrent ? lighting.quote : null;
+  const accessoryQuote = family === 'Accessoires' ? furnishing.quote : null;
   useEffect(() => {
     if (!active) return;
     // Move the label directly: pointer motion must not schedule extra React renders.
@@ -226,25 +175,21 @@ export function InfrastructureTools({
   const handler = useRef<(e: InfrastructureGesture) => void>(() => {});
   handler.current = (e) => {
     const c = latest.current;
-    const gesture = c.family === 'Voirie' ? road : lighting;
     if (e.kind === 'cancel') {
       setMenu(null);
-      gesture.cancel();
-      if (gesture === lighting) {
-        pointed.current = null;
-        highlight(null, null);
-        scene.current?.roadAnchorGhost(null, null);
-      }
+      if (c.family === 'Voirie') road.cancel();
+      else furnishing.cancel();
       return;
     }
     if (e.kind === 'right') {
       // Right click drops the gesture in progress; the pointer is released too.
       scene.current?.cancelGesture();
-      gesture.cancel();
+      if (c.family === 'Voirie') road.cancel();
+      else furnishing.right(e.point, e.equipmentId);
       return;
     }
     const shape = { widthCells: c.state.world.widthCells, heightCells: c.state.world.heightCells };
-    if (gesture === road) {
+    if (c.family === 'Voirie') {
       const cell = e.point && subPointCell(e.point, shape);
       if (!cell) return;
       if (e.kind === 'down') road.down(cell);
@@ -254,22 +199,9 @@ export function InfrastructureTools({
       } else if (e.kind === 'up') road.up(inRoadCellCore(e.point!) ? cell : null);
       return;
     }
-    pointed.current = e.point;
-    if (!e.point) {
-      scene.current?.roadAnchorGhost(null, null);
-      if (e.kind === 'up') lighting.up(null);
-      return;
-    }
-    // Magnetic anchors: an O(1) snap per pointer sample (samples are coalesced per frame).
-    const vertex = subPointVertex(e.point, shape),
-      snapped = snapAnchor(e.point, shape);
-    const key = (v: Vertex | null) => (v ? vertexKey(v) : '');
-    // The highlight changes only when the pointer reaches another vertex or snaps differently.
-    if (key(hovered.current) !== key(vertex) || key(snappedRef.current) !== key(snapped)) highlight(vertex, snapped);
-    showGhost();
-    if (e.kind === 'down') lighting.down(snapped);
-    else if (e.kind === 'hover') lighting.move(snapped);
-    else if (e.kind === 'up') lighting.up(snapped);
+    if (e.kind === 'down') furnishing.down(e.point);
+    else if (e.kind === 'up') furnishing.up(e.point);
+    else furnishing.move(e.point);
   };
   useEffect(() => {
     if (!active) {
@@ -294,9 +226,21 @@ export function InfrastructureTools({
         (e.target instanceof Element && e.target.closest('input,select,textarea,[contenteditable="true"]'))
       )
         return;
-      if (e.key.toLowerCase() === 'r' && latest.current.turns && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (
+        e.key.toLowerCase() === 'r' &&
+        latest.current.family === 'Accessoires' &&
+        furnishing.turns &&
+        !e.repeat &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
         e.preventDefault();
-        setBackwards((b) => !b);
+        furnishing.turn();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && furnishing.remove()) {
+        e.preventDefault();
         return;
       }
       if (e.key === 'Escape') {
@@ -320,7 +264,7 @@ export function InfrastructureTools({
       window.removeEventListener('contextmenu', context);
       window.removeEventListener('keydown', key, true);
     };
-  }, [active, scene, state.world.id, state.village.id]);
+  }, [active, scene, furnishing, state.world.id, state.village.id]);
   function chooseFamily(value: string) {
     handler.current({ kind: 'cancel', point: null });
     setFamily(value);
@@ -349,27 +293,13 @@ export function InfrastructureTools({
             (surface === 'none'
               ? 'Glissez sur les cases à retirer · sans remboursement'
               : 'Glissez de case en case, droit ou en biais · clic droit ou Échap : annuler le geste'));
-  const anchorCount = lighting.vertices.size;
-  const lightStatus = lighting.drawing
-    ? `${anchorCount} ${anchorCount > 1 ? 'ancrages' : 'ancrage'}${
-        lighting.limited ? ` · ${ROAD_ANCHORS_PER_COMMAND} au plus par geste` : ''
-      }${
-        lightQuote && !lightQuote.valid
-          ? ` · ${lightQuote.message ?? 'Pose impossible.'}`
-          : lightQuote?.skipped.length
-            ? ` · ${skippedAnchorsLabel(lightQuote.skipped)}`
-            : ''
-      }`
-    : lighting.busy
-      ? 'Commande en cours…'
-      : lighting.error
-        ? lighting.error
-        : !roadAnchors
-          ? 'Synchronisation en cours…'
-          : (lighting.notice ??
-            (turns
-              ? 'Cliquez ou glissez au bord des routes · R : face ou dos à la route'
-              : 'Cliquez ou glissez au bord des routes · clic droit ou Échap : annuler'));
+  const turning = furnishing.turns ? ' · R : tourner' : '';
+  const accessoryStatus = furnishing.carrying
+    ? `Déplacement gratuit · cliquez pour poser${turning} · Suppr : retirer, sans remboursement · clic droit : remettre`
+    : (furnishing.error ??
+      (!roadAccessories
+        ? 'Synchronisation en cours…'
+        : (furnishing.notice ?? `Glissez le long d’une route${turning} · clic droit sur un accessoire : le déplacer`)));
   return (
     <>
       <nav className="construction-categories" aria-label="Familles d’infrastructures">
@@ -412,7 +342,7 @@ export function InfrastructureTools({
                 aria-pressed={accessory === kind}
                 onClick={() => {
                   setAccessory(kind);
-                  setBackwards(false);
+                  furnishing.choose(kind);
                 }}
               >
                 <strong>{name}</strong>
@@ -466,10 +396,7 @@ export function InfrastructureTools({
         <span
           ref={price}
           hidden={
-            !active ||
-            (family === 'Voirie'
-              ? !road.drawing || !roadQuote?.valid || !roadQuote.stone
-              : !lighting.drawing || !lightQuote?.valid || !(lightQuote.stone || lightQuote.wood))
+            !active || (family === 'Voirie' ? !road.drawing || !roadQuote?.valid || !roadQuote.stone : !accessoryQuote)
           }
           className="harvest-feedback--stone"
           title="Débit prévisionnel"
@@ -478,8 +405,8 @@ export function InfrastructureTools({
             ? roadQuote
               ? '−' + roadQuote.stone.toLocaleString('fr-FR')
               : ''
-            : lightQuote
-              ? amounts(lightQuote, '−')
+            : accessoryQuote
+              ? amounts(accessoryQuote, '−')
               : ''}
         </span>
       </div>
@@ -495,10 +422,10 @@ export function InfrastructureTools({
       )}
       {active && family === 'Accessoires' && (
         <aside className="construction-feedback infrastructure-feedback" aria-label="Action Accessoires">
-          <span role="status">{lightStatus}</span>
-          {turns && <button onClick={() => setBackwards((b) => !b)}>Pivoter</button>}
-          {lighting.uncertain && (
-            <button disabled={lighting.busy} onClick={() => lighting.retry()}>
+          <span role="status">{accessoryStatus}</span>
+          {furnishing.turns && <button onClick={() => furnishing.turn()}>Pivoter</button>}
+          {furnishing.uncertain && (
+            <button disabled={furnishing.busy} onClick={() => furnishing.retry()}>
               Vérifier la même commande
             </button>
           )}

@@ -22,7 +22,7 @@ import { InfrastructurePlanSchema } from './infrastructure.js';
 import { RoadCellSchema, RoadCellsResultSchema } from './road-cells.js';
 import { DemolitionResultSchema } from './demolition.js';
 import { TerrainEditsResultSchema } from './terrain-edits.js';
-import { RoadAnchorSchema, RoadAnchorsResultSchema } from './road-anchors.js';
+import { RoadAccessoriesResultSchema, RoadAccessorySchema } from './road-accessories.js';
 import { StarterInstallationSchema } from './spawn-installation.js';
 import { SYNC_V2_SPATIAL_COMPONENTS, SyncV2SpatialChangeSchema } from './sync-v2-spatial.js';
 import { SYNC_V2_DESIRE_COMPONENTS, SyncV2DesireChangeSchema } from './sync-v2-desire.js';
@@ -92,7 +92,7 @@ export const SYNC_V2_PRIVATE_COMPONENTS = [
   'infrastructure',
   'installation',
   'roadCells',
-  'roadAnchors',
+  'roadAccessories',
   'expeditionReceipts',
   'harvestReceipts',
   'visitors',
@@ -403,8 +403,8 @@ export const SyncV2ChangeSchema = Type.Union([
   ),
   Type.Object(
     {
-      component: Type.Literal('roadAnchors'),
-      upsert: Type.Array(RoadAnchorSchema, { maxItems: LIVE_ENTITIES }),
+      component: Type.Literal('roadAccessories'),
+      upsert: Type.Array(RoadAccessorySchema, { maxItems: LIVE_ENTITIES }),
       remove: Type.Array(Type.String({ pattern: '^[0-9]+,[0-9]+$' }), { maxItems: LIVE_ENTITIES }),
     },
     { additionalProperties: false },
@@ -541,11 +541,11 @@ export const TerrainEditsConfirmationV2Schema = Type.Object(
   { additionalProperties: false },
 );
 export type TerrainEditsConfirmationV2 = Static<typeof TerrainEditsConfirmationV2Schema>;
-/** Road anchors gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.1):
+/** Road accessories gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.1):
  * compact receipt (counts, stone and wood debited) and the private effects
- * (`roadAnchors`, `resources`). A replay returns the original result and
+ * (`roadAccessories`, `resources`). A replay returns the original result and
  * instant, without effects. */
-export const RoadAnchorsConfirmationV2Schema = Type.Object(
+export const RoadAccessoriesConfirmationV2Schema = Type.Object(
   {
     protocol: Type.Literal(2),
     worldId: id,
@@ -553,12 +553,12 @@ export const RoadAnchorsConfirmationV2Schema = Type.Object(
     commandId: id,
     status: Type.Literal('applied'),
     commandTime: time,
-    result: RoadAnchorsResultSchema,
+    result: RoadAccessoriesResultSchema,
     effects: Type.Optional(SyncV2BatchSchema),
   },
   { additionalProperties: false },
 );
-export type RoadAnchorsConfirmationV2 = Static<typeof RoadAnchorsConfirmationV2Schema>;
+export type RoadAccessoriesConfirmationV2 = Static<typeof RoadAccessoriesConfirmationV2Schema>;
 /** Workforce HUD gesture (extraction pools, population): the result and the
  * private effects of the commit (cohorts, resources, pools, worksites). A
  * replay answers from the receipt: same result, no effects, and the instant

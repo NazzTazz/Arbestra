@@ -61,7 +61,7 @@ function batch(coverage: SyncV2Batch['coverage'], from: string, to: string, amou
                 { component: 'infrastructure' as const, upsert: [], remove: [] },
                 { component: 'installation' as const, upsert: [], remove: [] },
                 { component: 'roadCells' as const, upsert: [], remove: [] },
-                { component: 'roadAnchors' as const, upsert: [], remove: [] },
+                { component: 'roadAccessories' as const, upsert: [], remove: [] },
                 { component: 'expeditionReceipts' as const, upsert: [], remove: [] },
                 { component: 'harvestReceipts' as const, upsert: [], remove: [] },
                 { component: 'visitors' as const, upsert: [], remove: [] },

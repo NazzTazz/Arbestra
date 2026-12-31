@@ -40,7 +40,7 @@ export interface SyncEntityReference {
 /** Withdrawn components the retained journal may still name (deferred
  * leveling, until 30 October 2026 on alpha). They carry no state any more:
  * skipped rather than refused. Drop with the lot I cleanup migration. */
-export const retiredPrivateComponents = new Set(['levelingJobs']);
+export const retiredPrivateComponents = new Set(['levelingJobs', 'roadAnchors']);
 export const privateReaderComponents = new Set<SyncV2Change['component']>([
   'resources',
   'processingOrders',
@@ -65,7 +65,7 @@ export const privateReaderComponents = new Set<SyncV2Change['component']>([
   'infrastructure',
   'installation',
   'roadCells',
-  'roadAnchors',
+  'roadAccessories',
   'expeditionReceipts',
   'harvestReceipts',
   'visitors',
@@ -145,8 +145,8 @@ function privateReferenceQueries(
     from garden_plots where world_id=${worldId} and village_id=${villageId}`);
   queries.push(sql<SyncEntityReference>`select 'roadCells'::text as component,cell_x::text||','||cell_y::text as key
     from road_cells where world_id=${worldId} and village_id=${villageId}`);
-  queries.push(sql<SyncEntityReference>`select 'roadAnchors'::text as component,anchor_key as key
-    from road_anchors where world_id=${worldId} and village_id=${villageId}`);
+  queries.push(sql<SyncEntityReference>`select 'roadAccessories'::text as component,accessory_key as key
+    from road_accessories where world_id=${worldId} and village_id=${villageId}`);
   queries.push(...receiptReferenceQueries(context), visitorReferences(context), droppedRequestReferences(context));
   queries.push(sql<SyncEntityReference>`select 'tradeJourneys'::text as component,id::text as key from trade_journeys
     where world_id=${worldId} and (village_id=${villageId} or destination_village_id=${villageId})
@@ -644,33 +644,26 @@ export async function readRegisteredPrivateChanges(
         .execute();
       const upsert = rows.map((row) => ({ id: `${row.cellX},${row.cellY}`, ...row }));
       changes.push({ component, upsert, remove: absent(ids, upsert, (row) => row.id) });
-    } else if (component === 'roadAnchors') {
-      const vertices = ids.map((id) => {
-        if (!/^[0-9]+,[0-9]+$/.test(id)) throw Error('Invalid road anchor key');
-        const [vertexX, vertexY] = id.split(',').map(Number) as [number, number];
-        if (!Number.isSafeInteger(vertexX) || !Number.isSafeInteger(vertexY))
-          throw Error('Invalid road anchor coordinate');
-        return { vertexX, vertexY };
+    } else if (component === 'roadAccessories') {
+      const quarters = ids.map((id) => {
+        if (!/^[0-9]+,[0-9]+$/.test(id)) throw Error('Invalid road accessory key');
+        const [quarterX, quarterY] = id.split(',').map(Number) as [number, number];
+        if (!Number.isSafeInteger(quarterX) || !Number.isSafeInteger(quarterY))
+          throw Error('Invalid road accessory coordinate');
+        return { quarterX, quarterY };
       });
-      // An anchor keyed here that now belongs to another village is a removal
-      // for this stream: the reader filters by owner.
       const rows = await tx
-        .selectFrom('roadAnchors')
-        .select(['vertexX', 'vertexY', 'accessory', 'quarterTurns', 'revision'])
+        .selectFrom('roadAccessories')
+        .select(['quarterX', 'quarterY', 'accessory', 'quarterTurns', 'revision'])
         .where('worldId', '=', worldId)
         .where('villageId', '=', villageId)
         .where(
-          sql<boolean>`(vertex_x,vertex_y) in (select * from unnest(${vertices.map((v) => v.vertexX)}::int[],${vertices.map((v) => v.vertexY)}::int[]))`,
+          sql<boolean>`(quarter_x,quarter_y) in (select * from unnest(${quarters.map((q) => q.quarterX)}::int[],${quarters.map((q) => q.quarterY)}::int[]))`,
         )
-        .orderBy('vertexX')
-        .orderBy('vertexY')
+        .orderBy('quarterX')
+        .orderBy('quarterY')
         .execute();
-      // Left out when 0: a page opened before the update keeps reading its braziers.
-      const upsert = rows.map(({ quarterTurns, ...row }) => ({
-        id: `${row.vertexX},${row.vertexY}`,
-        ...row,
-        ...(quarterTurns ? { quarterTurns } : {}),
-      }));
+      const upsert = rows.map((row) => ({ id: `${row.quarterX},${row.quarterY}`, ...row }));
       changes.push({ component, upsert, remove: absent(ids, upsert, (row) => row.id) });
     } else if (component === 'expeditionReceipts') {
       changes.push(await readExpeditionReceiptChange(tx, context, ids));

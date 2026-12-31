@@ -191,7 +191,7 @@ const designation = (targets: Partial<Omit<DemolitionRequest, 'commandId'>>): De
   buildings: [],
   gardenCells: [],
   roadCells: [],
-  braziers: [],
+  accessories: [],
   ...targets,
 });
 const row = (cellX: number, cellY: number) => ({ cellX, cellY });
@@ -307,12 +307,12 @@ const state = async () => ({
     .orderBy('cellX')
     .orderBy('cellY')
     .execute(),
-  anchors: await db
-    .selectFrom('roadAnchors')
-    .select(['vertexX', 'vertexY', 'accessory'])
+  accessories: await db
+    .selectFrom('roadAccessories')
+    .select(['quarterX', 'quarterY', 'accessory'])
     .where('worldId', '=', ids.world)
-    .orderBy('vertexX')
-    .orderBy('vertexY')
+    .orderBy('quarterX')
+    .orderBy('quarterY')
     .execute(),
   cohorts: await cohorts(),
   science: await db.selectFrom('scienceActivities').select(['id', 'status']).where('worldId', '=', ids.world).execute(),
@@ -400,11 +400,24 @@ it('demolishes at once: buildings, roads and a brazier; releases workers, rehous
       .executeTakeFirstOrThrow()
   ).id;
   const trainees = await cohort({ activity: 'working', scienceActivityId: training });
-  // A 2 × 2 block of road cells and a manual brazier on its outer corner.
+  // A 2 × 2 block of road cells and braziers around it.
   await placeRoads([row(66, 70), row(67, 70), row(66, 71), row(67, 71)]);
   await db
-    .insertInto('roadAnchors')
-    .values({ worldId: ids.world, villageId: ids.village, vertexX: 66, vertexY: 70, accessory: 'brazier' })
+    .insertInto('roadAccessories')
+    .values(
+      [
+        [264, 280],
+        [268, 280],
+        [271, 287],
+      ].map(([quarterX, quarterY]) => ({
+        worldId: ids.world,
+        villageId: ids.village,
+        quarterX: quarterX!,
+        quarterY: quarterY!,
+        accessory: 'brazier' as const,
+        quarterTurns: 0,
+      })),
+    )
     .execute();
   const lotWorkers = (await cohorts()).filter((c) => c.processingLotId);
   expect(lotWorkers.map((c) => c.memberCount)).toEqual([1]);
@@ -413,18 +426,17 @@ it('demolishes at once: buildings, roads and a brazier; releases workers, rehous
   const command = designation({
     buildings: [{ id: dwelling }, { id: sawmill }, { id: university }],
     roadCells: [row(67, 71), row(90, 90)],
-    // The inner vertex becomes an automatic corner once (67, 71) leaves: the
-    // sweep suppresses it too (decision 5); the outer corner keeps a manual brazier.
-    braziers: [
-      { vertexX: 67, vertexY: 71 },
-      { vertexX: 66, vertexY: 70 },
+    // The second one leaves with its road (67, 71): already gone when its turn comes.
+    accessories: [
+      { quarterX: 264, quarterY: 280 },
+      { quarterX: 271, quarterY: 287 },
     ],
   });
   const response = await demolish(command);
   expect(response.statusCode, response.body).toBe(200);
   const confirmation = response.json<DemolitionConfirmationV2>();
   expect(Value.Check(DemolitionConfirmationV2Schema, confirmation)).toBe(true);
-  expect(confirmation.result).toEqual({ buildings: 3, gardenCells: 0, roadCells: 1, braziers: 2, unchanged: 1 });
+  expect(confirmation.result).toEqual({ buildings: 3, gardenCells: 0, roadCells: 1, accessories: 1, unchanged: 2 });
 
   const after = await state();
   expect(after.buildings.map((b) => b.id).sort()).toEqual([halls[ids.village]!, halls[ids.neighbour]!].sort());
@@ -437,8 +449,7 @@ it('demolishes at once: buildings, roads and a brazier; releases workers, rehous
     [66, 71],
     [67, 70],
   ]);
-  // Manual brazier gone; the new automatic corner suppressed.
-  expect(after.anchors).toEqual([{ vertexX: 67, vertexY: 71, accessory: 'none' }]);
+  expect(after.accessories).toEqual([{ quarterX: 268, quarterY: 280, accessory: 'brazier' }]);
   expect(after.science).toEqual([]);
   expect(await db.selectFrom('processingOrders').select('id').where('worldId', '=', ids.world).execute()).toEqual([]);
   // Nobody keeps an assignment; the training granted nothing; the sleepers
@@ -533,7 +544,7 @@ it('removes only the touched cells of a merged garden, moves a lost anchor, and 
     buildings: 0,
     gardenCells: 2,
     roadCells: 0,
-    braziers: 0,
+    accessories: 0,
     unchanged: 0,
   });
   const after = await state();

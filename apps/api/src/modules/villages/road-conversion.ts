@@ -3,20 +3,19 @@ import { lockWholeWorld } from '../worlds/spatial-locks.js';
 import {
   infrastructurePlanSurface,
   infrastructureSurface,
+  pathPassageIntersectsBox,
   pixelKey,
-  roadAnchorCells,
-  type RoadAnchorAccessory,
   wrapCoordinate,
   wrappedDistance,
   type InfrastructurePlan,
   type RoadCellSkipCode,
   type RoadCellSurface,
   type RoadStroke,
+  type TravelCell,
 } from '@arbestra/contracts';
-import type { Database } from '../../database/schema.js';
+import type { Database, RoadAnchorAccessory } from '../../database/schema.js';
 import { readRc1Source } from '../worlds/rc1-source.js';
 import { worldActivePaths } from './infrastructure.js';
-import { anchorBlocksPath, cleanRoadAnchors } from './road-anchors.js';
 import { roadCellRefusals } from './road-cells.js';
 import type { OwnedVillage } from './service.js';
 
@@ -33,6 +32,53 @@ export interface LegacyRoadCell extends Cell {
 }
 const cellKey = (c: Cell) => `${c.cellX}:${c.cellY}`;
 const vertexKey = (v: Vertex) => `${v.vertexX}:${v.vertexY}`;
+/** The four cells around a vertex, canonical. Accessories stood on these corners until 098. */
+const roadAnchorCells = (v: Vertex, world: World): Cell[] =>
+  [-1, 0].flatMap((dy) =>
+    [-1, 0].map((dx) => ({
+      cellX: wrapCoordinate(v.vertexX + dx, world.widthCells),
+      cellY: wrapCoordinate(v.vertexY + dy, world.heightCells),
+    })),
+  );
+const anchorBlocksPath = (path: readonly TravelCell[], v: Vertex, world: World) =>
+  pathPassageIntersectsBox(path, { cellX: v.vertexX - 0.5, cellY: v.vertexY - 0.5 }, 1 / 8, 1 / 8, world);
+/** Rows a road change leaves without a reason: no road cell of the village touches the corner, or a
+ * `none` that is no longer a re-entrant corner. */
+async function cleanRoadAnchors(
+  tx: Transaction<Database>,
+  worldId: string,
+  villageId: string,
+  cells: readonly Cell[],
+  world: World,
+) {
+  if (!cells.length) return;
+  const own = new Set(
+      (
+        await tx
+          .selectFrom('roadCells')
+          .select(['cellX', 'cellY'])
+          .where('worldId', '=', worldId)
+          .where('villageId', '=', villageId)
+          .execute()
+      ).map(cellKey),
+    ),
+    rows = await tx
+      .selectFrom('roadAnchors')
+      .select(['vertexX', 'vertexY', 'accessory'])
+      .where('worldId', '=', worldId)
+      .where('villageId', '=', villageId)
+      .execute();
+  for (const row of rows) {
+    const touching = roadAnchorCells(row, world).filter((c) => own.has(cellKey(c))).length;
+    if (touching && (row.accessory !== 'none' || touching === 3)) continue;
+    await tx
+      .deleteFrom('roadAnchors')
+      .where('worldId', '=', worldId)
+      .where('vertexX', '=', row.vertexX)
+      .where('vertexY', '=', row.vertexY)
+      .execute();
+  }
+}
 const SURFACES = new Set<string>(['earth', 'rubble', 'stone-1', 'stone-2']);
 const PIXELS_PER_CELL = 256;
 /** Search radius of a manual brazier for a free anchor, in cells. */

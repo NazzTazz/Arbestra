@@ -18,7 +18,7 @@ it('covers command families without capturing previews, camera publications or r
     'science',
     'visitors',
     'road-cells',
-    'road-anchors',
+    'road-accessories',
     'demolitions',
     'terrain-edits',
     'exploitation',

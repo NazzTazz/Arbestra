@@ -88,8 +88,8 @@ it('invalidates a route through a new road cell or accessory, not a distant one 
 
   near = await certify(through);
   await db
-    .insertInto('roadAnchors')
-    .values({ worldId: world, villageId: village, vertexX: 6, vertexY: 6, accessory: 'brazier' })
+    .insertInto('roadAccessories')
+    .values({ worldId: world, villageId: village, quarterX: 23, quarterY: 23, accessory: 'brazier', quarterTurns: 0 })
     .execute();
   expect(certificateValid(await navigationVersions(db, world), near), 'an accessory on the route').toBe(false);
   expect(certificateValid(await navigationVersions(db, world), far)).toBe(true);
@@ -99,7 +99,7 @@ it('invalidates a route through a new road cell or accessory, not a distant one 
   await db.deleteFrom('roadCells').where('worldId', '=', world).execute();
   expect(certificateValid(await navigationVersions(db, world), near), 'a removed road').toBe(false);
   expect(Number(await navigationRevision(db, world))).toBe(revision + 3);
-  await db.deleteFrom('roadAnchors').where('worldId', '=', world).execute();
+  await db.deleteFrom('roadAccessories').where('worldId', '=', world).execute();
 });
 
 it('gives the world navigation context the road cells and their accessories', async () => {
@@ -111,8 +111,8 @@ it('gives the world navigation context the road cells and their accessories', as
     ])
     .execute();
   await db
-    .insertInto('roadAnchors')
-    .values({ worldId: world, villageId: village, vertexX: 6, vertexY: 6, accessory: 'brazier' })
+    .insertInto('roadAccessories')
+    .values({ worldId: world, villageId: village, quarterX: 23, quarterY: 23, accessory: 'brazier', quarterTurns: 0 })
     .execute();
   try {
     const context = await loadNavigationContext(db, world, new Set(), new Set());
@@ -121,10 +121,10 @@ it('gives the world navigation context the road cells and their accessories', as
       { cellX: 5, cellY: 5, surface: 'stone-1', sidewalks: false },
       { cellX: 6, cellY: 5, surface: 'earth', sidewalks: false },
     ]);
-    // The accessory blocks at its vertex's sub-point, as in a village.
-    expect(plan?.equipment).toEqual([expect.objectContaining({ id: 'anchor:6:6', x: 44, y: 44 })]);
+    // The accessory blocks at its quarter's sub-point, as in a village.
+    expect(plan?.equipment).toEqual([expect.objectContaining({ id: 'accessory:23:23', x: 43, y: 43 })]);
   } finally {
     await db.deleteFrom('roadCells').where('worldId', '=', world).execute();
-    await db.deleteFrom('roadAnchors').where('worldId', '=', world).execute();
+    await db.deleteFrom('roadAccessories').where('worldId', '=', world).execute();
   }
 });

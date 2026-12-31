@@ -574,15 +574,10 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     if (!current) throw Error('Synchronisation indisponible.');
     return current.previewRoadCells(body);
   }, []);
-  const roadAnchors = useCallback((request: Parameters<SyncV2Transport['roadAnchors']>[0]) => {
+  const roadAccessories = useCallback((request: Parameters<SyncV2Transport['roadAccessories']>[0]) => {
     const current = transport.current;
     if (!current) throw Error('Synchronisation indisponible.');
-    return current.roadAnchors(request);
-  }, []);
-  const previewRoadAnchors = useCallback((body: Parameters<SyncV2Transport['previewRoadAnchors']>[0]) => {
-    const current = transport.current;
-    if (!current) throw Error('Synchronisation indisponible.');
-    return current.previewRoadAnchors(body);
+    return current.roadAccessories(request);
   }, []);
   /** Immediate delta read, e.g. after a change the stream has not carried yet. */
   const refresh = useCallback(() => {
@@ -620,7 +615,6 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     demolish,
     terrainEdits,
     previewRoadCells,
-    roadAnchors,
-    previewRoadAnchors,
+    roadAccessories,
   };
 }

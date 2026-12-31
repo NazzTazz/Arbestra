@@ -8,7 +8,7 @@ type Cell = { cellX: number; cellY: number };
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
 /**
- * Destroy tool: a swipe designates buildings, garden cells, road cells and braziers
+ * Destroy tool: a swipe designates buildings, garden cells, road cells and accessories
  * (never the town hall), each pulsing red. **Démolir** hands the designation to the
  * App's waiting order (usePendingDemolition): it leaves after a cancellable delay,
  * even if the player changes mode meanwhile (docs/SPEC-DEMOLITION.md §9).
@@ -32,8 +32,8 @@ export function DemolitionTool({
 }) {
   const index = useMemo(
     () => demolitionIndex(state),
-    // The index follows the cells, road cells and anchors, not every economic refresh.
-    [state.world, state.cells, state.roadCells, state.roadAnchors],
+    // The index follows the cells, road cells and accessories, not every economic refresh.
+    [state.world, state.cells, state.roadCells, state.roadAccessories],
   );
   const selection = useRef(new DemolitionSelection()),
     last = useRef<Cell | null>(null),
@@ -41,13 +41,13 @@ export function DemolitionTool({
   latestIndex.current = index;
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
-  const [counts, setCounts] = useState({ buildings: 0, gardens: 0, roads: 0, braziers: 0 });
+  const [counts, setCounts] = useState({ buildings: 0, gardens: 0, roads: 0, accessories: 0 });
   const publish = () =>
     setCounts({
       buildings: selection.current.buildings.size,
       gardens: selection.current.gardenCells.size,
       roads: selection.current.roadCells.size,
-      braziers: selection.current.braziers.size,
+      accessories: selection.current.accessories.size,
     });
   /** Drops the designation; the red marks of a waiting order belong to it. */
   const clear = () => {
@@ -137,7 +137,7 @@ export function DemolitionTool({
   useEffect(() => {
     if (!active) clear();
   }, [active, state.world.id, state.village.id]);
-  const total = counts.buildings + counts.gardens + counts.roads + counts.braziers;
+  const total = counts.buildings + counts.gardens + counts.roads + counts.accessories;
   if (!active) return null;
   return (
     <aside className="construction-feedback demolition-feedback" aria-label="Démolition">
@@ -150,7 +150,7 @@ export function DemolitionTool({
                 counts.buildings && plural(counts.buildings, 'bâtiment', 'bâtiments'),
                 counts.gardens && plural(counts.gardens, 'case de jardin', 'cases de jardin'),
                 counts.roads && plural(counts.roads, 'case de route', 'cases de route'),
-                counts.braziers && plural(counts.braziers, 'accessoire', 'accessoires'),
+                counts.accessories && plural(counts.accessories, 'accessoire', 'accessoires'),
               ]
                 .filter(Boolean)
                 .join(' · ')

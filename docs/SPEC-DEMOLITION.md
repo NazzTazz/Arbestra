@@ -132,13 +132,13 @@ Un ordre d'atelier annulé à l'admission n'est pas rétabli.
 `POST /worlds/:slug/villages/:villageId/demolitions`, V2 seulement (en-têtes de commande V2), modèle `roadCellsCommandV2` :
 
 ```
-{ commandId, buildings: [{ id }], gardenCells: [{ cellX, cellY }], roadCells: [{ cellX, cellY }], braziers: [{ vertexX, vertexY }] }
+{ commandId, buildings: [{ id }], gardenCells: [{ cellX, cellY }], roadCells: [{ cellX, cellY }], accessories: [{ quarterX, quarterY }] }
 ```
 
 - Bornes : 64 bâtiments, 256 cases de jardin, 256 cases de route (`ROAD_CELLS_PER_COMMAND`), 64 sommets ; au moins une cible. Coordonnées canoniques.
 - Les jardins sont désignés **par case** (décision 6 : seules les parcelles touchées) ; un identifiant de jardin dans `buildings` est refusé (`GARDEN_BY_CELL`).
 - Idempotente par `commandId` (table `demolition_receipts`, migration 077, forme de `road_cell_receipts`) ; même identifiant avec un autre contenu : 409 `COMMAND_REUSED`. Le contenu canonique dédoublonne les cibles.
-- Réponse : `{ protocol: 2, worldId, villageId, commandId, status: 'applied', commandTime, result, effects? }`, `result = { buildings, gardenCells, roadCells, braziers, unchanged }` (comptes).
+- Réponse : `{ protocol: 2, worldId, villageId, commandId, status: 'applied', commandTime, result, effects? }`, `result = { buildings, gardenCells, roadCells, accessories, unchanged }` (comptes).
 
 ### 9.2 Admission
 
@@ -147,7 +147,7 @@ Un ordre d'atelier annulé à l'admission n'est pas rétabli.
    - bâtiment absent du village : compté `unchanged` (balayage concurrent) ; hôtel de ville : 409 `TOWN_HALL` ;
    - case de jardin sans jardin du village : `unchanged` ; case d'un autre village : refus de la commande (`FOREIGN_INFRASTRUCTURE`) ;
    - routes : règles de retrait des cases (`roadCellRefusals`) ; une case absente est `unchanged`, une case étrangère refuse la commande ;
-   - braseros : règles de retrait des ancrages, évaluées **après** le retrait des cases de la même commande (un retrait peut créer un brasero automatique).
+   - accessoires de bord de route : retirés **après** les cases de la même commande ; ceux qui sont partis avec leur route comptent dans `unchanged`.
 3. Verrouillage des bâtiments ciblés (`FOR UPDATE`, UUID canonique), après le village.
 
 ### 9.3 Effets, dans la transaction de la commande
@@ -157,13 +157,13 @@ Un ordre d'atelier annulé à l'admission n'est pas rétabli.
 - **Bâtiments** : `delete from buildings` ; occupations, tampons, extensions, parcelles, récoltes, contributions et ordres d'atelier cascadent. Un logement démoli relance `advancePopulationGrowth(…, true)` : la cible baisse, aucune cohorte n'est supprimée.
 - **Cases de jardin** : une extension en attente est supprimée avec sa réservation ; sinon la parcelle et l'occupation de la case. Une ligne de jardin sans case active restante est supprimée ; si sa case `anchor` est partie, la première case restante (x, puis y) devient l'ancre. Les composantes fusionnées se recalculent d'elles-mêmes.
 - **Routes** : suppression des `road_cells`, puis `cleanRoadAnchors`.
-- **Braseros** : retrait d'ancrage (manuel supprimé ou passé à `none` sur un coin rentrant ; automatique supprimé par une ligne `none`).
+- **Accessoires de bord de route** : supprimés. Il n'y a plus de brasero automatique (Tristan, 31 décembre).
 - Reçu, puis `villageCommandResult` (réconciliation de fin, lits) et publication V2. Le journal privé est écrit par les triggers existants ; aucune nouvelle composante de synchronisation.
 - Les tâches planifiées restantes (`building.complete`, `processing.complete`, `science.wake`) sont sans effet sur une cible disparue.
 
 ### 9.4 Client (proposé)
 
-- Sélection sur `roadCells` et `roadAnchorAccessories` (braseros automatiques compris), jardins par case.
+- Sélection sur `roadCells` et `roadAccessories`, jardins par case.
 - **Démolir** lance un délai d'annulation de 15 s (fiche : décompte et **Annuler**) ; à son terme, une seule commande. Avertissement si une cible détient des ressources stockées (décision 3).
 
 ### 9.5 Vérifications

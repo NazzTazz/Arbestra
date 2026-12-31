@@ -7,8 +7,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { PointLight } from '@babylonjs/core/Lights/pointLight';
 import { ClusteredLightContainer } from '@babylonjs/core/Lights/Clustered/clusteredLightContainer';
-import { roadAnchorSubPoint, type RoadAnchor } from '@arbestra/contracts';
-import { RoadAnchorBraziers, RoadAnchorGhost, RoadAnchorMarkers } from './road-anchor-braziers';
+import type { RoadAccessoryView } from '@arbestra/contracts';
+import { RoadAccessoryBraziers, RoadAccessoryGhost, RoadAccessoryMarkers } from './road-accessory-braziers';
 import { WorldSpace } from './world-space';
 
 beforeEach(() => {
@@ -38,50 +38,39 @@ afterEach(() => vi.unstubAllGlobals());
 
 const world = { widthCells: 128, heightCells: 128 };
 const cell = (cellX: number, cellY: number) => ({ cellX, cellY });
-/** A comb of `teeth` T junctions: a horizontal road on row 10 with one-cell teeth on row 11. */
-function comb(teeth: number) {
-  const cells = [];
-  for (let x = 0; x < teeth * 2 + 1; x++) cells.push(cell(x, 10));
-  for (let t = 0; t < teeth; t++) cells.push(cell(t * 2 + 1, 11));
-  return cells;
-}
-const row = (vertexX: number, vertexY: number, accessory: RoadAnchor['accessory'], revision = 1): RoadAnchor => ({
-  id: `${vertexX},${vertexY}`,
-  vertexX,
-  vertexY,
-  accessory,
-  revision,
+const brazier = (x: number, y: number): RoadAccessoryView => ({
+  id: `${x}:${y}`,
+  cellX: (x - 1.5) / 4,
+  cellY: (y - 1.5) / 4,
+  kind: 'brazier',
+  quarterTurns: 0,
 });
+/** `count` braziers in a row, one quarter out of four. */
+const row = (count: number) => Array.from({ length: count }, (_, i) => brazier(i * 4 + 4, 40));
 
-it('creates or disposes only the fires of the anchors a command changed', () => {
+it('creates or disposes only the fires a command changed', () => {
   const engine = new NullEngine(),
     scene = new Scene(engine),
-    braziers = new RoadAnchorBraziers(scene),
+    braziers = new RoadAccessoryBraziers(scene),
     space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
   const flat = () => 1;
   try {
-    // 40 teeth: two re-entrant corners each, 80 automatic braziers.
-    const cells = comb(40);
-    expect(braziers.update(cells, undefined, space, flat, undefined, 'g1')).toBe(80);
+    const views = row(30);
+    expect(braziers.update(views, space, flat, undefined, 'g1')).toBe(30);
     // Same inputs: nothing to do.
-    expect(braziers.update(cells, undefined, space, flat, undefined, 'g1')).toBe(0);
-    // A manual brazier: one fire created, whatever the village size.
-    let stored = [row(0, 10, 'brazier')];
-    expect(braziers.update([...cells], stored, space, flat, undefined, 'g1')).toBe(1);
-    // An automatic brazier removed (stored `none`): one fire disposed.
-    stored = [...stored, row(1, 11, 'none')];
-    expect(braziers.update([...cells], stored, space, flat, undefined, 'g1')).toBe(1);
-    // Restored: one fire created again.
-    stored = stored.slice(0, 1);
-    expect(braziers.update([...cells], stored, space, flat, undefined, 'g1')).toBe(1);
-    expect(braziers.fires.stats).toEqual({ created: 82, removed: 1 });
+    expect(braziers.update(views, space, flat, undefined, 'g1')).toBe(0);
+    // One more, one less, and what is no brazier: one fire each, whatever the village size.
+    expect(braziers.update([...views, brazier(4, 43)], space, flat, undefined, 'g1')).toBe(1);
+    expect(braziers.update([...views, { ...brazier(4, 43), kind: 'bench' }], space, flat, undefined, 'g1')).toBe(1);
+    expect(braziers.update([...views], space, flat, undefined, 'g1')).toBe(0);
+    expect(braziers.fires.stats).toEqual({ created: 31, removed: 1 });
     // New ground heights move the existing fires; none is rebuilt.
-    expect(braziers.update([...cells], stored, space, () => 2, undefined, 'g2')).toBe(0);
-    expect(braziers.fires.stats).toEqual({ created: 82, removed: 1 });
+    expect(braziers.update(views, space, () => 2, undefined, 'g2')).toBe(0);
+    expect(braziers.fires.stats).toEqual({ created: 31, removed: 1 });
     // Unknown ground: not drawn yet, drawn once published.
-    const fresh = new RoadAnchorBraziers(scene);
-    expect(fresh.update(cells, undefined, space, () => null, undefined, 'g0')).toBe(0);
-    expect(fresh.update(cells, undefined, space, flat, undefined, 'g1')).toBe(80);
+    const fresh = new RoadAccessoryBraziers(scene);
+    expect(fresh.update(views, space, () => null, undefined, 'g0')).toBe(0);
+    expect(fresh.update(views, space, flat, undefined, 'g1')).toBe(30);
     fresh.dispose();
   } finally {
     braziers.dispose();
@@ -90,17 +79,14 @@ it('creates or disposes only the fires of the anchors a command changed', () => 
   }
 });
 
-it('does not draw an anchor brazier where a legacy fire stands', () => {
+it('does not draw a brazier where a fire of the infrastructure plan stands', () => {
   const engine = new NullEngine(),
     scene = new Scene(engine),
-    braziers = new RoadAnchorBraziers(scene),
+    braziers = new RoadAccessoryBraziers(scene),
     space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
   try {
-    const cells = comb(2);
-    const corner = roadAnchorSubPoint({ vertexX: 1, vertexY: 11 }, world);
-    // One eighth off: still the same visible place.
-    const legacy = new Set([`${corner.x + 1}:${corner.y}`]);
-    expect(braziers.update(cells, undefined, space, () => 0, legacy, 'g')).toBe(3);
+    // The first one stands at (5, 77) in eighths of a cell; one eighth off is the same visible place.
+    expect(braziers.update(row(4), space, () => 0, new Set(['6:77']), 'g')).toBe(3);
     expect(braziers.hiddenByLegacy).toBe(1);
   } finally {
     braziers.dispose();
@@ -109,35 +95,22 @@ it('does not draw an anchor brazier where a legacy fire stands', () => {
   }
 });
 
-it('rewrites the bounded marker set and emphasizes the snapped anchor', () => {
+it('rewrites the bounded marker set', () => {
   const engine = new NullEngine();
   // NullEngine reports no instanced arrays, which disables thin instances.
   (engine.getCaps() as { instancedArrays: boolean }).instancedArrays = true;
   const scene = new Scene(engine),
-    markers = new RoadAnchorMarkers(scene);
+    markers = new RoadAccessoryMarkers(scene);
   try {
     const points = Array.from({ length: 12 }, (_, i) => ({ x: i, y: 0, z: 0 }));
-    markers.set(points, 0.5, false, { x: 3, y: 0, z: 0 });
-    const mesh = scene.getMeshByName('road-anchor-markers') as Mesh,
-      core = scene.getMeshByName('road-anchor-snap-core') as Mesh,
-      halo = scene.getMeshByName('road-anchor-snap-halo') as Mesh;
-    // Placing, the snapped anchor leaves the plain discs for a halo only: the
-    // brazier ghost stands there and the core would hide it.
-    expect(mesh.thinInstanceCount).toBe(11);
-    expect(markers.count).toBe(12);
+    markers.set(points, 0.5);
+    const mesh = scene.getMeshByName('road-accessory-markers') as Mesh;
+    expect([markers.count, mesh.isEnabled()]).toEqual([12, true]);
     expect(mesh.thinInstanceGetWorldMatrices()[0]!.m[0]).toBeCloseTo(0.5);
-    expect([core.isEnabled(), halo.isEnabled()]).toEqual([false, true]);
-    expect(halo.position.x).toBe(3);
-    // Removing, there is no ghost: the snapped anchor glows with its core.
-    markers.set(points, 0.5, true, { x: 3, y: 0, z: 0 });
-    expect([core.isEnabled(), halo.isEnabled()]).toEqual([true, true]);
-    expect(halo.scaling.x).toBeGreaterThan(core.scaling.x);
-    markers.set(points.slice(0, 2), 0.5, true);
+    markers.set(points.slice(0, 2), 0.5);
     expect(markers.count).toBe(2);
-    expect(core.isEnabled()).toBe(false);
     markers.clear();
-    expect(markers.count).toBe(0);
-    expect(mesh.isEnabled()).toBe(false);
+    expect([markers.count, mesh.isEnabled()]).toEqual([0, false]);
   } finally {
     markers.dispose();
     scene.dispose();
@@ -157,16 +130,16 @@ it('takes a removed fire out of the light cluster without handing its light back
   });
   Object.defineProperty(engine, 'version', { value: 2 });
   const receivers = Array.from({ length: 50 }, (_, i) => MeshBuilder.CreateBox(`receiver-${i}`, {}, scene));
-  const braziers = new RoadAnchorBraziers(scene),
+  const braziers = new RoadAccessoryBraziers(scene),
     space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
   try {
-    const cells = comb(3);
-    expect(braziers.update(cells, undefined, space, () => 0, undefined, 'g')).toBe(6);
+    const views = row(6);
+    expect(braziers.update(views, space, () => 0, undefined, 'g')).toBe(6);
     const cluster = scene.lights.find((light) => light instanceof ClusteredLightContainer) as ClusteredLightContainer;
     expect(cluster.lights).toHaveLength(6);
     const add = vi.spyOn(scene, 'addLight');
     const sources = vi.spyOn(receivers[0]!, '_removeLightSource');
-    expect(braziers.update(cells, [row(1, 11, 'none')], space, () => 0, undefined, 'g')).toBe(1);
+    expect(braziers.update(views.slice(1), space, () => 0, undefined, 'g')).toBe(1);
     expect(add).not.toHaveBeenCalled();
     expect(cluster.lights).toHaveLength(5);
     // The disposed light never became a light source of the meshes.
@@ -182,12 +155,12 @@ it('takes a removed fire out of the light cluster without handing its light back
 it('moves one translucent brazier ghost, clearer once snapped', () => {
   const engine = new NullEngine(),
     scene = new Scene(engine),
-    ghost = new RoadAnchorGhost(scene);
+    ghost = new RoadAccessoryGhost(scene);
   try {
     const meshes = scene.meshes.length;
     ghost.set({ x: 1, y: 0.5, z: 2 }, false);
     expect(ghost.shown).toBe(true);
-    const material = scene.getMaterialByName('road-anchor-ghost')!;
+    const material = scene.getMaterialByName('road-accessory-ghost')!;
     const floating = material.alpha;
     ghost.set({ x: 3, y: 0.5, z: 4 }, true);
     expect(material.alpha).toBeGreaterThan(floating);
@@ -203,7 +176,7 @@ it('moves one translucent brazier ghost, clearer once snapped', () => {
   }
 });
 
-it('puts anchor fires to sleep while their ground is unpublished and wakes them without creating any (ticket 35)', () => {
+it('puts the fires to sleep while their ground is unpublished and wakes them without creating any (ticket 35)', () => {
   const engine = new NullEngine(),
     scene = new Scene(engine);
   Object.assign(engine.getCaps(), {
@@ -213,11 +186,11 @@ it('puts anchor fires to sleep while their ground is unpublished and wakes them 
     shaderFloatPrecision: 23,
   });
   Object.defineProperty(engine, 'version', { value: 2 });
-  const braziers = new RoadAnchorBraziers(scene),
+  const braziers = new RoadAccessoryBraziers(scene),
     space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
   try {
-    const cells = comb(3);
-    expect(braziers.update(cells, undefined, space, () => 1, undefined, 'g1')).toBe(6);
+    const views = row(6);
+    expect(braziers.update(views, space, () => 1, undefined, 'g1')).toBe(6);
     braziers.animate(1000, true, 1);
     const masonry = scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry'),
       cluster = scene.lights.find((light) => light instanceof ClusteredLightContainer) as ClusteredLightContainer,
@@ -226,23 +199,23 @@ it('puts anchor fires to sleep while their ground is unpublished and wakes them 
       start = vi.spyOn(scene.particleSystems[0]!, 'start');
     expect(masonry).toHaveLength(6);
 
-    expect(braziers.update(cells, undefined, space, () => null, undefined, 'g2')).toBe(0);
+    expect(braziers.update(views, space, () => null, undefined, 'g2')).toBe(0);
     braziers.animate(2000, true, 1);
     expect(braziers.fires.stats).toEqual({ created: 6, removed: 0 });
     expect(masonry.map((mesh) => [mesh.isDisposed(), mesh.isEnabled()])).toEqual(Array(6).fill([false, false]));
     expect(cluster.lights).toHaveLength(0);
     expect(lights.map((light) => light.intensity)).toEqual(Array(6).fill(0));
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(braziers.fires.meshesOf('anchor:1:11')).toEqual([]);
+    expect(braziers.fires.meshesOf('accessory:4:40')).toEqual([]);
 
     // A command removes one of the sleeping fires: that one alone is destroyed.
-    const removed: RoadAnchor[] = [row(1, 11, 'none')];
-    expect(braziers.update(cells, removed, space, () => null, undefined, 'g2')).toBe(1);
+    const left = views.slice(1);
+    expect(braziers.update(left, space, () => null, undefined, 'g2')).toBe(1);
     expect(masonry.filter((mesh) => mesh.isDisposed())).toHaveLength(1);
     expect(lights.filter((light) => light.isDisposed())).toHaveLength(1);
 
     // The ground returns, higher: the same five meshes and lights.
-    expect(braziers.update(cells, removed, space, () => 2, undefined, 'g3')).toBe(0);
+    expect(braziers.update(left, space, () => 2, undefined, 'g3')).toBe(0);
     braziers.animate(3000, true, 1);
     const kept = masonry.filter((mesh) => !mesh.isDisposed());
     expect(scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry')).toEqual(kept);
@@ -262,17 +235,17 @@ it('puts anchor fires to sleep while their ground is unpublished and wakes them 
 it('reads the ground only when it changes and serializes nothing for the same heights', () => {
   const engine = new NullEngine(),
     scene = new Scene(engine),
-    braziers = new RoadAnchorBraziers(scene),
+    braziers = new RoadAccessoryBraziers(scene),
     space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
   try {
-    const cells = comb(3),
+    const views = row(6),
       ground = vi.fn(() => 1);
-    braziers.update(cells, undefined, space, ground, undefined, 'g1');
+    braziers.update(views, space, ground, undefined, 'g1');
     const serialized = vi.spyOn(JSON, 'stringify');
-    for (let i = 0; i < 40; i++) braziers.update(cells, undefined, space, ground, undefined, 'g1');
+    for (let i = 0; i < 40; i++) braziers.update(views, space, ground, undefined, 'g1');
     expect(ground).toHaveBeenCalledTimes(6);
     // A unit published elsewhere: heights are read again, the same fires are not serialized.
-    expect(braziers.update(cells, undefined, space, ground, undefined, 'g2')).toBe(0);
+    expect(braziers.update(views, space, ground, undefined, 'g2')).toBe(0);
     expect(ground).toHaveBeenCalledTimes(12);
     expect(serialized).not.toHaveBeenCalled();
   } finally {
@@ -294,29 +267,28 @@ async function collectGarbage() {
   }
 }
 
-it('lets go of the road cells, anchor rows and legacy fires that later updates replaced', async () => {
+it('lets go of the accessories and legacy fires that later updates replaced', async () => {
   const engine = new NullEngine(),
     scene = new Scene(engine),
-    braziers = new RoadAnchorBraziers(scene),
+    braziers = new RoadAccessoryBraziers(scene),
     space = new WorldSpace(world.widthCells, world.heightCells, cell(0, 0));
   try {
     // Built in a function of its own, so that the test keeps none of what it hands over.
     const update = (i: number) => {
-      // A manual brazier is placed or removed each time.
-      const cells = comb(3),
-        stored = i % 2 ? [row(0, 10, 'brazier', i)] : [row(20, 20, 'none', i)],
+      // A brazier is placed or removed each time.
+      const views = row(i % 2 ? 7 : 6),
         legacy = new Set([`${i}:900`]),
         ground = () => 1;
-      expect(braziers.update(cells, stored, space, ground, legacy, 'ground-' + i)).toBeGreaterThan(0);
+      expect(braziers.update(views, space, ground, legacy, 'ground-' + i)).toBeGreaterThan(0);
       return {
-        kept: [cells, stored, legacy].map((held) => new WeakRef<object>(held)),
+        kept: [views, legacy].map((held) => new WeakRef<object>(held)),
         dropped: new WeakRef<object>(ground),
       };
     };
     const updates = Array.from({ length: 40 }, (_, i) => update(i));
     await collectGarbage();
     // What the next update is compared with: the last ones alone, and never a ground closure.
-    expect(updates.map(({ kept }) => kept.filter((ref) => ref.deref()).length)).toEqual([...Array(39).fill(0), 3]);
+    expect(updates.map(({ kept }) => kept.filter((ref) => ref.deref()).length)).toEqual([...Array(39).fill(0), 2]);
     expect(updates.filter(({ dropped }) => dropped.deref())).toHaveLength(0);
     expect(scene.meshes.filter((mesh) => mesh.name === 'brazier-masonry')).toHaveLength(7);
   } finally {

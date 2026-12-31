@@ -154,15 +154,11 @@ Constat dans le code (`road-anchors.ts`, migration 074) :
 - **Prix, validés par Tristan le 31 décembre** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, banc 3 bois.
 - **Limites** : un coin où brûle un brasero automatique refuse encore un autre accessoire (détruire le brasero d'abord) ; un banc posé ne se retourne pas, il se détruit et se repose ; seul le village propriétaire voit ses accessoires, comme ses braseros posés.
 
-**Emplacements à refaire (décisions de Tristan, 31 décembre, après essai)** : la pose plaît, les ancrages aux coins de case ne conviennent pas.
-- **Le long des routes, 4 emplacements par côté de case** (un quart de case chacun) ; un banc en prend deux. Validé pour un **essai visuel** en local, sans serveur ; la suite attend sa recette.
-- **Bande d'herbe** : une route dessinée occupe la moitié centrale de sa case. Les emplacements proposés sont le quart de case restant de chaque côté, **dans la case de route** : ni sur la chaussée, ni dans la case d'un bâtiment.
-- **Plus de braseros automatiques** : le joueur éclaire où il veut avec les accessoires.
-- **À faire avec le serveur** : refuser une pose qui coupe l'accès à un bâtiment ; reprendre les accessoires déjà posés aux coins ; emplacements traversés par un sentier automatique.
+**Emplacements refaits le même jour** : le §5.3 remplace les coins de case, l'orientation demandée par `backwards` et les limites ci-dessus.
 
 **Ouvert** : où poser puits et fontaine hors d'une place.
 
-### 5.1 Livré en S4a, serveur et contrats (30 octobre) — à valider
+### 5.1 Livré en S4a, serveur et contrats (30 octobre) — remplacé par le §5.3
 
 Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/road-anchors.ts` (types et fonctions exportés, commentés).
 - **Ancrage** : un **sommet de la grille des cases**, `(vertexX, vertexY)` canonique sur le tore ; le sommet `(x, y)` est le coin haut-gauche de la case `(x, y)`, partagé par les cases `(x-1|x, y-1|y)`, au point `(x-0,5 ; y-0,5)` en cases (`roadAnchorCells`, `roadCellAnchors`, `roadAnchorSubPoint`). Pour un village, un ancrage existe tant qu'une de **ses** cases de route touche le sommet. Un coin partagé par 4 cases est un seul ancrage.
@@ -181,7 +177,7 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 - **Mesure** (Bressuire, base de dev, chaque transaction de commande annulée, machine chargée : API de dev et autres agents actifs) : pose d'un brasero d'ancrage (128 cases de route) **211 à 603 ms** (4 essais : 603, 211, 241, 357), aperçu 44 ms ; ancienne pose d'un brasero manuel au même endroit **4,4 à 9,9 s** (9 883, 4 362, 5 335, 4 500 ms), son aperçu 22,4 s. Lecture des trajets en cours du monde (`worldActivePaths`) : 8 ms (aucun trajet en cours ce soir-là ; à remesurer avec des trajets).
 - **Pour S4b (client)** : appliquer `roadAnchors` du flux V2 (`VillageState.roadAnchors`) ; afficher `roadAnchorAccessories(roadCells, roadAnchors, world)` aux sommets (`roadAnchorSubPoint`) ; outil Éclairage : clic sur un ancrage (sommets des cases de route du village, `roadCellAnchors`), aperçu `/road-anchors/preview`, commande avec `expectedQuote`, « retirer » sur un brasero manuel ou automatique ; ne plus proposer l'ancien brasero au 1/8.
 
-### 5.2 Livré en S4b, le client (30 octobre) — à valider
+### 5.2 Livré en S4b, le client (30 octobre) — remplacé par le §5.3
 
 - **Outil Éclairage** (HUD Infrastructure, `ui/InfrastructureTools.tsx`) : deux choix, **Brasero** (◆ 2 · ▰ 1) et **Retirer** (sans remboursement). L'ancien brasero au 1/8 (placer, déplacer, tourner, « rétablir l'éclairage automatique ») n'est plus proposé ; son code serveur reste, et l'outil Détruire voit toujours les anciens équipements.
 - **Ancrages magnétiques** (`ui/road-anchor-gesture.ts`, décision de Tristan) : le pointeur s'accroche au sommet le plus proche s'il est à moins de `ANCHOR_SNAP_RADIUS` = **0,4 case** (proposé, réglable). Sous 0,5 un seul sommet est à portée : il est calculé directement depuis les coordonnées (`snapAnchor`, O(1), coutures du tore comprises), une fois par échantillon de pointeur (déjà coalescés par image). Au-delà du rayon (centre d'une case), rien n'est accroché et un clic ne fait rien.
@@ -193,6 +189,26 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 - **Navigateur** (dev, Bressuire, machine chargée par d'autres processus ; base : p50 50 ms par image) : clic → brasero posé, retrait (« 1 brasero retiré ») d'un brasero automatique, rétablissement (« 1 brasero rétabli », gratuit), glissé de 7 poses (« 7 braseros posés · −14 ◆ · −7 ▰ », 6 feux, le 7e caché sous un ancien feu), glissé de 7 retraits. **Clic → brasero visible** : 1,4 s (aperçu 155 ms, commande 440 à 840 ms, puis ~0,7 s entre la réponse et la mise à jour de la scène), 1,9 à 3,5 s sur les glissés quand la commande prenait 0,9 à 1,9 s ; **ancienne pose** (mesure S4a côté serveur, §5.1) : 4,4 à 9,9 s de commande et 22 s d'aperçu, sans compter le rendu. Mise à jour du rendu : 8 à 20 ms pour 1 à 6 feux créés ; retrait de 6 feux 257 ms avant le correctif, 28 ms après. **60 s avec une pose et un retrait de 7** : 1 066 images, p50 50 ms, p95 83 ms, 23 > 100 ms, 6 > 200 ms (max 432 ms) ; les images de 300 à 430 ms suivent chaque réponse de commande (application de l'état V2 et rendu de l'application, dont 16 à 28 ms mesurés pour les braseros d'ancrage), les autres tombent hors des poses. **Au-delà du budget de 100 ms** ; attribution faite le même soir (voir [synchronisation du village](architecture/village-synchronization.md), « Coût client d'une publication V2 ») : ces images suivent **toute** publication V2, pas seulement la voirie ; 75 à 85 % de `BabylonVillageScene.update` venait du recalcul de tous les itinéraires de loisir des maisons (cache par identité de case défait par la recopie des cases), corrigé par `ProjectedCells`. Village prêt à chaud ≤ 26 s, à froid ~86 s (modules Vite recompilés). Le saut d'un ancrage n'a pas pu être provoqué au navigateur : aucun trajet en cours ce soir-là (`ENGAGED_PASSAGE`) et les ancrages hors route ne sont pas désignables ; il est couvert par le test unitaire. L'API de dev a redémarré pendant un retrait (500 vide par le proxy) : « Vérifier la même commande » a rejoué le même identifiant après son retour (« 7 braseros retirés »).
 - **Choix d'UX signalés** : seuls les ancrages en surbrillance sont désignables (un sommet sans route ne devient pas un ancrage rouge) ; un clic hors rayon ne fait rien ; Brasero et Retirer sont deux choix de palette (pas de clic droit pour retirer : il annule le geste, comme en Voirie) ; rayon de surbrillance de 10 sommets autour du pointeur.
 - **Restes** : un brasero manuel posé pendant la vérification reste sur Bressuire (dev) ; le geste d'ancrage reprend le code du geste des cases au lieu de le partager (pas de refactor préventif) ; les anciens braseros restent dessinés et pickables jusqu'à S3.
+
+### 5.3 Emplacements au bord des routes (31 décembre) — à valider
+
+Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiques.
+
+**Décisions de Tristan, 31 décembre** : la pose plaît, les coins de case non ; **quatre emplacements par côté de case**, un banc en prend deux ; **plus de brasero automatique** ; haies et bacs se soudent, avec un quart de rond ; un accessoire posé se reprend au clic droit ; **l'arrondi coûte le prix de la pièce droite, le déplacement est gratuit** ; aucun remboursement.
+
+- **Emplacement** : une route dessinée occupe la moitié centrale de sa case. Un emplacement est un quart de case d'herbe **dans la case de route**, ni sur la chaussée ni dans la case voisine. Il appartient donc à une seule case, donc à un seul village.
+- **Portes** : l'herbe entre une porte et la route n'est pas un emplacement (environ une demi-case). Règle commune au jeu et au serveur (`RoadAccessorySlots`, `packages/contracts/src/road-accessories.ts`).
+- **Commande** : `POST …/road-accessories`, trois actions. `place` (256 emplacements au plus, `expectedQuote` est le maximum accepté, les emplacements refusés sont sautés et non payés), `move` (déplacer, tourner, arrondir une pièce de même famille) et `remove`. Pas de route d'aperçu : le prix est fixe.
+- **Refus** : `PLACE_MISSING`, `PLACE_OCCUPIED`, `ENGAGED_PASSAGE` (convoi en cours). Le geste entier est refusé par `BUILDING_SEALED` s'il enferme un bâtiment.
+- **Départ** : l'accessoire part avec son emplacement, quand sa route est retirée ou qu'une route le traverse, sans remboursement.
+- **Reprise de l'existant** (migration 098) : chaque accessoire posé à un coin va à l'emplacement libre le plus proche, sans frais. Il disparaît s'il n'y en a aucun à une case et demie. `road_anchors` et ses reçus restent en base, sans lecteur, pour un retour arrière.
+- **Convois** : l'accessoire est un obstacle pour les trajets calculés par le serveur. Un banc y tient trois boîtes qui se recouvrent.
+- **Dans le jeu** : le geste s'affiche aussitôt, les commandes partent une par une, un refus retire le dessin et affiche son motif.
+
+**Limites** :
+- les habitants du village, dessinés par le navigateur, ne contournent pas les accessoires ; le jeu ferme les emplacements où un sentier rejoint la route, le serveur ne connaît pas ces sentiers ;
+- un bâtiment construit après coup peut avoir sa porte face à une haie déjà posée ;
+- seul le village propriétaire voit ses accessoires.
 
 ## 6. Embellissements et places
 

@@ -13,7 +13,7 @@ import { RC1_CANONICAL_CHECKSUM } from '../onboarding/spawn-compute-protocol.js'
 import { rc1SourceId } from './network-job.js';
 import { navigationVersions } from './route-cache.js';
 import { rc1AbsentTrees, removedStumpsSql } from '../deposits/woodland.js';
-import { roadAnchorEquipment } from '../villages/infrastructure.js';
+import { roadAccessoryEquipment } from '../villages/infrastructure.js';
 export interface NavigationData {
   vertices?: import('@arbestra/contracts').TerrainVertex[];
   worldId: string;
@@ -167,17 +167,17 @@ export async function loadNavigationContext(
         .orderBy('cellY')
         .execute();
       if (roadCells.length) {
-        const anchors = await tx
-          .selectFrom('roadAnchors')
-          .select(['villageId', 'vertexX', 'vertexY', 'accessory', 'quarterTurns'])
+        const accessories = await tx
+          .selectFrom('roadAccessories')
+          .select(['quarterX', 'quarterY', 'accessory', 'quarterTurns'])
           .where('worldId', '=', worldId)
-          .orderBy('vertexX')
-          .orderBy('vertexY')
+          .orderBy('quarterX')
+          .orderBy('quarterY')
           .execute();
         plans.push({
           ...emptyInfrastructure(),
           roadCells: roadCells.map(({ cellX, cellY, surface, sidewalks }) => ({ cellX, cellY, surface, sidewalks })),
-          equipment: roadAnchorEquipment(roadCells, anchors, world),
+          equipment: roadAccessoryEquipment(accessories, world),
         });
       }
       const accesses = buildings.flatMap((b) =>

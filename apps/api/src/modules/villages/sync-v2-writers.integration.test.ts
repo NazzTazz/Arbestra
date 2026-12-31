@@ -11,7 +11,10 @@ import {
   privateSyncLookupTables,
 } from '../../database/migrations/053_game_sync_private_writers.js';
 import { roadCellSyncSource, installRoadCellSync } from '../../database/migrations/073_road_cells.js';
-import { roadAnchorSyncSource, installRoadAnchorSync } from '../../database/migrations/074_road_anchors.js';
+import {
+  installRoadAccessorySync,
+  roadAccessorySyncSource,
+} from '../../database/migrations/098_road_accessories_edges.js';
 import {
   expeditionReceiptSyncSource,
   harvestReceiptSyncSource,
@@ -33,12 +36,12 @@ const pool = new pg.Pool({
 });
 const db = new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
 const world = randomUUID();
-// Later migrations add sources through the same writer (073: road cells, 074: road anchors,
+// Later migrations add sources through the same writer (073: road cells, 098: road accessories,
 // 079: expedition and harvest receipts, 096: dropped wood requests).
 const sources = [
   ...privateSyncSources,
   roadCellSyncSource,
-  roadAnchorSyncSource,
+  roadAccessorySyncSource,
   expeditionReceiptSyncSource,
   harvestReceiptSyncSource,
   droppedRequestSyncSource,
@@ -76,7 +79,7 @@ beforeAll(async () => {
   }
   await writers(db);
   await installRoadCellSync(db);
-  await installRoadAnchorSync(db);
+  await installRoadAccessorySync(db);
   await installReceiptSync(db);
   await installDroppedRequestSync(db);
 }, 60000);

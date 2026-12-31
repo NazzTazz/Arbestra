@@ -2,23 +2,19 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
-import type { RoadAnchorAccessoryView } from '@arbestra/contracts';
+import { PLAZA_JOINED_SHAPES, type RoadAccessoryView } from '@arbestra/contracts';
 import { readGlb } from './glb';
 import { ROAD_ACCESSORIES_URL, RoadAccessories } from './road-accessories';
 import { WorldSpace } from './world-space';
 
 const file = readFileSync(new URL(`../../public${ROAD_ACCESSORIES_URL}`, import.meta.url));
 const bytes = () => file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
-const view = (
-  vertexX: number,
-  kind: RoadAnchorAccessoryView['kind'],
-  quarterTurns?: number,
-): RoadAnchorAccessoryView => ({
-  vertexX,
-  vertexY: 4,
+const view = (column: number, kind: RoadAccessoryView['kind'], quarterTurns = 0): RoadAccessoryView => ({
+  id: `${column}:4`,
+  cellX: column,
+  cellY: 4,
   kind,
-  automatic: false,
-  ...(quarterTurns ? { quarterTurns } : {}),
+  quarterTurns,
 });
 
 async function village(run: (accessories: RoadAccessories, scene: Scene, fetched: () => number) => Promise<void>) {
@@ -37,16 +33,18 @@ async function village(run: (accessories: RoadAccessories, scene: Scene, fetched
 }
 const loaded = () => new Promise((done) => setTimeout(done));
 
-it('holds the five models within an anchor, a far one for each but the bench', () => {
+it('holds every shape of the hedges and planters, a far one for each model but the bench', () => {
   const { nodes, images } = readGlb(bytes());
   expect([...nodes.keys()].sort()).toEqual(
-    ['bush-cube', 'bush-round', 'planter-high', 'planter-low']
+    ['hedge', 'planter-high', 'planter-low']
+      .flatMap((family) => Object.keys(PLAZA_JOINED_SHAPES).map((shape) => `${family}-${shape}`))
+      .concat('bush-round')
       .flatMap((kind) => [kind, `${kind}-far`])
       .concat('bench')
       .sort(),
   );
   expect([...images.keys()].sort()).toEqual(['feuillage', 'rameaux']);
-  // The bench is centred on its anchor: a quarter of a cell deep, half a cell long (2.5 units a cell).
+  // The bench is centred on its place: a quarter of a cell deep, half a cell long (2.5 units a cell).
   const { positions } = nodes.get('bench')![0]!,
     reach = (axis: number) => Math.max(...positions.filter((_, i) => i % 3 === axis).map(Math.abs));
   expect(reach(0)).toBeLessThan(2.5 / 8);

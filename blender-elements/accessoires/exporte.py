@@ -32,11 +32,13 @@ sort('fontaine', centre)
 sort('essai-jardin', [pose(nom + '-pres', *place) for nom, *place in buissons.jardin()] + centre)
 sort('essai-jardin-loin', [pose(*place) for place in buissons.jardin()] + centre)
 
-# Bords de route : un seul fichier pour le jeu, un objet par accessoire et par niveau (`<code>` de près,
-# `<code>-far` de loin), à l'origine. Le banc y est centré sur son coin de case.
+# Bords de route : un seul fichier pour le jeu, un objet par forme et par niveau (`<code>` de près,
+# `<code>-far` de loin), à l'origine. Le banc y est centré sur ses deux emplacements.
+# Haies et bacs : `<famille>-<forme>`, les formes de PLAZA_JOINED_SHAPES (packages/contracts/src/plazas.ts).
 route = []
-for code, nom, niveau in (('bush-cube', 'buisson-cube-seul', '-pres'), ('bush-round', 'buisson-rond', '-pres'),
-                          ('planter-low', 'bac-bas-cube-seul', '-pres'), ('planter-high', 'bac-haut-cube-seul', '-pres'), ('bench', 'banc', '')):
+formes = [(f'{famille}-{forme}', f'{prefixe}-{forme}', '-pres') for famille, prefixe in (('hedge', 'buisson'), ('planter-low', 'bac-bas'), ('planter-high', 'bac-haut'))
+          for forme in ('cube-seul', 'cube-bout', 'cube-droit', 'cube-angle', 'cube-t', 'cube-croix', 'quart-seul', 'quart-bout-a', 'quart-bout-b', 'quart-raccorde')]
+for code, nom, niveau in (*formes, ('bush-round', 'buisson-rond', '-pres'), ('bench', 'banc', '')):
     for suffixe, maille in ((('', nom + niveau), ('-far', nom)) if niveau else (('', nom),)):
         m = mailles[maille].copy(); m.name = code + suffixe
         if code == 'bench':

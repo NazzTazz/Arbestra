@@ -24,7 +24,7 @@ import { TERRAIN } from '../worlds/generation.js';
 import { beginVillageEconomy, type VillageEconomy } from './reconcile-economy.js';
 import { projectVillageResource } from './economy.js';
 import { publishPrivateEffects } from './sync-v2-effects.js';
-import { cleanRoadAnchors } from './road-anchors.js';
+import { cleanRoadAccessories } from './road-accessories.js';
 import {
   debit,
   ownedVillage,
@@ -352,10 +352,8 @@ export async function roadCellsCommandV2(
         .where('villageId', '=', villageId)
         .where(unnest(prepared.remove))
         .execute();
-    // Anchors of the changed cells (S4a): an accessory leaves with the last
-    // road cell of its village touching its vertex; a suppression (`none`)
-    // leaves when its vertex is no longer a re-entrant corner.
-    await cleanRoadAnchors(
+    // An accessory leaves when its place does: its road is removed, or the road goes through it.
+    await cleanRoadAccessories(
       tx,
       worldId,
       villageId,

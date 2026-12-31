@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import {
+  quarterCell,
+  quarterKey,
   uniqueRoadCells,
   type DemolitionConfirmationV2,
   type DemolitionRequest,
@@ -15,9 +17,9 @@ import { HOUSING_BUILDING_TYPES } from '../population/housing.js';
 import { materializeCohorts, releaseWorkers } from '../population/work.js';
 import { abandonScienceAt } from '../science/service.js';
 import { beginVillageEconomy, type VillageEconomy } from './reconcile-economy.js';
-import { spatialTransaction, vertexCells } from '../worlds/spatial-locks.js';
+import { spatialTransaction } from '../worlds/spatial-locks.js';
 import { publishPrivateEffects } from './sync-v2-effects.js';
-import { cleanRoadAnchors, removeRoadAnchors } from './road-anchors.js';
+import { cleanRoadAccessories, removeRoadAccessories } from './road-accessories.js';
 import { roadCellsToRemove } from './road-cells.js';
 import { ownedVillage, villageCommandResult, type OwnedVillage } from './service.js';
 
@@ -31,12 +33,12 @@ const unnest = (cells: readonly Cell[], x = 'cell_x', y = 'cell_y') =>
 /** Canonical content of a designation: what one command identifier names.
  * Each target counts once; buildings in UUID order, cells in first-seen order. */
 function canonical(request: DemolitionRequest) {
-  const braziers = new Map(request.braziers.map((v) => [v.vertexX + ':' + v.vertexY, v]));
+  const accessories = new Map(request.accessories.map((q) => [quarterKey(q), q]));
   return {
     buildings: [...new Set(request.buildings.map((b) => b.id.toLowerCase()))].sort(),
     gardenCells: uniqueRoadCells(request.gardenCells).map(({ cellX, cellY }) => ({ cellX, cellY })),
     roadCells: uniqueRoadCells(request.roadCells).map(({ cellX, cellY }) => ({ cellX, cellY })),
-    braziers: [...braziers.values()].map(({ vertexX, vertexY }) => ({ vertexX, vertexY })),
+    accessories: [...accessories.values()].map(({ quarterX, quarterY }) => ({ quarterX, quarterY })),
   };
 }
 type Content = ReturnType<typeof canonical>;
@@ -248,7 +250,12 @@ export async function demolitionCommandV2(
 ): Promise<DemolitionConfirmationV2> {
   if (!Number.isSafeInteger(generation) || generation < 0) throw Error('Invalid synchronization generation');
   const content = canonical(request);
-  if (!content.buildings.length && !content.gardenCells.length && !content.roadCells.length && !content.braziers.length)
+  if (
+    !content.buildings.length &&
+    !content.gardenCells.length &&
+    !content.roadCells.length &&
+    !content.accessories.length
+  )
     throw new HttpError(400, 'EMPTY_DEMOLITION', 'Aucune cible à démolir.');
   const replay = async (tx: Kysely<Database>, village: OwnedVillage) => {
     const receipt = await tx
@@ -283,7 +290,7 @@ export async function demolitionCommandV2(
     if (village.generationVersion === 3) await readRc1Source(tx, worldId);
     const economy = await beginVillageEconomy(tx, worldId, villageId, undefined, [], [], {
       writeBuildings: content.buildings,
-      write: [...content.gardenCells, ...content.roadCells, ...content.braziers.flatMap(vertexCells)],
+      write: [...content.gardenCells, ...content.roadCells, ...content.accessories.map(quarterCell)],
     });
     await demolitionTestHooks.afterLock?.();
     // A concurrent first attempt of the same identifier committed meanwhile.
@@ -336,18 +343,17 @@ export async function demolitionCommandV2(
         .where('villageId', '=', villageId)
         .where(unnest(prepared.roadCells))
         .execute();
-      await cleanRoadAnchors(tx, worldId, villageId, prepared.roadCells, village);
+      await cleanRoadAccessories(tx, worldId, villageId, prepared.roadCells, village);
     }
-    // Braziers after the roads: removing cells can make a vertex an automatic
-    // corner, or leave it without any road.
-    const anchors = await removeRoadAnchors(tx, village, economy, content.braziers);
+    // After the roads: those that left with their road are `unchanged`.
+    const accessories = await removeRoadAccessories(tx, village, economy, content.accessories);
     await demolitionTestHooks.afterWrites?.(tx);
     const result: DemolitionResult = {
       buildings: prepared.buildings.filter((b) => b.buildingType !== 'garden').length,
       gardenCells: prepared.gardenCells.length,
       roadCells: prepared.roadCells.length,
-      braziers: anchors.removed,
-      unchanged: prepared.unchanged + anchors.unchanged,
+      accessories: accessories.removed,
+      unchanged: prepared.unchanged + accessories.unchanged,
     };
     await tx
       .insertInto('demolitionReceipts')

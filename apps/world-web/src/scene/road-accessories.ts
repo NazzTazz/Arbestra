@@ -6,23 +6,34 @@ import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
-import type { RoadAccessoryKind, RoadAnchorAccessoryView } from '@arbestra/contracts';
+import type { RoadAccessoryKind, RoadAccessoryView } from '@arbestra/contracts';
 import { readGlb, type GlbPrimitive } from './glb';
-import type { AnchorGround } from './road-anchor-braziers';
+import type { AccessoryGround } from './road-accessory-braziers';
 import type { WorldSpace } from './world-space';
 
 /** blender-elements/accessoires/exporte.py, named after its content. */
-export const ROAD_ACCESSORIES_URL = '/accessories/road-54c770d3458c04b5.glb';
+export const ROAD_ACCESSORIES_URL = '/accessories/road-688e58994c2b417d.glb';
 /** From here on (scene units) the simple model stands in: the leaves are then a pixel wide. */
 const FAR = 30;
 type Kind = Exclude<RoadAccessoryKind, 'brazier'>;
+/** The model of an accessory that stands alone. */
+const ALONE: Record<Kind, string> = {
+  'bush-cube': 'hedge-cube-seul',
+  'bush-quarter': 'hedge-quart-seul',
+  'bush-round': 'bush-round',
+  'planter-low': 'planter-low-cube-seul',
+  'planter-low-quarter': 'planter-low-quart-seul',
+  'planter-high': 'planter-high-cube-seul',
+  'planter-high-quarter': 'planter-high-quart-seul',
+  bench: 'bench',
+};
 /** The models look along +x once mirrored and turned by a half turn; quarter turns go from +x towards +y. */
 export const accessoryRotation = (quarterTurns: number) => (-(quarterTurns + 2) * Math.PI) / 2;
 
 /**
- * Hedges, planters and benches of the road anchors, one instance per accessory and per material.
+ * Hedges, planters and benches beside the roads, one instance per accessory and per material.
  * Nothing is loaded before the first one, or before the tool asks for a ghost. A state change
- * creates and disposes the changed anchors only; a frame costs nothing here.
+ * creates and disposes the changed ones only; a frame costs nothing here.
  */
 export class RoadAccessories {
   /** Per kind: the near parts, the first one also carrying the far model. */
@@ -105,9 +116,9 @@ export class RoadAccessories {
 
   /** Returns how many accessories were created or disposed. */
   update(
-    views: readonly RoadAnchorAccessoryView[],
+    views: readonly RoadAccessoryView[],
     space: WorldSpace,
-    ground: AnchorGround,
+    ground: AccessoryGround,
     groundKey: string | undefined,
   ): number {
     if (views.some((view) => view.kind !== 'brazier')) this.load();
@@ -120,11 +131,13 @@ export class RoadAccessories {
     let touched = 0;
     const gone = new Set(this.#standing.keys());
     for (const view of views) {
-      const sources = this.#sources.get(view.kind),
+      if (view.kind === 'brazier') continue;
+      const model = view.model ?? ALONE[view.kind],
+        sources = this.#sources.get(model),
         // An unpublished ground keeps what stands on it, unseen, and builds nothing.
-        height = ground(view.vertexX - 0.5, view.vertexY - 0.5),
-        key = `${view.vertexX}:${view.vertexY}`,
-        look = `${view.kind}:${view.quarterTurns ?? 0}`;
+        height = ground(view.cellX, view.cellY),
+        key = view.id,
+        look = `${model}:${view.quarterTurns}`;
       if (!sources) continue;
       let item = this.#standing.get(key);
       if (item && item.look !== look) {
@@ -140,14 +153,14 @@ export class RoadAccessories {
           parts: sources.map((source) => {
             const part = source.createInstance(`accessory-${key}`);
             part.isPickable = false;
-            part.rotation.y = accessoryRotation(view.quarterTurns ?? 0);
+            part.rotation.y = accessoryRotation(view.quarterTurns);
             return part;
           }),
         };
         this.#standing.set(key, item);
         touched++;
       }
-      const p = space.project({ cellX: view.vertexX - 0.5, cellY: view.vertexY - 0.5 });
+      const p = space.project(view);
       for (const part of item.parts) {
         part.setEnabled(this.#visible && height !== null);
         if (height === null) continue;
@@ -178,7 +191,7 @@ export class RoadAccessories {
     this.#placed = null;
     if (placed) this.update(...placed);
   }
-  /** The meshes of one anchor (`x:y`), for a transient tint. */
+  /** The meshes of one accessory (`x:y`), for a transient tint. */
   meshesOf(key: string): readonly InstancedMesh[] {
     return this.#standing.get(key)?.parts ?? [];
   }
@@ -188,7 +201,7 @@ export class RoadAccessories {
   /** A copy of one accessory, sharing its geometry, for the ghost of the tool; null until loaded. */
   shape(kind: Kind): Mesh | null {
     this.load();
-    const source = this.#sources.get(kind)?.[0];
+    const source = this.#sources.get(ALONE[kind])?.[0];
     if (!source) return null;
     const copy = source.clone(`accessory-ghost-${kind}`, null, true);
     copy.isVisible = true;
