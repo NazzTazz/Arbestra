@@ -197,6 +197,8 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 - La case centrale d'une place 3 × 3 occupée par un grand élément n'est plus traversable ; les villageois en font le tour. Les autres cases restent préférées comme une route.
 - L'emprise est portée par l'élément et vérifiée par le serveur. Un élément trop grand est refusé ; l'éditeur ne le propose pas sur cet ancrage.
 
+**État (31 décembre)** : le format de recette, les ancrages, leur capacité, les refus et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un test remplit tous les ancrages et vérifie que les quatre entrées restent reliées. Deux essais, à juger par Tristan, sont dessinés depuis ce format dans le [banc accessoires](../apps/world-web/bench/accessoires.ts) (`?composition=place` et `?composition=placette`). Rien n'est encore achetable ni posable en jeu, et le serveur n'appelle pas encore la règle.
+
 ### 6.3 Partager et dériver
 
 - **Validé** : une place partagée se pose telle quelle, ou sert de départ à une nouvelle place.
