@@ -458,43 +458,60 @@ function wayIn({ cover, around, brushing }: Frame, start: PlazaPoint, end: Plaza
   for (let at = arrival; at >= 0; at = before[at]!) bends.unshift(tileCentre(at, cover.size));
   bends.unshift(start);
   // One more point between two bends.
-  const count = bends.length * 2 - 1;
-  let xs = new Float64Array(count),
-    ys = new Float64Array(count),
-    nextXs = new Float64Array(count),
-    nextYs = new Float64Array(count);
+  const count = bends.length * 2 - 1,
+    /** The points, and what was read where each one stands: how far the nearest obstacle is, and the way from it. */
+    band = () => ({
+      xs: new Float64Array(count),
+      ys: new Float64Array(count),
+      rooms: new Float64Array(count),
+      awayXs: new Float64Array(count),
+      awayYs: new Float64Array(count),
+    });
+  let now = band(),
+    next = band();
   bends.forEach((bend, i) => {
-    xs[i * 2] = bend.x;
-    ys[i * 2] = bend.y;
+    now.xs[i * 2] = bend.x;
+    now.ys[i * 2] = bend.y;
     if (!i) return;
     const last = bends[i - 1]!;
-    xs[i * 2 - 1] = last.x + (bend.x - last.x) * 0.5;
-    ys[i * 2 - 1] = last.y + (bend.y - last.y) * 0.5;
+    now.xs[i * 2 - 1] = last.x + (bend.x - last.x) * 0.5;
+    now.ys[i * 2 - 1] = last.y + (bend.y - last.y) * 0.5;
   });
-  nextXs.set(xs);
-  nextYs.set(ys);
+  for (let i = 1; i < count - 1; i++) {
+    now.rooms[i] = clearance(now.xs[i]!, now.ys[i]!);
+    now.awayXs[i] = away.x;
+    now.awayYs[i] = away.y;
+  }
+  next.xs.set(now.xs);
+  next.ys.set(now.ys);
   // Then the staircase becomes a rubber band: pulled straight by its neighbours, pushed off by the obstacles.
   for (let pass = 0; pass < ROUTE_PASSES; pass++) {
+    const { xs, ys, rooms, awayXs, awayYs } = now;
     for (let i = 1; i < count - 1; i++) {
       const x = xs[i]!,
         y = ys[i]!,
         middleX = xs[i - 1]! + (xs[i + 1]! - xs[i - 1]!) * 0.5,
         middleY = ys[i - 1]! + (ys[i + 1]! - ys[i - 1]!) * 0.5,
-        distance = clearance(x, y),
+        distance = rooms[i]!,
         // The last passes only smooth: the push leaves small zigzags.
         push =
           pass < ROUTE_PASSES - ROUTE_LAST_PASSES && distance && distance < ROUTE_CLEARANCE
             ? ((ROUTE_CLEARANCE - distance) * 0.12) / distance
             : 0,
-        movedX = x + (middleX - x) * 0.5 + away.x * push,
-        movedY = y + (middleY - y) * 0.5 + away.y * push,
-        kept = clearance(movedX, movedY) >= Math.min(PLAZA_WALKER_RADIUS * 1.1, distance);
-      nextXs[i] = kept ? movedX : x;
-      nextYs[i] = kept ? movedY : y;
+        movedX = x + (middleX - x) * 0.5 + awayXs[i]! * push,
+        movedY = y + (middleY - y) * 0.5 + awayYs[i]! * push,
+        room = clearance(movedX, movedY),
+        kept = room >= Math.min(PLAZA_WALKER_RADIUS * 1.1, distance);
+      next.xs[i] = kept ? movedX : x;
+      next.ys[i] = kept ? movedY : y;
+      // A point that moved takes what was just read there: nothing is read twice.
+      next.rooms[i] = kept ? room : distance;
+      next.awayXs[i] = kept ? away.x : awayXs[i]!;
+      next.awayYs[i] = kept ? away.y : awayYs[i]!;
     }
-    [xs, nextXs, ys, nextYs] = [nextXs, xs, nextYs, ys];
+    [now, next] = [next, now];
   }
-  return Array.from(xs, (x, i) => ({ x, y: ys[i]! }));
+  return Array.from(now.xs, (x, i) => ({ x, y: now.ys[i]! }));
 }
 
 /** A way across a square, between two arrivals named by their place in the list. It is walked both ways, unless

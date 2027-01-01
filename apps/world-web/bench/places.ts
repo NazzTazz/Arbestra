@@ -1157,11 +1157,9 @@ function drawHud(): void {
     onModel: (recipe) => {
       const previous = drawing();
       plaza = recipe;
-      if (previous.plaza.size !== recipe.size) {
-        // Another size: the arrivals go back to the middle of its sides.
-        arrivals = plazaDefaultArrivals();
-        frame();
-      }
+      // Another drawing: its trial starts again from the middle of each side.
+      arrivals = plazaDefaultArrivals();
+      if (previous.plaza.size !== recipe.size) frame();
       drawFloor();
       show();
       remember(previous);
