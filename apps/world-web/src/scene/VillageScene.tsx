@@ -4,6 +4,7 @@ import type { SceneTransport } from './scene-transport';
 import type { StarterGhost } from '../spawn-map/starter-controller';
 import type { InfrastructureGesture } from './infrastructure-renderer';
 import type { InfrastructureOperation, SubPoint } from '@arbestra/contracts';
+import type { AccessoryGhost } from '../ui/road-accessory-tool';
 import type { RepresentativeInfo } from './village-workers';
 import type { InhabitantCameraMode } from './inhabitant-camera';
 import type { VillageArrival } from './village-arrival';
@@ -13,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { VillageSolarPreview } from './VillageSolarPreview';
 import type { InitialLoadProgress } from './initial-village-load';
 
-import type { NaturalFeature, StoneDeposit, VillageState } from '@arbestra/contracts';
+import type { NaturalFeature, StandingAccessory, StoneDeposit, VillageState } from '@arbestra/contracts';
 
 import {
   BabylonVillageScene,
@@ -105,18 +106,11 @@ export interface TerrainHandle {
   roadCellsPreviewAdd: (cells: readonly Cell[], refused?: boolean) => void;
   roadCellsPreviewTone: (tone: 'place' | 'remove' | 'invalid') => void;
   roadCellsPreviewClear: () => void;
-  roadAnchorMarkers: (
-    vertices: readonly { vertexX: number; vertexY: number }[] | null,
-    removing?: boolean,
-    snapped?: { vertexX: number; vertexY: number } | null,
-  ) => void;
-  roadAnchorGhost: (
-    point: { x: number; y: number } | null,
-    snapped: { vertexX: number; vertexY: number } | null,
-  ) => void;
-  roadAnchorPreviewAdd: (vertices: readonly { vertexX: number; vertexY: number }[], refused?: boolean) => void;
-  roadAnchorPreviewTone: (tone: 'place' | 'remove' | 'invalid') => void;
-  roadAnchorPreviewClear: () => void;
+  /** Accessories drawn instead of the village's while gestures are on their way; null: its own. */
+  roadAccessoriesDraft: (items: readonly StandingAccessory[] | null) => void;
+  /** Free places around the pointer of the accessory tool; null hides them. */
+  roadAccessoryMarkers: (places: readonly Cell[] | null) => void;
+  roadAccessoryGhost: (ghost: AccessoryGhost | null) => void;
   focusCell: (cell: Cell, towards?: { x: number; y: number }, horizon?: boolean) => void;
   /** Close and low camera over a cell (the Oracle's « Inspecter »). */
   inspectCell: (cell: Cell) => void;
@@ -387,12 +381,9 @@ export function VillageScene({
       roadCellsPreviewAdd: (cells, refused) => sceneRef.current?.roadCellsPreviewAdd(cells, refused),
       roadCellsPreviewTone: (tone) => sceneRef.current?.roadCellsPreviewTone(tone),
       roadCellsPreviewClear: () => sceneRef.current?.roadCellsPreviewClear(),
-      roadAnchorMarkers: (vertices, removing, snapped) =>
-        sceneRef.current?.roadAnchorMarkers(vertices, removing, snapped),
-      roadAnchorGhost: (point, snapped) => sceneRef.current?.roadAnchorGhost(point, snapped),
-      roadAnchorPreviewAdd: (vertices, refused) => sceneRef.current?.roadAnchorPreviewAdd(vertices, refused),
-      roadAnchorPreviewTone: (tone) => sceneRef.current?.roadAnchorPreviewTone(tone),
-      roadAnchorPreviewClear: () => sceneRef.current?.roadAnchorPreviewClear(),
+      roadAccessoriesDraft: (items) => sceneRef.current?.roadAccessoriesDraft(items),
+      roadAccessoryMarkers: (places) => sceneRef.current?.roadAccessoryMarkers(places),
+      roadAccessoryGhost: (ghost) => sceneRef.current?.roadAccessoryGhost(ghost),
       setWorldMode: (mode) => sceneRef.current?.setWorldMode(mode),
     }),
     [],

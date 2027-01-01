@@ -8,6 +8,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { Scene } from '@babylonjs/core/scene';
 import { CrewFigures, FEET, Held, type FigureMaterials } from './crew-figures';
+import { readGlb } from './glb';
 import { VillageBraziers } from './village-braziers';
 import { VisitorWalk, type WalkGround } from './visitor-walk';
 import { ease, newPose } from './worker-gestures';
@@ -80,69 +81,18 @@ export function campCell(camp: Cell, world: World, taken: (cell: Cell) => boolea
   return place ? at(place.dx, place.dy) : camp;
 }
 
-interface Gltf {
-  meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; indices: number; material: number }> }>;
-  materials: Array<{ pbrMetallicRoughness?: { baseColorFactor?: number[] } }>;
-  accessors: Array<{ bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }>;
-  bufferViews: Array<{ byteOffset?: number; byteStride?: number }>;
-}
-const SIZES: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-/** glTF colours are linear; the village's materials work on displayed ones. */
-const displayed = (value: number) => (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055);
-
-/** The tent's only mesh, its materials turned into vertex colours: one draw. Enough of glTF for
- * this model (one node at the identity, no image), without the general loader. */
+/** The tent's only mesh, its materials turned into vertex colours: one draw. */
 export function tentGeometry(file: ArrayBuffer): VertexData {
-  const view = new DataView(file);
-  if (view.getUint32(0, true) !== 0x46546c67) throw new Error('Not a GLB file');
-  const length = view.getUint32(12, true),
-    gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 20, length))) as Gltf,
-    binary = 20 + length + 8;
-  const read = (index: number): { values: number[]; size: number } => {
-    const accessor = gltf.accessors[index]!,
-      buffer = gltf.bufferViews[accessor.bufferView]!,
-      size = SIZES[accessor.type]!,
-      [bytes, get] = {
-        5121: [1, (at: number) => view.getUint8(at)],
-        5123: [2, (at: number) => view.getUint16(at, true)],
-        5125: [4, (at: number) => view.getUint32(at, true)],
-        5126: [4, (at: number) => view.getFloat32(at, true)],
-      }[accessor.componentType] as [number, (at: number) => number],
-      // Colours come as normalized integers.
-      scale =
-        accessor.type === 'SCALAR'
-          ? 1
-          : accessor.componentType === 5121
-            ? 1 / 255
-            : accessor.componentType === 5123
-              ? 1 / 65535
-              : 1,
-      stride = buffer.byteStride ?? size * bytes,
-      from = binary + (buffer.byteOffset ?? 0) + (accessor.byteOffset ?? 0),
-      values: number[] = [];
-    for (let i = 0; i < accessor.count; i++)
-      for (let k = 0; k < size; k++) values.push(get(from + i * stride + k * bytes) * scale);
-    return { values, size };
-  };
   const positions: number[] = [],
     normals: number[] = [],
     colors: number[] = [],
     indices: number[] = [];
-  for (const primitive of gltf.meshes[0]!.primitives) {
-    const first = positions.length / 3,
-      { values: at } = read(primitive.attributes.POSITION!),
-      { values: normal } = read(primitive.attributes.NORMAL!),
-      { values: colour, size } = read(primitive.attributes.COLOR_0!),
-      tint = gltf.materials[primitive.material]!.pbrMetallicRoughness?.baseColorFactor ?? [1, 1, 1];
-    // From a right-handed frame to the scene's: X mirrored.
-    for (let i = 0; i < at.length; i += 3) {
-      positions.push(-at[i]!, at[i + 1]!, at[i + 2]!);
-      normals.push(-normal[i]!, normal[i + 1]!, normal[i + 2]!);
-      const vertex = (i / 3) * size;
-      for (let k = 0; k < 3; k++) colors.push(displayed(Math.min(1, colour[vertex + k]! * tint[k]!)));
-      colors.push(1);
-    }
-    for (const index of read(primitive.indices).values) indices.push(first + index);
+  for (const primitive of [...readGlb(file).nodes.values()][0]!) {
+    const first = positions.length / 3;
+    for (const value of primitive.positions) positions.push(value);
+    for (const value of primitive.normals) normals.push(value);
+    for (const value of primitive.colors) colors.push(value);
+    for (const index of primitive.indices) indices.push(first + index);
   }
   const data = new VertexData();
   Object.assign(data, { positions, normals, colors, indices });

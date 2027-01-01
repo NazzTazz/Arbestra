@@ -424,7 +424,6 @@ it('converts a legacy plan into road cells and anchors, drops the reserve unrefu
       .map((c) => c.key)
       .sort();
   expect(keys('roadCells')).toHaveLength(22);
-  expect(keys('roadAnchors')).toEqual(['58,63', '59,60']);
   expect(keys('infrastructure')).toEqual(['*']);
   expect(keys('resources')).toEqual([]);
   const after = await captureSyncV2(db, ids.account, slug, ids.village, {
@@ -435,7 +434,6 @@ it('converts a legacy plan into road cells and anchors, drops the reserve unrefu
   });
   const snapshot = after.groups.find((g) => g.stream.kind === 'village')!.changes;
   expect(snapshot.find((c) => c.component === 'roadCells')!.upsert).toHaveLength(23);
-  expect(snapshot.find((c) => c.component === 'roadAnchors')!.upsert).toHaveLength(2);
 
   // Idempotent: a second run converts nothing and writes nothing.
   const state = async () => ({

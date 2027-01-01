@@ -13,13 +13,16 @@ import {
 import type { StarterGhost } from '../spawn-map/starter-controller';
 import { poseStarterElement, spawnDelta, villageWalker } from '@arbestra/contracts';
 import {
-  automaticBraziers,
   prepareInfrastructureEdit,
   infrastructureBlockedPixels,
   infrastructureBarrierAt,
   allBuildingAccesses,
   buildingAccesses,
+  quarterCell,
+  roadAccessoryViews,
   WOOD_PER_TREE,
+  type RoadAccessoryView,
+  type StandingAccessory,
 } from '@arbestra/contracts';
 import { InhabitantCamera } from './inhabitant-camera';
 import { cameraFocusAt, followGround, targetHeight, turnTowards } from './camera-focus';
@@ -47,7 +50,9 @@ import { InfrastructureRenderer, type InfrastructureGesture } from './infrastruc
 import { RoadCellSurfaces } from './road-cell-surfaces';
 import { roadCellLinks, type RoadCellLinks } from './road-cell-links';
 import { RoadCellPreview, type RoadCellPreviewTone } from './road-cell-preview';
-import { RoadAnchorBraziers, RoadAnchorGhost, RoadAnchorMarkers } from './road-anchor-braziers';
+import type { AccessoryGhost } from '../ui/road-accessory-tool';
+import { accessoryRotation, RoadAccessories } from './road-accessories';
+import { RoadAccessoryBraziers, RoadAccessoryGhost, RoadAccessoryMarkers } from './road-accessory-braziers';
 import { TerraformBrush, type BrushTone } from './terraform-brush';
 import { selectEquipment } from './equipment-selection';
 import type { DemolitionTarget } from '../ui/demolition-selection';
@@ -182,6 +187,9 @@ import { campCell, VisitorCamps, type CampGround } from './visitor-camps';
 import { groveRayPredicate, pickedGrove, resourceOverlay } from './resource-overlay';
 import { WorkerObstacles } from './worker-obstacles';
 
+const NO_ACCESSORIES: readonly StandingAccessory[] = [];
+/** Nothing is lit by itself along the paths (Tristan, 31 December). */
+const NO_AUTOMATIC_FIRES: [] = [];
 const TOWN_HALL_DOOR_Z = -1.1;
 /** A rendered tree a gesture can designate (docs/SPEC-GRAMMAIRE-GESTUELLE.md §3). */
 const gestureTree = (featureId: string, slot: GroveSlot): GestureTree => ({
@@ -592,8 +600,11 @@ export class BabylonVillageScene {
         this.#demolitionRoadFrame = 0;
         this.#drawDemolitionRoads();
       });
-    } else if (kind === 'brazier')
-      tint.tint(`brazier:${id}`, this.#roadAnchorBraziers?.fires.meshesOf(`anchor:${id}`) ?? []);
+    } else if (kind === 'accessory')
+      tint.tint(`accessory:${id}`, [
+        ...(this.#roadAccessoryBraziers?.fires.meshesOf(`accessory:${id}`) ?? []),
+        ...(this.#roadAccessories?.meshesOf(id) ?? []),
+      ]);
     else if (kind === 'garden') {
       const [cellX, cellY] = id.split(':').map(Number) as [number, number],
         p = space.project({ cellX, cellY });
@@ -654,65 +665,96 @@ export class BabylonVillageScene {
   #infrastructurePreview: InfrastructureRenderer | null = null;
   #roadCellSurfaces: RoadCellSurfaces | null = null;
   #roadCellPreview: RoadCellPreview | null = null;
-  #roadAnchorBraziers: RoadAnchorBraziers | null = null;
-  #roadAnchorMarkers: RoadAnchorMarkers | null = null;
-  #roadAnchorGhost: RoadAnchorGhost | null = null;
-  #roadAnchorPreview: RoadCellPreview | null = null;
-  #vertexPoint(v: { vertexX: number; vertexY: number }, lift: number) {
-    const p = this.#space!.project({ cellX: v.vertexX - 0.5, cellY: v.vertexY - 0.5 });
-    return { x: p.x, y: (this.#store?.ground(v.vertexX - 0.5, v.vertexY - 0.5)?.height ?? 0) + lift, z: p.z };
+  #roadAccessoryBraziers: RoadAccessoryBraziers | null = null;
+  #roadAccessories: RoadAccessories | null = null;
+  #roadAccessoryMarkers: RoadAccessoryMarkers | null = null;
+  #roadAccessoryGhost: RoadAccessoryGhost | null = null;
+  #placePoint(cell: Cell, lift: number) {
+    const p = this.#space!.project(cell);
+    return { x: p.x, y: (this.#store?.ground(cell.cellX, cell.cellY)?.height ?? 0) + lift, z: p.z };
   }
-  /** Highlighted anchors of the lighting tool (bounded by the caller); null clears them. */
-  public roadAnchorMarkers(
-    vertices: readonly { vertexX: number; vertexY: number }[] | null,
-    removing = false,
-    snapped: { vertexX: number; vertexY: number } | null = null,
-  ) {
-    if ((!vertices?.length && !snapped) || !this.#space) {
-      this.#roadAnchorMarkers?.clear();
+  #roadAccessoriesShown: { state: VillageState; ground: string | undefined } | null = null;
+  #roadAccessoryViews: { of: readonly StandingAccessory[]; views: readonly RoadAccessoryView[] } = {
+    of: [],
+    views: [],
+  };
+  #roadAccessoriesDraft: readonly StandingAccessory[] | null = null;
+  /** Accessories drawn instead of the village's while gestures are on their way; null: its own. */
+  public roadAccessoriesDraft(items: readonly StandingAccessory[] | null) {
+    this.#roadAccessoriesDraft = items;
+    const shown = this.#roadAccessoriesShown;
+    if (shown) this.#updateRoadAccessories(shown.state, shown.ground);
+  }
+  #updateRoadAccessories(state: VillageState, groundIdentity: string | undefined) {
+    this.#roadAccessoriesShown = { state, ground: groundIdentity };
+    const items = this.#roadAccessoriesDraft ?? state.roadAccessories ?? NO_ACCESSORIES;
+    if (!items.length && !this.#roadAccessoryBraziers) return;
+    if (this.#roadAccessoryViews.of !== items)
+      this.#roadAccessoryViews = { of: items, views: roadAccessoryViews(items, state.world) };
+    const { views } = this.#roadAccessoryViews,
+      started = performance.now(),
+      ground = (x: number, y: number) =>
+        this.#renderer?.hasGround(x, y) ? (this.#store?.ground(x, y)?.height ?? null) : null;
+    // A command creates or disposes what it changed only.
+    this.#roadAccessoryBraziers ??= new RoadAccessoryBraziers(this.#scene);
+    const touched =
+      this.#roadAccessoryBraziers.update(
+        views,
+        this.#space!,
+        ground,
+        this.#travelDerived!.legacyFires,
+        groundIdentity,
+      ) + this.#accessories().update(views, this.#space!, ground, groundIdentity);
+    if (touched && import.meta.env.DEV) {
+      const ended = performance.now();
+      // Browser checks: when each update ran, its cost, what it created or disposed (last 20).
+      const log = (this.#canvas.dataset.accessoryUpdates ?? '').split(' ').filter(Boolean).slice(-19);
+      log.push(`${ended.toFixed(0)}:${(ended - started).toFixed(1)}:${touched}`);
+      this.#canvas.dataset.accessoryUpdates = log.join(' ');
+    }
+  }
+  /** Free places around the pointer of the accessory tool (bounded by the caller); null hides them. */
+  public roadAccessoryMarkers(places: readonly Cell[] | null) {
+    if (!places?.length || !this.#space) {
+      this.#roadAccessoryMarkers?.clear();
       return;
     }
-    const markers = (this.#roadAnchorMarkers ??= new RoadAnchorMarkers(this.#scene));
+    const markers = (this.#roadAccessoryMarkers ??= new RoadAccessoryMarkers(this.#scene));
     markers.set(
-      (vertices ?? []).map((v) => this.#vertexPoint(v, 0.06)),
-      TILE_SIZE * 0.22,
-      removing,
-      snapped && this.#vertexPoint(snapped, 0.07),
+      places.map((place) => this.#placePoint(place, 0.06)),
+      TILE_SIZE * 0.25,
     );
     markers.visible(this.#mode === 'village');
   }
-  /** Brazier ghost of the lighting tool: at the pointer (sub-cell units), or
-   * on the anchor it snaps to; null hides it. One mesh moved per sample. */
-  public roadAnchorGhost(point: { x: number; y: number } | null, snapped: { vertexX: number; vertexY: number } | null) {
-    if ((!point && !snapped) || !this.#space || this.#mode !== 'village') {
-      this.#roadAnchorGhost?.set(null, false);
+  /** What the accessory tool holds, on a place or at the pointer; null hides it. One mesh moved per sample. */
+  public roadAccessoryGhost(ghost: AccessoryGhost | null) {
+    if (!ghost || !this.#space || this.#mode !== 'village') {
+      this.#roadAccessoryGhost?.set(null, false);
       return;
     }
-    const ghost = (this.#roadAnchorGhost ??= new RoadAnchorGhost(this.#scene));
-    if (snapped) ghost.set(this.#vertexPoint(snapped, 0.02), true);
-    else {
-      const cellX = point!.x / 8,
-        cellY = point!.y / 8,
-        p = this.#space.project({ cellX, cellY });
-      ghost.set({ x: p.x, y: (this.#store?.ground(cellX, cellY)?.height ?? 0) + 0.02, z: p.z }, false);
-    }
+    const { kind, quarterTurns } = ghost;
+    (this.#roadAccessoryGhost ??= new RoadAccessoryGhost(this.#scene)).set(
+      this.#placePoint(ghost, 0.02),
+      ghost.snapped,
+      {
+        kind,
+        rotation: kind === 'brazier' ? 0 : accessoryRotation(quarterTurns),
+        shape: () => (kind === 'brazier' ? null : this.#accessories().shape(kind)),
+      },
+    );
   }
-  /** Designated anchors of a lighting gesture: one instance per new anchor;
-   * `refused` shows anchors the placement will skip in red. */
-  public roadAnchorPreviewAdd(vertices: readonly { vertexX: number; vertexY: number }[], refused = false) {
-    if (!this.#space) return;
-    const preview = (this.#roadAnchorPreview ??= new RoadCellPreview(this.#scene));
-    for (const v of vertices) {
-      const p = this.#vertexPoint(v, 0.1);
-      preview.add(`${v.vertexX}:${v.vertexY}`, p.x, p.y, p.z, TILE_SIZE * 0.3, refused);
-    }
-    preview.visible(this.#mode === 'village');
+  /** The accessory (`x:y`, as drawn) under the pointer: its own shape, not the ground behind it. */
+  #accessoryAt(event: PointerEvent): string | null {
+    const box = this.#canvas.getBoundingClientRect(),
+      picked = this.#scene.pick(
+        event.clientX - box.left,
+        event.clientY - box.top,
+        (mesh) => mesh.isEnabled() && /^accessory-\d/.test(mesh.name),
+      );
+    return picked?.hit ? picked.pickedMesh!.name.slice('accessory-'.length) : null;
   }
-  public roadAnchorPreviewTone(tone: RoadCellPreviewTone) {
-    (this.#roadAnchorPreview ??= new RoadCellPreview(this.#scene)).tone(tone);
-  }
-  public roadAnchorPreviewClear() {
-    this.#roadAnchorPreview?.clear();
+  #accessories(): RoadAccessories {
+    return (this.#roadAccessories ??= new RoadAccessories(this.#scene));
   }
   /** Designated cells of a road gesture: one instance per new cell, never a
    * rebuild; `refused` shows cells the placement will skip in red. */
@@ -836,13 +878,7 @@ export class BabylonVillageScene {
       { widthCells: this.#space.width, heightCells: this.#space.height },
       pickedId,
     );
-    if (selected) return selected;
-    return selectEquipment(
-      automaticBraziers(this.#state!).map((e) => ({ id: e.id, version: 0, position: e.position, quarterTurns: 0 })),
-      point,
-      { widthCells: this.#space.width, heightCells: this.#space.height },
-      pickedId,
-    );
+    return selected;
   }
   #infrastructurePoint(event: PointerEvent): SubPoint | null {
     const p = this.#gridPointAtPointer(event);
@@ -978,8 +1014,14 @@ export class BabylonVillageScene {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (this.#worldMode === 'terraform' && (!event.isPrimary || this.#infrastructureDown)) return;
-      if (event.button === 2) this.#infrastructureHandler({ kind: 'right', point: this.#infrastructurePoint(event) });
-      else {
+      if (event.button === 2) {
+        const accessory = this.#accessoryAt(event);
+        this.#infrastructureHandler({
+          kind: 'right',
+          point: this.#infrastructurePoint(event),
+          ...(accessory ? { equipmentId: accessory } : {}),
+        });
+      } else {
         this.#infrastructureDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
         this.#canvas.setPointerCapture(event.pointerId);
         this.#infrastructureHandler({ kind: 'down', point: this.#infrastructurePoint(event) });
@@ -2030,7 +2072,7 @@ export class BabylonVillageScene {
         this.#updateCosmology(Date.now() + this.#cosmologyServerOffsetMs, now);
         setSceneNight(this.#scene, this.#villageNight);
         this.#villageBraziers?.animate(now, this.#villageNight, this.#mode === 'world' ? 0 : 1);
-        this.#roadAnchorBraziers?.animate(now, this.#villageNight, this.#mode === 'world' ? 0 : 1);
+        this.#roadAccessoryBraziers?.animate(now, this.#villageNight, this.#mode === 'world' ? 0 : 1);
         if (this.#marketBeacon.active && this.#space && this.#marketBeaconAnchor) {
           const foot = this.#space.project(this.#marketBeaconAnchor);
           this.#marketBeacon.update(now, foot.x, this.#marketBeaconAnchor.height, foot.z, this.#mode !== 'world');
@@ -4281,8 +4323,7 @@ export class BabylonVillageScene {
     displayRoutes: ReturnType<typeof villageRoadDisplayRoutes>;
     /** Jonctions entre routes automatiques et cases de route : calculées avec l'état dérivé, jamais par image. */
     links: RoadCellLinks;
-    fires: ReturnType<typeof automaticBraziers>;
-    /** Legacy fire positions in eighths (`x:y`): an anchor brazier there is not drawn twice. */
+    /** Legacy fire positions in eighths (`x:y`): an accessory brazier there is not drawn twice. */
     legacyFires: Set<string>;
   } | null = null;
   #deriveTravel(state: VillageState): void {
@@ -4296,20 +4337,13 @@ export class BabylonVillageScene {
     this.#infrastructureBarriers = state.infrastructure
       ? infrastructureBlockedPixels(state.infrastructure, state.world, accesses)
       : new Set();
-    const fires = automaticBraziers(state);
-    // Browser checks: how many automatic fires the routes light.
-    if (import.meta.env.DEV) this.#canvas.dataset.automaticBraziers = String(fires.length);
-    this.#infrastructureEquipment = [
-      ...(state.infrastructure?.equipment ?? []).map((e) => ({ x: e.x, y: e.y })),
-      ...fires.map((e) => e.position),
-    ];
+    this.#infrastructureEquipment = (state.infrastructure?.equipment ?? []).map((e) => ({ x: e.x, y: e.y }));
     const occupied = new Set(state.cells.filter((c) => c.footprint || c.building).map((c) => `${c.cellX}:${c.cellY}`));
     this.#travelDerived = {
       state,
       inputs,
       accesses,
       occupied,
-      fires,
       legacyFires: new Set(this.#infrastructureEquipment.map((p) => `${p.x}:${p.y}`)),
       displayRoutes: villageRoadDisplayRoutes(state),
       links: roadCellLinks(state),
@@ -4333,7 +4367,7 @@ export class BabylonVillageScene {
     // derived data by identity instead of serializing the whole village again
     // (~1 s per camera rotation on alpha Catmark, browser profile).
     if (this.#travelDerived?.state !== state) this.#deriveTravel(state);
-    const { accesses, occupied, fires, displayRoutes, links } = this.#travelDerived!;
+    const { accesses, occupied, displayRoutes, links } = this.#travelDerived!;
     // The ground of the village only (#roadsGroundKey): ground published or evicted anywhere else
     // leaves every identity below as it was, and each engine returns at once.
     const published = this.#publishedGroundKey();
@@ -4430,29 +4464,9 @@ export class BabylonVillageScene {
         campusFires,
         state.infrastructure,
         state,
-        fires,
+        NO_AUTOMATIC_FIRES,
       );
-    // Road anchor braziers (§5): a command creates or disposes the fires of its anchors only.
-    if (state.roadCells?.length || state.roadAnchors?.length || this.#roadAnchorBraziers) {
-      const started = performance.now();
-      this.#roadAnchorBraziers ??= new RoadAnchorBraziers(this.#scene);
-      const touched = this.#roadAnchorBraziers.update(
-        state.roadCells,
-        state.roadAnchors,
-        this.#space!,
-        (x, y) => (this.#renderer?.hasGround(x, y) ? (this.#store?.ground(x, y)?.height ?? null) : null),
-        this.#travelDerived!.legacyFires,
-        groundIdentity,
-      );
-      if (touched && import.meta.env.DEV) {
-        const ended = performance.now();
-        // Browser checks: when each update ran, its cost, the fires it created or disposed (last 20).
-        const log = (this.#canvas.dataset.anchorBraziersUpdates ?? '').split(' ').filter(Boolean).slice(-19);
-        log.push(`${ended.toFixed(0)}:${(ended - started).toFixed(1)}:${touched}`);
-        this.#canvas.dataset.anchorBraziersUpdates = log.join(' ');
-        this.#canvas.dataset.anchorBraziersHidden = String(this.#roadAnchorBraziers.hiddenByLegacy);
-      }
-    }
+    this.#updateRoadAccessories(state, groundIdentity);
     frame?.mark('braziers');
     this.#villageRoads ??= new VillageRoads(this.#scene);
     if (!braziersCurrent)
@@ -4756,7 +4770,7 @@ export class BabylonVillageScene {
       const beyond = function* (): Generator<TravelCell> {
         for (const route of state.travelRoutes) yield* route.cells;
         yield* state.roadCells ?? [];
-        for (const anchor of state.roadAnchors ?? []) yield { cellX: anchor.vertexX, cellY: anchor.vertexY };
+        for (const item of state.roadAccessories ?? []) yield quarterCell(item);
         for (const road of state.infrastructure?.roads ?? [])
           for (const point of road.points) yield { cellX: Math.floor(point.x / 8), cellY: Math.floor(point.y / 8) };
         for (const item of state.infrastructure?.equipment ?? [])
@@ -5194,9 +5208,8 @@ export class BabylonVillageScene {
     this.#inspectTint?.shift(shift.x, shift.z);
     this.#inspectHalo?.shift(shift.x, shift.z);
     this.#roadCellPreview?.shift(shift.x, shift.z);
-    this.#roadAnchorPreview?.shift(shift.x, shift.z);
-    this.#roadAnchorMarkers?.shift(shift.x, shift.z);
-    this.#roadAnchorGhost?.shift(shift.x, shift.z);
+    this.#roadAccessoryMarkers?.shift(shift.x, shift.z);
+    this.#roadAccessoryGhost?.shift(shift.x, shift.z);
     this.#inhabitantCamera.shift(shift.x, shift.z);
     this.#resourceOverlayAt = 0;
     for (const mesh of [
@@ -5602,9 +5615,9 @@ export class BabylonVillageScene {
     this.#roadCellSurfaces?.visible(mode !== 'world');
     this.#infrastructurePreview?.visible(mode === 'village');
     this.#roadCellPreview?.visible(mode === 'village');
-    this.#roadAnchorPreview?.visible(mode === 'village');
-    this.#roadAnchorMarkers?.visible(mode === 'village');
-    if (mode !== 'village') this.#roadAnchorGhost?.set(null, false);
+    this.#roadAccessories?.visible(mode !== 'world');
+    this.#roadAccessoryMarkers?.visible(mode === 'village');
+    if (mode !== 'village') this.#roadAccessoryGhost?.set(null, false);
     if (mode !== 'village') this.#infrastructureGhost?.setEnabled(false);
     this.#regionalVillages.visible(mode !== 'world');
     this.#onCameraMoved();
@@ -6342,10 +6355,10 @@ export class BabylonVillageScene {
     this.#roadCellSurfaces?.dispose();
     this.#infrastructurePreview?.dispose();
     this.#roadCellPreview?.dispose();
-    this.#roadAnchorPreview?.dispose();
-    this.#roadAnchorMarkers?.dispose();
-    this.#roadAnchorGhost?.dispose();
-    this.#roadAnchorBraziers?.dispose();
+    this.#roadAccessoryMarkers?.dispose();
+    this.#roadAccessoryGhost?.dispose();
+    this.#roadAccessoryBraziers?.dispose();
+    this.#roadAccessories?.dispose();
     this.#infrastructureGhost?.dispose(false, false);
     for (const job of this.#buildingJobs) job.steps.return(job.parent);
     this.#buildingJobs.length = 0;

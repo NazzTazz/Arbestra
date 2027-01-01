@@ -11,11 +11,13 @@ import type {
   RoadCellsResult,
   DemolitionResult,
   TerrainEditsResult,
-  RoadAnchorAccessory,
-  RoadAnchorsResult,
+  RoadAccessoriesResult,
+  RoadAccessoryKind,
   TerrainBuildingExterior,
 } from '@arbestra/contracts';
 
+/** `none`: the village had emptied the corner. */
+export type RoadAnchorAccessory = RoadAccessoryKind | 'none';
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AccountsTable {
@@ -718,6 +720,26 @@ export interface Database {
     result: JSONColumnType<RoadCellsResult>;
     createdAt: Timestamp;
   };
+  roadAccessories: {
+    worldId: string;
+    villageId: string;
+    quarterX: number;
+    quarterY: number;
+    accessoryKey: ColumnType<string, never, never>;
+    accessory: RoadAccessoryKind;
+    quarterTurns: number;
+    revision: Generated<number>;
+    createdAt: ColumnType<Date, Date | string | undefined, never>;
+  };
+  roadAccessoryReceipts: {
+    worldId: string;
+    villageId: string;
+    commandId: string;
+    request: JSONColumnType<object>;
+    result: JSONColumnType<RoadAccessoriesResult>;
+    createdAt: Timestamp;
+  };
+  /** Accessories of the cell corners: unread since 098, but by its way back and the conversion 076. */
   roadAnchors: {
     worldId: string;
     villageId: string;
@@ -725,6 +747,7 @@ export interface Database {
     vertexY: number;
     anchorKey: ColumnType<string, never, never>;
     accessory: RoadAnchorAccessory;
+    quarterTurns: Generated<number>;
     revision: Generated<number>;
     createdAt: ColumnType<Date, Date | string | undefined, Date | string>;
     updatedAt: ColumnType<Date, Date | string | undefined, Date | string>;
@@ -754,14 +777,6 @@ export interface Database {
     commandId: string;
     request: JSONColumnType<object>;
     result: JSONColumnType<DemolitionResult>;
-    createdAt: Timestamp;
-  };
-  roadAnchorReceipts: {
-    worldId: string;
-    villageId: string;
-    commandId: string;
-    request: JSONColumnType<object>;
-    result: JSONColumnType<RoadAnchorsResult>;
     createdAt: Timestamp;
   };
   exploitationOrders: {

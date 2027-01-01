@@ -16,7 +16,7 @@ const typeLabels: Record<string, string> = {
   'market.trades': 'Marché',
   processing: 'Atelier',
   'road-cells': 'Voirie',
-  'road-anchors': 'Accessoires de voirie',
+  'road-accessories': 'Accessoires de voirie',
   demolitions: 'Démolition',
   'terrain-edits': 'Terraformation',
   exploitation: 'Exploitation',

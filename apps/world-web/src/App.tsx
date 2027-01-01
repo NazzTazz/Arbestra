@@ -540,9 +540,9 @@ export function App({ starter }: { starter?: StarterController } = {}) {
     onRefusals: addTerrainRefusals,
     onNotice: pushNotification,
   });
-  const roadAnchorsApi = useMemo(
-    () => (villageV2.villageReady ? { command: villageV2.roadAnchors, preview: villageV2.previewRoadAnchors } : null),
-    [villageV2.villageReady, villageV2.roadAnchors, villageV2.previewRoadAnchors],
+  const roadAccessoriesApi = useMemo(
+    () => (villageV2.villageReady ? { command: villageV2.roadAccessories } : null),
+    [villageV2.villageReady, villageV2.roadAccessories],
   );
   // Workforce HUD gestures wait for the stream: a gesture saved before a reload,
   // or made while the connection is down, is sent once the session is ready.
@@ -2869,7 +2869,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
                     !arrivalActive
                   }
                   roadCells={roadCellsApi}
-                  roadAnchors={roadAnchorsApi}
+                  roadAccessories={roadAccessoriesApi}
                   onWorkshop={() => {
                     clearPreview();
                     cancelWorldGesture();

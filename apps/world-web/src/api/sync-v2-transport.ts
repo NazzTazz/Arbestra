@@ -35,10 +35,8 @@ import {
   type TerrainEditsRequest,
   type TerrainEditsResult,
   type RoadCellsResult,
-  type RoadAnchorsPreview,
-  type RoadAnchorsPreviewRequest,
-  type RoadAnchorsRequest,
-  type RoadAnchorsResult,
+  type RoadAccessoriesRequest,
+  type RoadAccessoriesResult,
   type SyncV2Batch,
   type SyncV2State,
   type SyncV2ReadRequest,
@@ -757,7 +755,7 @@ export class SyncV2Transport {
       input.worldId !== this.worldId ||
       input.villageId !== this.villageId ||
       !result ||
-      (['buildings', 'gardenCells', 'roadCells', 'braziers', 'unchanged'] as const).some(
+      (['buildings', 'gardenCells', 'roadCells', 'accessories', 'unchanged'] as const).some(
         (field) => typeof result[field] !== 'number',
       ) ||
       (input.effects !== undefined && !syncV2BatchIsValid(input.effects))
@@ -777,11 +775,11 @@ export class SyncV2Transport {
       throw Error('Devis de voirie invalide.');
     return input;
   }
-  /** Road anchors gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.1):
-   * one bounded command; its private effects carry the anchors. */
-  async roadAnchors(request: RoadAnchorsRequest): Promise<RoadAnchorsResult> {
+  /** Road accessories gesture (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5.3):
+   * one bounded command; its private effects carry the accessories. */
+  async roadAccessories(request: RoadAccessoriesRequest): Promise<RoadAccessoriesResult> {
     if (this.closed || !this.session) throw Error('Synchronisation indisponible.');
-    const input = (await this.json('/road-anchors', {
+    const input = (await this.json('/road-accessories', {
       method: 'POST',
       headers: { 'x-arbestra-command': request.commandId },
       body: JSON.stringify(request),
@@ -791,7 +789,7 @@ export class SyncV2Transport {
       commandId?: unknown;
       worldId?: unknown;
       villageId?: unknown;
-      result?: Partial<Record<keyof RoadAnchorsResult, unknown>>;
+      result?: Partial<Record<keyof RoadAccessoriesResult, unknown>>;
       effects?: SyncV2Batch;
     } | null;
     const result = input?.result;
@@ -802,30 +800,15 @@ export class SyncV2Transport {
       input.worldId !== this.worldId ||
       input.villageId !== this.villageId ||
       !result ||
-      (['placed', 'restored', 'removed', 'unchanged', 'stone', 'wood'] as const).some(
+      (['placed', 'moved', 'removed', 'unchanged', 'stone', 'wood'] as const).some(
         (field) => typeof result[field] !== 'number',
       ) ||
       (result.skipped !== undefined && !Array.isArray(result.skipped)) ||
       (input.effects !== undefined && !syncV2BatchIsValid(input.effects))
     )
-      throw Error('Confirmation d’éclairage invalide.');
+      throw Error('Confirmation d’accessoires invalide.');
     this.applyEffects(input.effects);
-    return result as RoadAnchorsResult;
-  }
-  /** Read-only quote of a road anchors gesture. */
-  async previewRoadAnchors(body: RoadAnchorsPreviewRequest): Promise<RoadAnchorsPreview> {
-    if (this.closed || !this.session) throw Error('Synchronisation indisponible.');
-    const input = (await this.json('/road-anchors/preview', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    })) as RoadAnchorsPreview | null;
-    if (
-      typeof input?.valid !== 'boolean' ||
-      typeof input.quote?.stone !== 'number' ||
-      typeof input.quote.wood !== 'number'
-    )
-      throw Error('Devis d’éclairage invalide.');
-    return input;
+    return result as RoadAccessoriesResult;
   }
   /** A gesture without a domain result: the UUID travels in a header, the
    * commit's effects update the session at once. */

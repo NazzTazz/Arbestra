@@ -21,16 +21,28 @@ const cache = new BuildingThumbnailCache(THUMBNAIL_REVISION, async (code, level)
   return renderBuildingThumbnail(code, level);
 });
 
+const ACCESSORIES =
+  /^infra:(bush-cube|bush-quarter|bush-round|planter-low|planter-low-quarter|planter-high|planter-high-quarter|bench)$/;
+const accessoryThumbnail = (code: string) => {
+  const name = ACCESSORIES.exec(code)?.[1];
+  return name && `/thumbnails/${name}.png?v=1`;
+};
+
 export function peekBuildingThumbnail(code: string, level = 1): string | undefined {
   return (
     workerThumbnail(code) ??
     resourceThumbnail(code) ??
+    accessoryThumbnail(code) ??
     baked[`${code}-${level}-finished`]?.thumbnail ??
     cache.peek(code, level)
   );
 }
 
 export function buildingThumbnail(code: string, level = 1): Promise<string> {
-  const thumbnail = workerThumbnail(code) ?? resourceThumbnail(code) ?? baked[`${code}-${level}-finished`]?.thumbnail;
+  const thumbnail =
+    workerThumbnail(code) ??
+    resourceThumbnail(code) ??
+    accessoryThumbnail(code) ??
+    baked[`${code}-${level}-finished`]?.thumbnail;
   return thumbnail ? Promise.resolve(thumbnail) : cache.get(code, level);
 }

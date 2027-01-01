@@ -30,8 +30,8 @@ export const commandScopeInventory = {
     'processingCommandReceipts',
     'processingLots',
     'processingOrders',
-    'roadAnchorReceipts',
-    'roadAnchors',
+    'roadAccessories',
+    'roadAccessoryReceipts',
     'roadCellReceipts',
     'roadCells',
     'scienceActivities',
@@ -90,7 +90,7 @@ export const commandScopeInventory = {
   cache: ['villageTravelNetworks'],
   // Written only by the legacy road conversion that migration 076 runs (and
   // reverts); no route or command reaches it.
-  migration: ['roadConversionBackups'],
+  migration: ['roadAnchors', 'roadConversionBackups'],
 };
 
 // Secondary projections are explicit; these are not independent copies of a

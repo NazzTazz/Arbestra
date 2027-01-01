@@ -673,17 +673,10 @@
   },
   {
     "method": "POST",
-    "url": "/api/worlds/:worldSlug/villages/:villageId/road-anchors",
-    "actions": ["place", "remove"],
+    "url": "/api/worlds/:worldSlug/villages/:villageId/road-accessories",
+    "actions": ["move", "place", "remove"],
     "lot": "D",
     "role": "mutation"
-  },
-  {
-    "method": "POST",
-    "url": "/api/worlds/:worldSlug/villages/:villageId/road-anchors/preview",
-    "actions": ["place", "remove"],
-    "lot": "D",
-    "role": "read"
   },
   {
     "method": "POST",

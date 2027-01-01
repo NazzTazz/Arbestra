@@ -57,7 +57,7 @@ export function usePendingDemolition({
     setPending((p) => p && { ...p, sending: true });
     try {
       const result = await command(request);
-      const gone = result.buildings + result.gardenCells + result.roadCells + result.braziers;
+      const gone = result.buildings + result.gardenCells + result.roadCells + result.accessories;
       notice(gone ? 'Démolition effectuée.' : 'Rien à démolir : ces cibles avaient déjà disparu.');
     } catch (error) {
       notice(error instanceof Error ? error.message : 'Démolition refusée.', 'warning');

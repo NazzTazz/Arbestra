@@ -499,7 +499,7 @@ it('grows nothing on a cleared case, even once built upon then demolished', asyn
         buildings: [{ id: building.buildingId! }],
         gardenCells: [],
         roadCells: [],
-        braziers: [],
+        accessories: [],
       },
       0,
     );

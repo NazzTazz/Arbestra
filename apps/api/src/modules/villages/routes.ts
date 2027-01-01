@@ -12,17 +12,14 @@ import {
   type TerrainEditsRequest,
   type RoadCellsPreviewRequest,
   type RoadCellsRequest,
-  RoadAnchorsConfirmationV2Schema,
-  RoadAnchorsPreviewRequestSchema,
-  RoadAnchorsPreviewSchema,
-  RoadAnchorsRequestSchema,
-  type RoadAnchorsPreviewRequest,
-  type RoadAnchorsRequest,
+  RoadAccessoriesConfirmationV2Schema,
+  RoadAccessoriesRequestSchema,
+  type RoadAccessoriesRequest,
 } from '@arbestra/contracts';
 import { previewRoadCells, roadCellsCommandV2 } from './road-cells.js';
 import { demolitionCommandV2 } from './demolition.js';
 import { terrainEditsCommandV2 } from './terrain-edits.js';
-import { previewRoadAnchors, roadAnchorsCommandV2 } from './road-anchors.js';
+import { roadAccessoriesCommandV2 } from './road-accessories.js';
 import { cancelExpedition, receiveExpedition } from '../science/expeditions.js';
 import { ExpeditionReceiptSchema, type ExpeditionIntent } from '@arbestra/contracts';
 import {
@@ -443,42 +440,27 @@ export async function registerVillageRoutes(
       return reply.serializer(JSON.stringify).send(confirmation);
     },
   );
-  // Road anchors and accessories (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md
-  // §5.1): V2-native, one bounded command per gesture; read-only quote.
+  // Accessories beside the roads (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md
+  // §5.3): V2-native, one bounded command per gesture.
   app.post(
-    '/api/worlds/:worldSlug/villages/:villageId/road-anchors/preview',
-    {
-      schema: {
-        params: VillageParametersSchema,
-        body: RoadAnchorsPreviewRequestSchema,
-        response: { 200: RoadAnchorsPreviewSchema },
-      },
-    },
-    async (request) => {
-      const account = await authenticate(db, request.cookies[config.cookieName]);
-      const { worldSlug, villageId } = request.params as { worldSlug: string; villageId: string };
-      return previewRoadAnchors(db, account.id, worldSlug, villageId, request.body as RoadAnchorsPreviewRequest);
-    },
-  );
-  app.post(
-    '/api/worlds/:worldSlug/villages/:villageId/road-anchors',
+    '/api/worlds/:worldSlug/villages/:villageId/road-accessories',
     {
       schema: {
         params: VillageParametersSchema,
         headers: VillageCommandV2HeadersSchema,
-        body: RoadAnchorsRequestSchema,
-        response: { 200: RoadAnchorsConfirmationV2Schema },
+        body: RoadAccessoriesRequestSchema,
+        response: { 200: RoadAccessoriesConfirmationV2Schema },
       },
     },
     async (request, reply) => {
       const account = await authenticate(db, request.cookies[config.cookieName]);
       const { worldSlug, villageId } = request.params as { worldSlug: string; villageId: string };
-      const confirmation = await roadAnchorsCommandV2(
+      const confirmation = await roadAccessoriesCommandV2(
         db,
         account.id,
         worldSlug,
         villageId,
-        request.body as RoadAnchorsRequest,
+        request.body as RoadAccessoriesRequest,
         Number(request.headers['x-arbestra-generation'] ?? '0'),
       );
       observationCommitted(request);
