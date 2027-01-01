@@ -17,6 +17,7 @@ import {
   StandardMaterial,
   TransformNode,
   Vector3,
+  VertexData,
   type AbstractMesh,
   type AssetContainer,
   type Material,
@@ -35,7 +36,7 @@ import {
   plazaFloor,
   plazaJoinedPieces,
   plazaRecipeRefusal,
-  plazaRoutes,
+  plazaRouteSteps,
   plazaColumns,
   plazaRows,
   plazaTints,
@@ -62,7 +63,7 @@ import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
 import { OracleStatues } from '../src/scene/oracle-statue';
 import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
-import { PlazaStroller, plazaPlace } from '../src/scene/plaza-stroll';
+import { PlazaStroller, plazaCrossings, plazaPlace } from '../src/scene/plaza-stroll';
 import { skyLight } from '../src/scene/sky-light';
 import { brazierMasonry, VillageBraziers } from '../src/scene/village-braziers';
 import { buildWorkerPresentation } from '../src/scene/worker-figure';
@@ -111,6 +112,8 @@ const mark = (name: string, colour: string, alpha: number) => {
   const material = plain(name, colour, alpha);
   material.emissiveColor = Color3.FromHexString(colour);
   material.disableLighting = true;
+  // Flat on the floor, drawn whichever way their triangles turn.
+  material.backFaceCulling = false;
   return material;
 };
 const ground = MeshBuilder.CreateGround('sol', { width: 200, height: 200 }, scene);
@@ -530,24 +533,54 @@ function square(anchor: PlazaAnchor, material: StandardMaterial, inset: number, 
   mesh.parent = overlay;
   return mesh;
 }
+/** What is drawn flat in one colour: every ribbon and disc of an overlay goes into one mesh, so that their
+ * number does not weigh on a change. */
+interface Ink {
+  positions: number[];
+  indices: number[];
+}
+const ink = (): Ink => ({ positions: [], indices: [] });
 /** A flat ribbon along a route. */
-function drawRoute(route: readonly PlazaPoint[]): void {
-  const cut = route.some((point) => blocked.has(tileAt(point) ?? -1)),
-    sides = [-0.035, 0.035].map((offset) =>
-      route.map((point, i) => {
-        const a = route[Math.max(0, i - 1)]!,
-          b = route[Math.min(route.length - 1, i + 1)]!,
-          length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        return new Vector3(
-          (point.x - ((b.y - a.y) / length) * offset) * CELL_UNITS,
-          FLOOR + 0.03,
-          (point.y + ((b.x - a.x) / length) * offset) * CELL_UNITS,
-        );
-      }),
-    ),
-    ribbon = MeshBuilder.CreateRibbon('trajet', { pathArray: sides, sideOrientation: Mesh.DOUBLESIDE }, scene);
-  ribbon.material = cut ? marks.broken : marks.route;
-  ribbon.parent = overlay;
+function drawRoute({ positions, indices }: Ink, route: readonly PlazaPoint[]): void {
+  const first = positions.length / 3;
+  route.forEach((point, i) => {
+    const a = route[Math.max(0, i - 1)]!,
+      b = route[Math.min(route.length - 1, i + 1)]!,
+      length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    for (const offset of [-0.035, 0.035])
+      positions.push(
+        (point.x - ((b.y - a.y) / length) * offset) * CELL_UNITS,
+        FLOOR + 0.03,
+        (point.y + ((b.x - a.x) / length) * offset) * CELL_UNITS,
+      );
+    const at = first + i * 2;
+    if (i) indices.push(at - 2, at - 1, at, at - 1, at + 1, at);
+  });
+}
+function drawDisc({ positions, indices }: Ink, centre: PlazaPoint, radius: number): void {
+  const first = positions.length / 3,
+    rim = 20;
+  positions.push(centre.x * CELL_UNITS, FLOOR + 0.03, centre.y * CELL_UNITS);
+  for (let i = 0; i < rim; i++) {
+    const angle = (i / rim) * Math.PI * 2;
+    positions.push(
+      (centre.x + Math.cos(angle) * radius) * CELL_UNITS,
+      FLOOR + 0.03,
+      (centre.y + Math.sin(angle) * radius) * CELL_UNITS,
+    );
+    indices.push(first, first + 1 + i, first + 1 + ((i + 1) % rim));
+  }
+}
+function drawInk({ positions, indices }: Ink, material: StandardMaterial): void {
+  if (!indices.length) return;
+  const mesh = new Mesh('trajets', scene),
+    data = new VertexData();
+  data.positions = positions;
+  data.indices = indices;
+  data.applyToMesh(mesh);
+  mesh.material = material;
+  mesh.isPickable = false;
+  mesh.parent = overlay;
 }
 /** Out of the square from a side, in the order of its border. */
 const OUTWARDS = [
@@ -560,19 +593,14 @@ const OUTWARDS = [
 const ARRIVAL_OUT = 0.16;
 /** A disc just outside the edge where a road of the trial arrives, and the step from there to its door: along
  * the edge when something stands on the arrival. Red by a side closed from end to end. */
-function drawArrival(arrival: PlazaArrival, index: number): void {
+function drawArrival(whole: Ink, cut: Ink, arrival: PlazaArrival, index: number): void {
   const out = OUTWARDS[arrival.side]!,
     outside = ({ x, y }: PlazaPoint) => ({ x: x + out.x * ARRIVAL_OUT, y: y + out.y * ARRIVAL_OUT }),
     point = plazaArrivalPoint(plaza.size, arrival),
     door = doors[index],
-    from = outside(point),
-    disc = MeshBuilder.CreateDisc('arrivee', { radius: (index === heldArrival ? 0.13 : 0.1) * CELL_UNITS }, scene);
-  disc.rotation.x = Math.PI / 2;
-  disc.position.set(from.x * CELL_UNITS, FLOOR + 0.03, from.y * CELL_UNITS);
-  disc.material = door ? marks.route : marks.broken;
-  disc.isPickable = false;
-  disc.parent = overlay;
-  if (door) drawRoute(door.x === point.x && door.y === point.y ? [from, door] : [from, outside(door), door]);
+    from = outside(point);
+  drawDisc(door ? whole : cut, from, index === heldArrival ? 0.13 : 0.1);
+  if (door) drawRoute(whole, door.x === point.x && door.y === point.y ? [from, door] : [from, outside(door), door]);
 }
 /** The free border, where one comes in: a band along each stretch of it. */
 function drawFreeBorder(): void {
@@ -604,8 +632,15 @@ function drawFreeBorder(): void {
 function drawOverlay(): void {
   overlay.dispose();
   overlay = new TransformNode('calques', scene);
-  if (view.routes) for (const { points } of routes) drawRoute(points);
-  if (view.routes || tool.kind === 'arrival') arrivals.forEach(drawArrival);
+  const whole = ink(),
+    cut = ink();
+  if (view.routes)
+    for (const { points } of routes)
+      drawRoute(points.some((point) => blocked.has(tileAt(point) ?? -1)) ? cut : whole, points);
+  if (view.routes || tool.kind === 'arrival')
+    arrivals.forEach((arrival, index) => drawArrival(whole, cut, arrival, index));
+  drawInk(whole, marks.route);
+  drawInk(cut, marks.broken);
   if (!view.anchors) return;
   plaza.anchors.forEach((anchor, index) =>
     square(anchor, closing.has(index) ? marks.closed : marks.anchor, 0.08, FLOOR + 0.02),
@@ -661,19 +696,66 @@ const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>
   ANCHOR_OVERLAP: 'La place est déjà prise ici.',
   ELEMENT_TOO_LARGE: 'Cet ancrage est trop petit.',
 };
-/** Whether the routes are to be drawn again: once per image, however many pieces a stroke puts down. */
+/** Whether the routes are to be worked out again: once per image, however many pieces a stroke puts down. */
 let waysStale = false;
-function drawWays(): void {
+/** Milliseconds of routes per image: with eight arrivals there are up to thirty-two to work out. */
+const WAYS_BUDGET_MS = 10;
+/** The routes still to come for the square as it is, and those already worked out. */
+let underWay: {
+  steps: Generator<PlazaRoute, void, void>;
+  found: PlazaRoute[];
+  /** What they took so far: in all, over how many images, and in the longest of them. */
+  ms: number;
+  images: number;
+  longest: number;
+  /** What the start took, counted with the first image. */
+  start: number;
+} | null = null;
+let place = nowhere;
+/** The square changed: the villagers know at once where they can walk, and its routes start again. */
+function startWays(): void {
   const started = performance.now();
   waysStale = false;
-  routes = plazaRoutes(plaza, arrivals);
-  const place = plazaPlace(plaza, arrivals, routes);
+  place = plazaPlace(plaza, arrivals);
   ({ doors } = place);
   for (const stroller of strollers) stroller.settle(place);
-  drawOverlay();
-  canvas.dataset.trajetsMs = (performance.now() - started).toFixed(1);
-  canvas.dataset.trajets = String(routes.length);
   canvas.dataset.portes = JSON.stringify(doors);
+  underWay = {
+    steps: plazaRouteSteps(plaza, arrivals),
+    found: [],
+    ms: 0,
+    images: 0,
+    longest: 0,
+    start: performance.now() - started,
+  };
+}
+/** A few routes per image; once all are there, they are drawn and the villagers may take them. */
+function stepWays(): void {
+  if (!underWay) return;
+  const started = performance.now(),
+    { steps, found } = underWay;
+  let done = false;
+  while (!done && performance.now() - started < WAYS_BUDGET_MS) {
+    const step = steps.next();
+    if (step.done) done = true;
+    else found.push(step.value);
+  }
+  if (done) {
+    routes = found;
+    place.crossings = plazaCrossings(routes);
+    drawOverlay();
+  }
+  const spent = performance.now() - started + underWay.start;
+  underWay.start = 0;
+  underWay.ms += spent;
+  underWay.images++;
+  underWay.longest = Math.max(underWay.longest, spent);
+  if (!done) return;
+  canvas.dataset.trajetsMs = underWay.ms.toFixed(1);
+  canvas.dataset.trajetsImages = String(underWay.images);
+  canvas.dataset.trajetsImageMs = underWay.longest.toFixed(1);
+  canvas.dataset.trajets = String(routes.length);
+  underWay = null;
 }
 function show(refusal = ''): void {
   const started = performance.now();
@@ -1200,7 +1282,8 @@ show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();
   if (floorStale) drawFloor();
-  if (waysStale) drawWays();
+  if (waysStale) startWays();
+  stepWays();
   fires.animate(now, view.night, 1);
   for (const walker of walkers) walk(walker, Math.min(0.1, engine.getDeltaTime() / 1000));
 });

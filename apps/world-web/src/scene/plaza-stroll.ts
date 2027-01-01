@@ -43,8 +43,17 @@ export interface PlazaPlace {
   views: readonly Halt[];
   /** Where one comes in and leaves, per arrival: null by a closed side. */
   doors: ReadonlyArray<PlazaPoint | null>;
+  /** Given at once, or set when the routes are worked out: until then, nobody only walks through. */
   crossings: readonly PlazaCrossing[];
 }
+/** The routes of `plazaRoutes` as villagers take them: a way with no way back is walked both ways. */
+export const plazaCrossings = (routes: readonly PlazaRoute[]): PlazaCrossing[] =>
+  routes.flatMap(({ from, to, points }) => [
+    { from, to, route: points },
+    ...(routes.some((back) => back.from === to && back.to === from)
+      ? []
+      : [{ from: to, to: from, route: points.toReversed() }]),
+  ]);
 
 const centreOf = ({ size }: PlazaGround, index: number): PlazaPoint => {
   const columns = plazaColumns(size);
@@ -55,7 +64,7 @@ const centreOf = ({ size }: PlazaGround, index: number): PlazaPoint => {
 };
 const apart = (a: PlazaPoint, b: PlazaPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** `routes` are those of `plazaRoutes` for the same arrivals: a way with no way back is walked both ways. */
+/** `routes` are those of `plazaRoutes` for the same arrivals. */
 export function plazaPlace(
   recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
   arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
@@ -76,13 +85,14 @@ export function plazaPlace(
     const near = water.find(({ at, reach }) => apart(at, point) < reach);
     if (near) views.push({ point, sight: near.at });
   });
-  const crossings = routes.flatMap(({ from, to, points }) => [
-    { from, to, route: points },
-    ...(routes.some((back) => back.from === to && back.to === from)
-      ? []
-      : [{ from: to, to: from, route: points.toReversed() }]),
-  ]);
-  return { ground, seats: plazaSeats(recipe, ground), halts, views, doors: plazaDoors(recipe, arrivals), crossings };
+  return {
+    ground,
+    seats: plazaSeats(recipe, ground),
+    halts,
+    views,
+    doors: plazaDoors(recipe, arrivals),
+    crossings: plazaCrossings(routes),
+  };
 }
 
 /** Whether one can walk straight from a point to another. */

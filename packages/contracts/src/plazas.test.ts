@@ -18,6 +18,7 @@ import {
   plazaSeats,
   plazaRecipeRefusal,
   plazaRoutes,
+  plazaRouteSteps,
   plazaTints,
   type PlazaAnchor,
   type PlazaAnchorSpan,
@@ -238,6 +239,11 @@ describe('squares', () => {
       if (seen.has(`${to}>${from}`)) expect((arrivals[from]!.side + 2) % 4).toBe(arrivals[to]!.side);
       expect(points.length).toBeGreaterThan(1);
     }
+    // One at a time, for an editor that spreads them over several images: the same ways, in the same order.
+    const steps = plazaRouteSteps(recipe(LONG, ...anchors), arrivals),
+      first = steps.next().value;
+    expect(first).toEqual(routes[0]);
+    expect([first, ...steps]).toEqual(routes);
   });
 
   it('counts the seats one can reach, and what else the square offers', () => {

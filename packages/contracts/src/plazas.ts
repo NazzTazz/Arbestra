@@ -530,10 +530,16 @@ export interface PlazaRoute {
  * next side is one line, walked both ways. Each way is worked out as if it went towards +x, so a symmetrical
  * square gets symmetrical routes.
  * The anchors that close the way are left out: a route then runs into them. */
-export function plazaRoutes(
+export const plazaRoutes = (
   recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
   arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
-): PlazaRoute[] {
+): PlazaRoute[] => [...plazaRouteSteps(recipe, arrivals)];
+/** The ways of `plazaRoutes`, each worked out when it is asked for: an editor spreads them over several images,
+ * and drops the rest when the square changes first. */
+export function* plazaRouteSteps(
+  recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
+  arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
+): Generator<PlazaRoute, void, void> {
   const { size } = recipe,
     blockers = new Set(plazaBlockers(recipe)),
     covered = recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
@@ -547,22 +553,20 @@ export function plazaRoutes(
         frame = (frames[heading] ??= frameOf(size, covered, heading)),
         seen = (door: number) => turned(doors[door]!, 4 - heading);
       return { from, to, points: wayIn(frame, seen(from), seen(to)).map((point) => turned(point, heading)) };
-    },
-    routes: PlazaRoute[] = [];
+    };
   for (let a = 0; a < sides.length; a++)
     for (let b = a + 1; b < sides.length; b++) {
       const quarters = (sides[b]! - sides[a]! + 4) % 4;
       if (!quarters || !doors[a] || !doors[b]) continue;
       if (quarters === 2) {
         const there = way(a, b);
-        routes.push(there);
+        yield there;
         // Straight, the way back is the same line.
-        if (there.points.length > 2) routes.push(way(b, a));
+        if (there.points.length > 2) yield way(b, a);
       }
       // Worked out as the turn to the right.
-      else routes.push(quarters === 1 ? way(a, b) : way(b, a));
+      else yield quarters === 1 ? way(a, b) : way(b, a);
     }
-  return routes;
 }
 
 /** Where villagers walk in a square: every tile within reach of its border, all anchors counted as full. */
