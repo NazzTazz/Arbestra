@@ -56,9 +56,9 @@ import {
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
 import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
+import { PlazaStroller, plazaPlace } from '../src/scene/plaza-stroll';
 import { brazierMasonry, VillageBraziers } from '../src/scene/village-braziers';
 import { buildWorkerPresentation } from '../src/scene/worker-figure';
-import { newPose, walkPose } from '../src/scene/worker-gestures';
 import { CELL_UNITS, WorldSpace } from '../src/scene/world-space';
 import '../src/styles.css';
 import { Hud } from '../src/ui/Hud';
@@ -270,8 +270,7 @@ const renderer = new InfrastructureRenderer(scene),
 const stage = new TransformNode('place', scene);
 let overlay = new TransformNode('calques', scene),
   blocked: ReadonlySet<number> = new Set(),
-  routes: PlazaPoint[][] = [],
-  ways: Way[] = [];
+  routes: PlazaPoint[][] = [];
 const reds = new Map<Material, StandardMaterial>();
 const reddened = (material: Material | null) => {
   if (!(material instanceof StandardMaterial)) return material;
@@ -492,26 +491,14 @@ function tileAt(point: PlazaPoint): number | null {
   return column < 0 || row < 0 || column >= columns || row >= plazaRows(plaza.size) ? null : row * columns + column;
 }
 
-/** From an entrance to another, in the order of `plazaEntrances`; to none when a visit turns back. */
-interface Way {
-  from: number;
-  to: number | null;
-  route: PlazaPoint[];
-}
 interface Walker {
   body: Mesh;
   limbs: TransformNode[];
   waist: TransformNode;
-  /** The way taken, and how many were walked: the next one follows. */
-  way: Way | null;
-  trips: number;
-  /** Distance along the route (cells), and the way it goes. */
-  along: number;
-  heading: 1 | -1;
-  stride: number;
-  speed: number;
+  stroll: PlazaStroller;
 }
-const pose = newPose();
+const strollers: PlazaStroller[] = [],
+  nowhere = plazaPlace(plaza);
 const walkers: Walker[] = [0, 1, 2, 3, 4, 5].map((i) => {
   const body = buildWorkerPresentation(scene, 1),
     named = (suffix: string) => body.getDescendants().filter((node) => node.name.endsWith(suffix)) as TransformNode[];
@@ -523,70 +510,21 @@ const walkers: Walker[] = [0, 1, 2, 3, 4, 5].map((i) => {
     body,
     limbs: [...named('-arm'), ...named('-leg')],
     waist: named('-waist')[0]!,
-    way: null,
-    trips: i,
-    along: 0.4 * i,
-    heading: 1,
-    stride: i,
-    speed: 0.3 + 0.03 * i,
+    stroll: (strollers[i] = new PlazaStroller(nowhere, strollers, i, 0.3 + 0.02 * i)),
   };
 });
 const soles = walkers[0]!.body.getHierarchyBoundingVectors(true).min.y;
-function pointOn(route: readonly PlazaPoint[], along: number): { point: PlazaPoint; dx: number; dy: number } | null {
-  let left = along;
-  for (let i = 1; i < route.length; i++) {
-    const a = route[i - 1]!,
-      b = route[i]!,
-      length = Math.hypot(b.x - a.x, b.y - a.y);
-    if (left <= length && left >= 0) {
-      const t = length ? left / length : 0;
-      return {
-        point: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t },
-        dx: (b.x - a.x) / (length || 1),
-        dy: (b.y - a.y) / (length || 1),
-      };
-    }
-    left -= length;
-  }
-  return null;
-}
-/** From one entrance to another, straight on or turning; whoever meets a closing accessory turns around. */
-function walk(walker: Walker, seconds: number): void {
-  if (!walker.way) return;
-  const { route, from, to } = walker.way;
-  const next = walker.along + walker.heading * walker.speed * seconds,
-    here = pointOn(route, next);
-  if (!here) {
-    // A park with one entrance: out again by where they came in.
-    if (to === null && walker.heading === 1) {
-      walker.heading = -1;
-      return;
-    }
-    // In again by the same entrance, towards another one each time.
-    const entrance = walker.heading === 1 ? to : from,
-      next = ways.filter((way) => way.from === entrance);
-    walker.way = next[walker.trips++ % next.length] ?? null;
-    walker.along = 0;
-    walker.heading = 1;
-    return;
-  }
-  const ahead = pointOn(route, next + walker.heading * 0.14);
-  if (ahead && blocked.has(tileAt(ahead.point) ?? -1)) {
-    // Caught inside it, when it was put down on them: start again from the entrance.
-    if (blocked.has(tileAt(here.point) ?? -1)) walker.along = 0;
-    walker.heading = walker.heading === 1 ? -1 : 1;
-    return;
-  }
-  walker.along = next;
-  const { point, dx, dy } = here,
-    side = 0.045 * walker.heading;
-  walker.body.position.set((point.x + dy * side) * CELL_UNITS, FLOOR - soles, (point.y - dx * side) * CELL_UNITS);
+/** They stroll, sit down and leave (plaza-stroll.ts). Seated, their hips rest on the bench. */
+function walk({ body, limbs, waist, stroll }: Walker, seconds: number): void {
+  stroll.update(seconds);
+  body.setEnabled(stroll.visible);
+  if (!stroll.visible) return;
+  const { pose } = stroll;
+  body.position.set(stroll.x * CELL_UNITS, FLOOR - soles + 0.03 * stroll.seated, stroll.y * CELL_UNITS);
   // The portrait faces −z.
-  walker.body.rotation.y = Math.atan2(dx * walker.heading, dy * walker.heading) + Math.PI;
-  walker.stride += walker.speed * seconds * CELL_UNITS * 6.3;
-  walkPose(walker.stride, false, pose);
-  [pose.bL, pose.bR, pose.jL, pose.jR].forEach((angle, i) => (walker.limbs[i]!.rotation.x = angle));
-  walker.waist.rotation.x = pose.buste;
+  body.rotation.y = stroll.angle + pose.yaw + Math.PI;
+  [pose.bL, pose.bR, pose.jL, pose.jR].forEach((angle, i) => (limbs[i]!.rotation.x = angle));
+  waist.rotation.x = pose.buste;
 }
 const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>>, string>> = {
   ANCHOR_OUTSIDE: 'Cela dépasse de la place.',
@@ -600,20 +538,15 @@ function drawWays(closing: ReadonlySet<number>): void {
   waysStale = null;
   routes = plazaRoutes(plaza);
   const sides = [0, 1, 2, 3];
-  ways = [
-    ...sides.map((h) => ({ from: (h + 3) % 4, to: (h + 1) % 4, route: routes[h]! })),
-    ...sides.map((h) => ({ from: (h + 3) % 4, to: h, route: routes[h + 4]! })),
-    ...sides.map((h) => ({ from: h, to: (h + 3) % 4, route: routes[h + 4]!.toReversed() })),
-    ...routes.slice(8).map((route) => ({ from: plazaOpenEntrances(plaza).indexOf(true), to: null, route })),
-  ].filter(({ route }) => route.length);
-  walkers.forEach((walker, i) => {
-    const same = ways.find(({ from, to }) => from === walker.way?.from && to === walker.way.to);
-    walker.way = same ?? ways[(i * 2) % ways.length] ?? null;
-    if (!same) {
-      walker.along = 0.4 * i;
-      walker.heading = 1;
-    }
-  });
+  const place = plazaPlace(
+    plaza,
+    [
+      ...sides.map((h) => ({ from: (h + 3) % 4, to: (h + 1) % 4, route: routes[h]! })),
+      ...sides.map((h) => ({ from: (h + 3) % 4, to: h, route: routes[h + 4]! })),
+      ...sides.map((h) => ({ from: h, to: (h + 3) % 4, route: routes[h + 4]!.toReversed() })),
+    ].filter(({ route }) => route.length),
+  );
+  for (const stroller of strollers) stroller.settle(place);
   drawOverlay(closing);
   canvas.dataset.trajetsMs = (performance.now() - started).toFixed(1);
 }

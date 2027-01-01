@@ -224,7 +224,7 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 
 - il reste **au moins une entrée**, et toutes celles qui restent ouvertes sont reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
 - **validé** : l'accessoire qui ferme le passage devient **rouge**, comme une démolition. C'est le premier, dans l'ordre de pose, qui coupe les entrées ;
-- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place et, **depuis le 1er janvier 2027 à sa demande**, quatre virages entre entrées voisines, courbées dès qu'un ancrage est sur leur chemin. Une entrée fermée n'a pas de trajet ; dans un parc à une seule entrée, ils vont près du centre et ressortent. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
+- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place et, **depuis le 1er janvier 2027 à sa demande**, quatre virages entre entrées voisines, courbées dès qu'un ancrage est sur leur chemin. Une entrée fermée n'a pas de trajet. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
 - **proposé** : l'atelier laisse dessiner une place fermée, avec ses accessoires en rouge, mais le serveur refuse de l'enregistrer ou de la poser.
 
 ### 6.2 bis Atelier des places
@@ -258,7 +258,9 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 
 - **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable (montants **ouverts**, O5), au moins égal à celui de la surface de route équivalente.
 - **Proposé** : le prix est la somme du sol et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
-- **Effet** : aucun dans cette tranche. Le bonheur viendra plus tard.
+- **Effet** : aucun dans cette tranche. La bonne humeur viendra plus tard ([ticket 101](https://github.com/NazzTazz/Arbestra/issues/101)).
+- **Vie de la place** (demande de Tristan, 1er janvier 2027) : les villageois y flânent, s'arrêtent devant l'eau et s'assoient sur les bancs, deux par banc. Certains ne font que traverser. Un banc dont l'avant est bouché ne sert à personne.
+- **Lien prévu avec la bonne humeur** : `plazaAmenities(recette)` donne les assises accessibles, la surface où marcher et le nombre de chaque élément. Le serveur la lira depuis la recette. Ce qu'une place rapporte reste **ouvert**, et ne dépendra jamais des villageois vus à l'écran : ils sont de l'affichage.
 
 ### 6.5 Ce qui se fait maintenant, ce qui vient après
 

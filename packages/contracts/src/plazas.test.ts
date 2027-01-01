@@ -10,7 +10,9 @@ import {
   plazaEntrances,
   plazaFloor,
   plazaJoinedPieces,
+  plazaAmenities,
   plazaOpenEntrances,
+  plazaSeats,
   plazaRecipeRefusal,
   plazaRoutes,
   plazaTints,
@@ -120,24 +122,47 @@ describe('squares', () => {
     );
   });
 
-  it('visits a park and comes no further than its heart', () => {
-    for (const [size, closed, from] of [
-      [SQUARE, [put('bush-cube', 5, 0), put('bush-cube', 11, 6), put('bush-cube', 6, 11)], { x: -1.5, y: 0 }],
-      [LONG, [put('bush-cube', 0, 9), put('bush-cube', 35, 9), put('bush-cube', 17, 19)], { x: 0, y: -2.5 }],
-    ] as const) {
-      const bare = plazaRoutes(recipe(size, ...closed));
-      expect(bare.map((route) => route.length > 0)).toEqual([...Array<boolean>(8).fill(false), true]);
-      expect(bare[8]![0]).toEqual(from);
-      expect(Math.hypot(bare[8]!.at(-1)!.x, bare[8]!.at(-1)!.y)).toBeLessThan(0.2);
-      const fountain = put('fountain', size.width * 2 - 2, size.depth * 2 - 2),
-        covered = [...closed, fountain].flatMap((anchor) => plazaAnchorTiles(size, anchor)),
-        visit = plazaRoutes(recipe(size, ...closed, fountain))[8]!;
-      for (const point of visit) expect(plazaClearance(size, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
-      expect(Math.hypot(visit.at(-1)!.x, visit.at(-1)!.y)).toBeLessThan(1);
-    }
-    // Two entrances left: a crossing both ways, and nothing towards the closed ones.
-    const passage = plazaRoutes(recipe(SQUARE, put('bush-cube', 5, 0), put('bush-cube', 6, 11)));
-    expect(passage.map((route) => route.length > 0)).toEqual([true, false, true, false, false, false, false, false]);
+  it('draws nothing towards a closed entrance', () => {
+    const closed = [put('bush-cube', 5, 0), put('bush-cube', 6, 11)];
+    // A crossing both ways between the two left; none at all in a park with one entrance.
+    expect(plazaRoutes(recipe(SQUARE, ...closed)).map((route) => route.length > 0)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(plazaRoutes(recipe(SQUARE, ...closed, put('bush-cube', 11, 6))).flat()).toEqual([]);
+  });
+
+  it('counts the seats one can reach, and what else the square offers', () => {
+    const bench = (column: number, row: number, quarterTurns: number): PlazaAnchor => ({
+        column,
+        row,
+        span: 2,
+        element: { kind: 'bench', quarterTurns },
+      }),
+      facingEast = bench(2, 5, 0);
+    expect(plazaAmenities(recipe(SQUARE))).toEqual({ seats: 0, strollCells: 9, elements: {} });
+    expect(plazaAmenities(recipe(SQUARE, facingEast, put('fountain', 5, 4)))).toEqual({
+      seats: 2,
+      strollCells: 9 - 4 / 16 - 1,
+      elements: { bench: 1, fountain: 1 },
+    });
+    const [seat] = plazaSeats(recipe(SQUARE, facingEast));
+    // One sits at the back of the anchor, looks east and comes from there.
+    expect(seat!.x).toBeLessThan(seat!.stand.x);
+    expect(seat!.stand.x).toBeLessThan(seat!.front.x);
+    expect(plazaSeats(recipe(SQUARE, bench(2, 5, 1)))[0]!.front.y).toBeGreaterThan(0.25);
+    // Turned to the hedge, to the edge of the square, or shut in: nobody sits there.
+    expect(plazaSeats(recipe(SQUARE, facingEast, put('bush-cube', 4, 5), put('bush-cube', 4, 6)))).toEqual([]);
+    expect(plazaSeats(recipe(SQUARE, bench(0, 2, 2)))).toEqual([]);
+    const fence = [3, 4, 5, 6, 7, 8].flatMap((i) => [put('bush-cube', 7, i), put('bush-cube', 0, i)]),
+      ends = [1, 2, 3, 4, 5, 6].flatMap((i) => [put('bush-cube', i, 3), put('bush-cube', i, 8)]);
+    expect(plazaSeats(recipe(SQUARE, facingEast, ...fence, ...ends))).toEqual([]);
   });
 
   it('opens the square again once every blocker is taken away, whatever the filling', () => {

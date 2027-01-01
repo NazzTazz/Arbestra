@@ -11,8 +11,7 @@ import { ROAD_CELL_SURFACES } from './road-cells.js';
  *
  * The author puts anchors anywhere. The middle cell of each side is an entrance,
  * closed by what stands in it; one at least stays open, and villagers must be
- * able to walk between all those that do. An anchor
- * counts as full even when empty: whoever takes a shared square may fill it
+ * able to walk between all those that do. An anchor counts as full even when empty: whoever takes a shared square may fill it
  * without ever closing it. */
 /** Cells along x and y. Odd sides only, so that each one has a middle cell for its entrance; the long side
  * lies along x, and the square is turned when it is put down. */
@@ -264,7 +263,7 @@ function turned({ x, y }: PlazaPoint, quarterTurns: number): PlazaPoint {
 }
 /** How villagers cross the square, in cells from its centre: towards +x, +y, −x, then −y;
  * then how they turn to the entrance on their right, in the same order. A turn is walked both ways.
- * A way from or to a closed entrance is empty. With a single entrance, a ninth one goes as near the centre as it can.
+ * A way from or to a closed entrance is empty.
  * Straight lines, bent only around the anchors in their way. Both sides of an obstacle
  * are often as short: everyone then keeps to their right. Each way is worked out as if it went
  * towards +x, so a symmetrical square gets symmetrical routes.
@@ -280,32 +279,12 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     tileOf = ({ x, y }: PlazaPoint, { width, depth }: Extent) =>
       Math.floor((y + depth / 2) * PLAZA_TILES_PER_CELL) * width * PLAZA_TILES_PER_CELL +
       Math.floor((x + width / 2) * PLAZA_TILES_PER_CELL);
-  /** Where a visit ends: the free tile nearest to the centre, with some room around it when there is one. */
-  const heartOf = (cover: Cover, from: number): number => {
-    let heart = from,
-      least = Infinity;
-    reachedFrom(cover, from).forEach((reached, index) => {
-      if (!reached) return;
-      const point = centre(index, cover.size),
-        far = Math.hypot(point.x, point.y) + (awayFromTiles(point, cover).distance < 0.2 ? cover.size.width : 0);
-      if (far >= least - 1e-9) return;
-      least = far;
-      heart = index;
-    });
-    return heart;
-  };
-  const across = (cover: Cover, way: 'across' | 'turn' | 'visit'): PlazaPoint[] => {
+  const across = (cover: Cover, way: 'across' | 'turn'): PlazaPoint[] => {
     const { width, depth } = cover.size,
       start = { x: -width / 2, y: 0 },
       entrances = plazaEntrances(cover.size).map((entrance) => entrance.filter((each) => !cover.tiles[each])),
-      goal = way === 'visit' ? [heartOf(cover, entrances[3]![0]!)] : entrances[way === 'turn' ? 0 : 1]!,
-      ends = new Set(goal),
-      end =
-        way === 'visit'
-          ? centre(goal[0]!, cover.size)
-          : way === 'turn'
-            ? { x: 0, y: -depth / 2 }
-            : { x: width / 2, y: 0 },
+      ends = new Set(entrances[way === 'turn' ? 0 : 1]),
+      end = way === 'turn' ? { x: 0, y: -depth / 2 } : { x: width / 2, y: 0 },
       [dx, dy] = [end.x - start.x, end.y - start.y],
       straight = Math.hypot(dx, dy),
       /** How far a point stands to the left of the straight line, in cells. */
@@ -374,8 +353,7 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     return points;
   };
   const open = openIn(coverOf(size, covered)),
-    alone = open.filter(Boolean).length === 1,
-    headed = (way: 'across' | 'turn' | 'visit', heading: number) => {
+    headed = (way: 'across' | 'turn', heading: number) => {
       // The rectangle as seen by someone who goes towards +x.
       const seen = heading % 2 ? { width: size.depth, depth: size.width } : size,
         cover = coverOf(
@@ -390,8 +368,105 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
   return [
     ...sides.map((h) => (open[from(h)] && open[(h + 1) % 4] ? headed('across', h) : [])),
     ...sides.map((h) => (open[from(h)] && open[h] ? headed('turn', h) : [])),
-    ...sides.flatMap((h) => (alone && open[from(h)] ? [headed('visit', h)] : [])),
   ];
+}
+
+/** Where villagers walk in a square: every tile within reach of an open entrance, all anchors counted as full. */
+export interface PlazaGround {
+  size: PlazaSize;
+  /** In the order of `plazaEntrances`. */
+  open: boolean[];
+  /** 1 on each tile within reach. */
+  reached: Uint8Array;
+  tileAt(point: PlazaPoint): number;
+  /** As `plazaClearance`. */
+  clearance(point: PlazaPoint): number;
+}
+export function plazaGround({ size, anchors }: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaGround {
+  const cover = coverOf(
+      size,
+      anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor)),
+    ),
+    open = openIn(cover),
+    reached = new Uint8Array(cover.tiles.length);
+  plazaEntrances(size).forEach((entrance, side) => {
+    if (open[side] && !reached[entrance[1]!])
+      reachedFrom(cover, entrance[1]!).forEach((each, index) => {
+        if (each) reached[index] = 1;
+      });
+  });
+  return {
+    size,
+    open,
+    reached,
+    tileAt: ({ x, y }) =>
+      Math.floor((y + size.depth / 2) * PLAZA_TILES_PER_CELL) * cover.columns +
+      Math.floor((x + size.width / 2) * PLAZA_TILES_PER_CELL),
+    clearance: (point) => awayFromTiles(point, cover).distance,
+  };
+}
+
+/** One place on a bench, in cells from the centre of the square. */
+export interface PlazaSeat extends PlazaPoint {
+  /** Where whoever sits there looks. */
+  quarterTurns: number;
+  /** Where they stand before they sit down, and where they come from, off the anchor. */
+  stand: PlazaPoint;
+  front: PlazaPoint;
+}
+/** Of a bench that faces +x, from the centre of its anchor: how far back one sits, how far the two are from its
+ * middle, and where they stand first (`mobilier.py`, 2.5 units a cell). */
+const SEAT_BACK = 0.17,
+  SEAT_ASIDE = 0.076,
+  SEAT_STAND = 0.03;
+/** The seats one can reach: two per bench, none when its front is blocked. */
+export function plazaSeats(
+  recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
+  ground: PlazaGround = plazaGround(recipe),
+): PlazaSeat[] {
+  return recipe.anchors.flatMap((anchor) => {
+    const { element } = anchor;
+    if (element?.kind !== 'bench') return [];
+    const middle = plazaAnchorPosition(recipe.size, anchor),
+      from = (x: number, y: number): PlazaPoint => {
+        const point = turned({ x, y }, element.quarterTurns);
+        return { x: middle.x + point.x, y: middle.y + point.y };
+      },
+      away = (anchor.span + 1) / 2 / PLAZA_TILES_PER_CELL;
+    return [-SEAT_ASIDE, SEAT_ASIDE].flatMap((aside) => {
+      const front = from(away, aside);
+      if (
+        Math.abs(front.x) >= recipe.size.width / 2 ||
+        Math.abs(front.y) >= recipe.size.depth / 2 ||
+        !ground.reached[ground.tileAt(front)] ||
+        ground.clearance(front) < PLAZA_WALKER_RADIUS
+      )
+        return [];
+      return [
+        { ...from(-SEAT_BACK, aside), quarterTurns: element.quarterTurns, stand: from(SEAT_STAND, aside), front },
+      ];
+    });
+  });
+}
+
+/** What a square offers to those who spend time in it: the input of the good mood to come (ticket 101), which alone
+ * will say what it is worth. Read from the recipe, on the server too: never from who is seen sitting there. */
+export interface PlazaAmenities {
+  /** Seats one can reach. */
+  seats: number;
+  /** Cells one can walk on. */
+  strollCells: number;
+  elements: Partial<Record<PlazaElementKind, number>>;
+}
+export function plazaAmenities(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaAmenities {
+  const ground = plazaGround(recipe),
+    elements: PlazaAmenities['elements'] = {};
+  for (const { element } of recipe.anchors) if (element) elements[element.kind] = (elements[element.kind] ?? 0) + 1;
+  return {
+    seats: plazaSeats(recipe, ground).length,
+    strollCells: ground.reached.reduce((sum, each) => sum + each, 0) / PLAZA_TILES_PER_CELL ** 2,
+    elements,
+  };
 }
 
 export type PlazaRefusalCode =
