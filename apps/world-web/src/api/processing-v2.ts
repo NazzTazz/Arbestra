@@ -25,7 +25,7 @@ import {
 } from '@arbestra/contracts';
 import type { TimedVillageState } from './client';
 import { SyncV2HttpError, SyncV2Transport } from './sync-v2-transport';
-import { SyncV2SessionExpired } from './sync-v2-session';
+import { SyncV2Outdated, SyncV2SessionExpired } from './sync-v2-session';
 import { SpacedRetry } from './reconnect';
 import { serverClock } from './server-clock';
 import { adoptInitialSyncV2, SYNC_V2_VILLAGE_INCLUDE } from './sync-v2-initial';
@@ -248,10 +248,13 @@ export function scopeTooLargeMessage(retryInMs: number): string {
 /** One V2 transport per mounted village. When it cannot start (`unavailable`),
  * it tries again at a spaced cadence, and `retry` tries at once: the caller
  * shows the player a connection screen meanwhile, the game falls back on
- * nothing else. */
+ * nothing else. `outdated`: the page must be reloaded; the village stays as it
+ * is and its gestures still leave. */
 export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onState, onExpired, onNotice }: Options) {
   const [status, setStatus] = useState<ProcessingV2Status>('off');
   const [villageReady, setVillageReady] = useState(false);
+  // Final until the page is reloaded: the server runs another version than this page.
+  const [outdated, setOutdated] = useState(false);
   const [orders, setOrders] = useState<ProcessingOrder[]>([]);
   // Null until the private stream is loaded: the receipts of the player's commands.
   const [expeditionReceipts, setExpeditionReceipts] = useState<ExpeditionReceipt[] | null>(null);
@@ -363,6 +366,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
     };
     const handlers = {
       expired: () => expired.current(),
+      outdated: () => setOutdated(true),
       onScopeTooLarge: (retryInMs: number | null) => {
         if (retryInMs !== null) notice.current?.(scopeTooLargeMessage(retryInMs));
       },
@@ -445,7 +449,9 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
             expired.current();
           } else {
             setStatus('unavailable');
-            retrying.failed(error instanceof SyncV2HttpError ? error.retryAfterMs : 0);
+            // Another version of the server: trying again cannot help, only a reload.
+            if (!(error instanceof SyncV2Outdated))
+              retrying.failed(error instanceof SyncV2HttpError ? error.retryAfterMs : 0);
           }
           return;
         }
@@ -594,6 +600,7 @@ export function useVillageSyncV2({ worldSlug, worldId, villageId, enabled, onSta
   const desirePaths = useCallback(() => desireOf.current(), []);
   return {
     status,
+    outdated,
     villageReady,
     orders,
     expeditionReceipts,

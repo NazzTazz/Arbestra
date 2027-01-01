@@ -82,6 +82,13 @@ export class SyncV2ResyncRequired extends Error {
     super('SYNC_V2_RESYNC_REQUIRED');
   }
 }
+/** The server runs another version than this page, which cannot read its
+ * snapshots: only a reload helps. The message is shown to the player as is. */
+export class SyncV2Outdated extends Error {
+  constructor() {
+    super('Une nouvelle version d’Arbestra est disponible. Rechargez la page.');
+  }
+}
 export class SyncV2SessionExpired extends Error {
   constructor() {
     super('SYNC_V2_SESSION_EXPIRED');

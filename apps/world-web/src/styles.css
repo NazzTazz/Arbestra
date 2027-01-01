@@ -1891,6 +1891,36 @@ button {
 .measure-campaign [role='alert'] {
   color: #f0c883;
 }
+.outdated-banner {
+  position: fixed;
+  z-index: 92;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 10px 12px 10px 16px;
+  color: #fff5dc;
+  background: #152331f2;
+  border: 1px solid #d1b57b;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+.outdated-banner button {
+  flex: none;
+  padding: 8px 16px;
+  color: #152331;
+  background: #e6cb92;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
 .measure-campaign-banner {
   position: fixed;
   z-index: 70;

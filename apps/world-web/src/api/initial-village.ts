@@ -2,7 +2,7 @@ import type { TimedVillageState } from './client';
 import { reconnectDelayMs } from './reconnect';
 import { initialSyncV2Read } from './sync-v2-initial';
 import { SyncV2HttpError } from './sync-v2-transport';
-import { SyncV2SessionExpired } from './sync-v2-session';
+import { SyncV2Outdated, SyncV2SessionExpired } from './sync-v2-session';
 import { addressedWorld } from './world-address';
 
 export const requestedWorldSlug = addressedWorld ?? import.meta.env.VITE_DEFAULT_WORLD_SLUG ?? 'aube';
@@ -14,17 +14,23 @@ let initial: Promise<TimedVillageState> | undefined;
 // The first state of the village comes from V2 alone. A busy or failing server
 // is retried behind the loading screen with a capped back-off (a presentation
 // that is still being captured is shared by the retry instead of queued
-// again). Two answers are final and end the sequence at once:
+// again). Three answers are final and end the sequence at once:
 // - an expired session (401) rejects with `SyncV2SessionExpired`: the game goes
 //   straight to its login screen;
 // - no village or no world (404) rejects with the `SyncV2HttpError`: the player
-//   reads the server's refusal, retrying cannot change it.
+//   reads the server's refusal, retrying cannot change it;
+// - a server of another version than the page rejects with `SyncV2Outdated`: the
+//   player is told to reload.
 async function retriedSyncV2Read(worldSlug: string, attempts: number): Promise<TimedVillageState> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await initialSyncV2Read(worldSlug);
     } catch (error: unknown) {
-      if (error instanceof SyncV2SessionExpired || (error instanceof SyncV2HttpError && error.status === 404))
+      if (
+        error instanceof SyncV2SessionExpired ||
+        error instanceof SyncV2Outdated ||
+        (error instanceof SyncV2HttpError && error.status === 404)
+      )
         throw error;
       if (attempt >= attempts) throw error;
       await new Promise((resolve) =>
