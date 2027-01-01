@@ -99,7 +99,7 @@ La récolte d'un jardin rejoint le rendement de la coupe, hors trajet.
 **Ce n'est pas un simple `UPDATE` du catalogue.** La production est calculée à la lecture, depuis `production_updated_at`, avec le taux courant : changer le taux seul réécrirait aussi les heures déjà écoulées. Dans une seule transaction, API et worker arrêtés :
 
 1. solder chaque ligne de `garden_plots` à l'ancien taux et à l'ancienne capacité, jusqu'à une borne commune ;
-2. verser au stock `carrot` du village la part au-dessus de 60 (P2), et laisser 60 dans la parcelle, reste à zéro ;
+2. verser au stock `carrot` du village la part au-dessus de 60 (P2), et laisser 60 dans la parcelle, reste à zéro ; inscrire ce versement au [registre des ressources](SPEC-REGISTRE-RESSOURCES-2027-01-01.md) (§5.5, motif `garden-overflow`) ;
 3. passer le catalogue à 6 et 60.
 
 Les récoltes en cours gardent leur `reserved_carrots`. Le remplissage initial d'un nouveau jardin vaut un tiers de la capacité lue au catalogue : il passe de 200 à 20 sans changer le code.

@@ -164,7 +164,7 @@ L'alliance est l'endroit où ces profils se rencontrent.
 
 Précisions :
 
-- **C1** reprend le §6 de la [refonte navigation et économie](SPEC-REFONTE-NAVIGATION-ECONOMIE.md). Les détenteurs livrés sont le village et l'Oracle ; l'entrepôt s'ajoutera plus tard sans changer le journal. L'abstraction `processes` du même §6 n'est pas un préalable.
+- **C1** : voir la [spec du registre](SPEC-REGISTRE-RESSOURCES-2027-01-01.md) (proposée), qui remplace le §6 de la [refonte navigation et économie](SPEC-REFONTE-NAVIGATION-ECONOMIE.md). Les détenteurs livrés sont le village et l'Oracle ; l'entrepôt s'ajoutera plus tard par une petite migration. L'abstraction `processes` du même §6 n'est pas un préalable.
 - **C2** se fait avant d'ajouter la première nouvelle activité, pas après.
 - **C4** garde la règle actuelle : entre deux villages, le serveur calcule un trajet exact.
 - **C5** ne doit pas supposer que tout lien est amical : un grief en est un aussi ([étude karma](ETUDE-KARMA-VOISINAGE.md)).
