@@ -109,6 +109,7 @@ describe('road accessories', () => {
     expect(roadAccessoriesPrice('bench', 3)).toEqual({ stone: 0, wood: 0, timber: 6, 'cut-stone': 3 });
     expect(PLAZA_ELEMENT_PRICES.well).toMatchObject({ timber: 4, 'cut-stone': 10 });
     expect(PLAZA_ELEMENT_PRICES.fountain).toEqual({ stone: 0, wood: 0, 'cut-stone': 50 });
+    expect(PLAZA_ELEMENT_PRICES.oracle_statue).toEqual({ stone: 0, wood: 0, 'cut-stone': 1000 });
   });
   it('accepts bounded, closed requests only', () => {
     const commandId = '5b7e5b3c-3f0a-4a61-9f0e-0d3c1c1a2b3d',
