@@ -10,6 +10,7 @@ import {
   plazaEntrances,
   plazaFloor,
   plazaJoinedPieces,
+  plazaOpenEntrances,
   plazaRecipeRefusal,
   plazaRoutes,
   plazaTints,
@@ -59,7 +60,6 @@ describe('squares', () => {
     expect(plazaRecipeRefusal(recipe(SQUARE, put('fountain', 9, 4)))).toBe('ANCHOR_OUTSIDE');
     expect(plazaRecipeRefusal(recipe(LONG, empty(35, 19)))).toBeNull();
     expect(plazaRecipeRefusal(recipe(LONG, empty(0, 19, 2)))).toBe('ANCHOR_OUTSIDE');
-    expect(plazaRecipeRefusal(recipe(SQUARE, put('brazier', 5, 0)))).toBe('ENTRANCE_BLOCKED');
     expect(plazaRecipeRefusal(recipe(SQUARE, put('fountain', 4, 4), put('brazier', 5, 5)))).toBe('ANCHOR_OVERLAP');
     expect(
       plazaRecipeRefusal(recipe(SQUARE, { ...empty(0, 0, 2), element: { kind: 'fountain', quarterTurns: 0 } })),
@@ -100,14 +100,53 @@ describe('squares', () => {
     expect(plazaBlockers(recipe(SQUARE, ...diagonal))).toEqual([6]);
   });
 
+  it('lets a park close its sides, down to a single entrance', () => {
+    // One piece in the middle closes a side; on the edge of the entrance it only narrows it.
+    const closeNorth = put('bush-cube', 5, 0),
+      closeEast = put('bush-cube', 11, 6),
+      closeSouth = put('bush-cube', 6, 11),
+      closeWest = put('bush-cube', 0, 5);
+    expect(plazaOpenEntrances(recipe(SQUARE, put('bush-cube', 4, 0)))).toEqual([true, true, true, true]);
+    const park = recipe(SQUARE, closeNorth, closeEast, closeSouth);
+    expect(plazaOpenEntrances(park)).toEqual([false, false, false, true]);
+    expect(plazaRecipeRefusal(park)).toBeNull();
+    // The last one stays open.
+    expect(plazaBlockers(recipe(SQUARE, closeNorth, closeEast, closeSouth, closeWest))).toEqual([3]);
+    expect(plazaRecipeRefusal(recipe(SQUARE, closeNorth, closeEast, closeSouth, closeWest))).toBe('PASSAGE_BLOCKED');
+    // What would cut off an entrance no longer matters once it is closed.
+    const ring = [3, 4, 5, 6, 7, 8].map((column) => put('bush-cube', column, 1));
+    expect(plazaBlockers(recipe(SQUARE, ...ring, put('bush-cube', 3, 0), put('bush-cube', 8, 0), closeNorth))).toEqual(
+      [],
+    );
+  });
+
+  it('visits a park and comes no further than its heart', () => {
+    for (const [size, closed, from] of [
+      [SQUARE, [put('bush-cube', 5, 0), put('bush-cube', 11, 6), put('bush-cube', 6, 11)], { x: -1.5, y: 0 }],
+      [LONG, [put('bush-cube', 0, 9), put('bush-cube', 35, 9), put('bush-cube', 17, 19)], { x: 0, y: -2.5 }],
+    ] as const) {
+      const bare = plazaRoutes(recipe(size, ...closed));
+      expect(bare.map((route) => route.length > 0)).toEqual([...Array<boolean>(8).fill(false), true]);
+      expect(bare[8]![0]).toEqual(from);
+      expect(Math.hypot(bare[8]!.at(-1)!.x, bare[8]!.at(-1)!.y)).toBeLessThan(0.2);
+      const fountain = put('fountain', size.width * 2 - 2, size.depth * 2 - 2),
+        covered = [...closed, fountain].flatMap((anchor) => plazaAnchorTiles(size, anchor)),
+        visit = plazaRoutes(recipe(size, ...closed, fountain))[8]!;
+      for (const point of visit) expect(plazaClearance(size, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+      expect(Math.hypot(visit.at(-1)!.x, visit.at(-1)!.y)).toBeLessThan(1);
+    }
+    // Two entrances left: a crossing both ways, and nothing towards the closed ones.
+    const passage = plazaRoutes(recipe(SQUARE, put('bush-cube', 5, 0), put('bush-cube', 6, 11)));
+    expect(passage.map((route) => route.length > 0)).toEqual([true, false, true, false, false, false, false, false]);
+  });
+
   it('opens the square again once every blocker is taken away, whatever the filling', () => {
     let closed = 0;
     for (let seed = 1; seed <= 80; seed++) {
       let state = seed;
       const random = (n: number) => (state = (state * 16807) % 2147483647) % n,
-        entrances = new Set(plazaEntrances(SQUARE).flat()),
         anchors = Array.from({ length: 144 }, (_, index) => index)
-          .filter((index) => !entrances.has(index) && random(10) < 4)
+          .filter(() => random(10) < 4)
           .map((index) => put(random(2) ? 'bush-cube' : 'bush-quarter', index % 12, Math.floor(index / 12), random(4))),
         blockers = new Set(plazaBlockers(recipe(SQUARE, ...anchors)));
       if (blockers.size) closed++;

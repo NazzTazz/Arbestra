@@ -32,6 +32,7 @@ import {
   plazaEntrances,
   plazaFloor,
   plazaJoinedPieces,
+  plazaOpenEntrances,
   plazaRecipeRefusal,
   plazaRoutes,
   plazaColumns,
@@ -212,6 +213,34 @@ function flowered(size: PlazaSize): PlazaRecipe {
   return result;
 }
 
+/** Grass behind a hedge with a single entrance, an earth path to the well, and benches along it. */
+function park(size: PlazaSize): PlazaRecipe {
+  const result = blank(size),
+    [columns, rows] = [plazaColumns(size), plazaRows(size)],
+    middle = columns / 2;
+  result.floor = result.floor.map((_, index) => {
+    const column = index % columns,
+      row = Math.floor(index / columns),
+      path = Math.abs(column + 0.5 - middle) < 1 && row < rows / 2,
+      round = Math.hypot(column + 0.5 - middle, row + 0.5 - rows / 2) < 3;
+    return path || round ? 'earth' : 'grass';
+  });
+  for (const { turns, column, row } of corners(size)) result.anchors.push(standing('bush-quarter', column, row, turns));
+  for (let column = 1; column < columns - 1; column++) {
+    if (column < middle - 2 || column >= middle + 2) result.anchors.push(standing('bush-cube', column, 0));
+    result.anchors.push(standing('bush-cube', column, rows - 1));
+  }
+  for (let row = 1; row < rows - 1; row++)
+    result.anchors.push(standing('bush-cube', 0, row), standing('bush-cube', columns - 1, row));
+  result.anchors.push(standing('well', middle - 1, rows / 2 - 1));
+  for (const column of [middle - 5, middle + 3])
+    result.anchors.push(
+      standing('bench', column, rows / 2 - 1, column < middle ? 0 : 2),
+      standing('bush-round', column + (column < middle ? 0 : 1), 2),
+    );
+  return result;
+}
+
 /** A drawing in tints alone, as a player would paint it: one letter per tile, the far row first. */
 const LETTERS: Record<string, PlazaTint> = { '.': 'light', v: 'moss', o: 'brick', j: 'ochre', d: 'dark' };
 const CARROT = [
@@ -242,7 +271,7 @@ const stage = new TransformNode('place', scene);
 let overlay = new TransformNode('calques', scene),
   blocked: ReadonlySet<number> = new Set(),
   routes: PlazaPoint[][] = [],
-  ways: PlazaPoint[][] = [];
+  ways: Way[] = [];
 const reds = new Map<Material, StandardMaterial>();
 const reddened = (material: Material | null) => {
   if (!(material instanceof StandardMaterial)) return material;
@@ -448,7 +477,10 @@ function drawOverlay(closing: ReadonlySet<number>): void {
     square(anchor, closing.has(index) ? marks.closed : marks.anchor, 0.08, FLOOR + 0.02),
   );
   const columns = plazaColumns(plaza.size);
-  for (const index of plazaEntrances(plaza.size).flat())
+  const open = plazaOpenEntrances(plaza);
+  for (const index of plazaEntrances(plaza.size)
+    .filter((_, side) => open[side])
+    .flat())
     square({ column: index % columns, row: Math.floor(index / columns), span: 1 }, marks.entrance, 0.02, FLOOR + 0.02);
 }
 
@@ -460,12 +492,18 @@ function tileAt(point: PlazaPoint): number | null {
   return column < 0 || row < 0 || column >= columns || row >= plazaRows(plaza.size) ? null : row * columns + column;
 }
 
+/** From an entrance to another, in the order of `plazaEntrances`; to none when a visit turns back. */
+interface Way {
+  from: number;
+  to: number | null;
+  route: PlazaPoint[];
+}
 interface Walker {
   body: Mesh;
   limbs: TransformNode[];
   waist: TransformNode;
-  /** Which of the ways, and how many were walked: the next one follows. */
-  way: number;
+  /** The way taken, and how many were walked: the next one follows. */
+  way: Way | null;
   trips: number;
   /** Distance along the route (cells), and the way it goes. */
   along: number;
@@ -485,7 +523,7 @@ const walkers: Walker[] = [0, 1, 2, 3, 4, 5].map((i) => {
     body,
     limbs: [...named('-arm'), ...named('-leg')],
     waist: named('-waist')[0]!,
-    way: i * 2,
+    way: null,
     trips: i,
     along: 0.4 * i,
     heading: 1,
@@ -512,22 +550,22 @@ function pointOn(route: readonly PlazaPoint[], along: number): { point: PlazaPoi
   }
   return null;
 }
-/** The entrances of the ways, in the order of `plazaEntrances`: four crossings, then each turn both ways. */
-const WAYS = [0, 1, 2, 3].map((h) => ({ from: (h + 3) % 4, to: (h + 1) % 4 }));
-for (const h of [0, 1, 2, 3]) WAYS.push({ from: (h + 3) % 4, to: h });
-for (const h of [0, 1, 2, 3]) WAYS.push({ from: h, to: (h + 3) % 4 });
 /** From one entrance to another, straight on or turning; whoever meets a closing accessory turns around. */
 function walk(walker: Walker, seconds: number): void {
-  const route = ways[walker.way];
-  if (!route) return;
+  if (!walker.way) return;
+  const { route, from, to } = walker.way;
   const next = walker.along + walker.heading * walker.speed * seconds,
     here = pointOn(route, next);
   if (!here) {
+    // A park with one entrance: out again by where they came in.
+    if (to === null && walker.heading === 1) {
+      walker.heading = -1;
+      return;
+    }
     // In again by the same entrance, towards another one each time.
-    const { from, to } = WAYS[walker.way]!,
-      entrance = walker.heading === 1 ? to : from,
-      next = WAYS.flatMap((way, i) => (way.from === entrance ? [i] : []));
-    walker.way = next[walker.trips++ % next.length]!;
+    const entrance = walker.heading === 1 ? to : from,
+      next = ways.filter((way) => way.from === entrance);
+    walker.way = next[walker.trips++ % next.length] ?? null;
     walker.along = 0;
     walker.heading = 1;
     return;
@@ -552,7 +590,6 @@ function walk(walker: Walker, seconds: number): void {
 }
 const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>>, string>> = {
   ANCHOR_OUTSIDE: 'Cela dépasse de la place.',
-  ENTRANCE_BLOCKED: 'Les quatre entrées restent libres.',
   ANCHOR_OVERLAP: 'La place est déjà prise ici.',
   ELEMENT_TOO_LARGE: 'Cet ancrage est trop petit.',
 };
@@ -562,7 +599,21 @@ function drawWays(closing: ReadonlySet<number>): void {
   const started = performance.now();
   waysStale = null;
   routes = plazaRoutes(plaza);
-  ways = [...routes, ...routes.slice(4).map((route) => route.toReversed())];
+  const sides = [0, 1, 2, 3];
+  ways = [
+    ...sides.map((h) => ({ from: (h + 3) % 4, to: (h + 1) % 4, route: routes[h]! })),
+    ...sides.map((h) => ({ from: (h + 3) % 4, to: h, route: routes[h + 4]! })),
+    ...sides.map((h) => ({ from: h, to: (h + 3) % 4, route: routes[h + 4]!.toReversed() })),
+    ...routes.slice(8).map((route) => ({ from: plazaOpenEntrances(plaza).indexOf(true), to: null, route })),
+  ].filter(({ route }) => route.length);
+  walkers.forEach((walker, i) => {
+    const same = ways.find(({ from, to }) => from === walker.way?.from && to === walker.way.to);
+    walker.way = same ?? ways[(i * 2) % ways.length] ?? null;
+    if (!same) {
+      walker.along = 0.4 * i;
+      walker.heading = 1;
+    }
+  });
   drawOverlay(closing);
   canvas.dataset.trajetsMs = (performance.now() - started).toFixed(1);
 }
@@ -574,7 +625,11 @@ function show(refusal = ''): void {
   );
   drawElements(closing);
   waysStale = closing;
-  message = refusal || (closing.size ? 'On ne passe plus : retirez ce qui est en rouge.' : '');
+  message =
+    refusal ||
+    (closing.size
+      ? 'Il faut une entrée, et un passage entre celles qui restent ouvertes : retirez ce qui est en rouge.'
+      : '');
   canvas.dataset.poseMs = (performance.now() - started).toFixed(1);
   canvas.dataset.fermes = String(closing.size);
   canvas.dataset.recette = JSON.stringify(plaza);
@@ -875,6 +930,7 @@ const swatch = (surface: PlazaSurface, tint: PlazaTint) => tintedSurface(floorCo
     { name: 'Vide', recipe: blank(size) },
     { name: 'À fontaine', recipe: trial(size) },
     { name: 'Fleurie', recipe: flowered(size) },
+    { name: 'Parc', recipe: park(size) },
     ...(size === PLAZA_SIZES[0] ? [{ name: 'Carotte', recipe: drawn() }] : []),
   ],
   HINTS: Record<PlazaMode, () => string> = {

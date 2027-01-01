@@ -23,7 +23,7 @@ L'infrastructure est aujourd'hui globalement inutilisable en jeu. La subdivision
 11. **Éléments modulaires** (28 décembre) : fontaine, statue, buissons, braseros restent des éléments séparés. Aucun n'en contient un autre : la fontaine n'apporte pas ses braseros.
 12. **Partage** (30 octobre, précisé le 28 décembre) : un joueur propose sa place aux autres. Chacun peut la poser **telle quelle** ou en **dériver une nouvelle**.
 13. **Passage garanti par les ancrages** (28 décembre) : un ancrage **central** reçoit un grand élément (fontaine, statue), des ancrages **périphériques** ne reçoivent que des petits (buisson, brasero). Chaque ancrage a une emprise maximale. Voir §6.2.
-14. **Bande de plantation** (29 décembre) : le pourtour d'une place est découpé en quarts de case, pour composer des haies continues. La case du milieu de chaque côté reste toujours libre. Voir §6.2.
+14. **Bande de plantation** (29 décembre) : le pourtour d'une place est découpé en quarts de case, pour composer des haies continues. La case du milieu de chaque côté est une entrée, que l'auteur peut fermer depuis le 1er janvier 2027. Voir §6.2.
 
 ## 3. Existant (lecture du code, 30 octobre)
 
@@ -216,15 +216,15 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 
 - Un ancrage couvre 1, 2 ou 4 carreaux de côté (un quart de case, une demi-case, une case). Il n'en chevauche pas un autre et reste dans la place.
 - La taille de l'accessoire décide des ancrages qui l'acceptent : la fontaine (0,98 case) demande un grand ancrage, une haie ou un brasero un petit.
-- Les quatre carreaux du milieu de chaque côté (une case de large) sont les **quatre entrées** ; aucun ancrage ne s'y pose.
+- Les quatre carreaux du milieu de chaque côté (une case de large) sont les **quatre entrées**. **Modifié le 1er janvier 2027 à la demande de Tristan** : l'auteur peut en fermer, pour faire un **parc à une seule entrée**. Un ancrage au milieu d'une entrée la ferme ; sur son bord, il la rétrécit seulement.
 - Une route se raccorde aux entrées : l'aperçu de pose doit les montrer.
 - **Proposé** : poser un accessoire dans le vide crée son ancrage.
 
 **Le passage est vérifié, puis montré.** Les ancrages étant libres, une place peut se fermer :
 
-- les quatre entrées doivent rester reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
+- il reste **au moins une entrée**, et toutes celles qui restent ouvertes sont reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
 - **validé** : l'accessoire qui ferme le passage devient **rouge**, comme une démolition. C'est le premier, dans l'ordre de pose, qui coupe les entrées ;
-- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place et, **depuis le 1er janvier 2027 à sa demande**, quatre virages entre entrées voisines, courbées dès qu'un ancrage est sur leur chemin. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
+- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place et, **depuis le 1er janvier 2027 à sa demande**, quatre virages entre entrées voisines, courbées dès qu'un ancrage est sur leur chemin. Une entrée fermée n'a pas de trajet ; dans un parc à une seule entrée, ils vont près du centre et ressortent. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
 - **proposé** : l'atelier laisse dessiner une place fermée, avec ses accessoires en rouge, mais le serveur refuse de l'enregistrer ou de la poser.
 
 ### 6.2 bis Atelier des places
