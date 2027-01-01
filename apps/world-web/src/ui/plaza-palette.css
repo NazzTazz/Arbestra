@@ -87,44 +87,43 @@
   flex-basis: 130px;
   grid-template-columns: 130px;
 }
-/* The strip the game keeps under its catalogue: what to do, then what to show. */
-.plaza-bar {
-  position: fixed;
-  z-index: 35;
-  inset: auto 0 0;
-  height: 38px;
-  display: flex;
+/* The row of the tabs stays without them: it holds what to do and what to show. */
+.plaza-row {
   align-items: center;
   gap: 8px;
-  padding: 0 15px;
-  background: var(--hud-main);
   color: #edf4ff;
   font-size: 0.82rem;
 }
-.plaza-bar > span {
+.plaza-row > nav {
+  align-self: stretch;
+  display: flex;
+  gap: 22px;
+  margin-right: 14px;
+}
+.plaza-row > span {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.plaza-bar .is-closed {
+.plaza-row .is-closed {
   color: #ffb3a8;
 }
-.plaza-bar button {
+.plaza-row .plaza-action {
+  flex: none;
   padding: 3px 10px;
   border: 1px solid var(--hud-border);
   border-radius: 4px;
   background: #284469;
   color: #edf4ff;
-  cursor: pointer;
 }
-.plaza-bar button:disabled {
+.plaza-row .plaza-action:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.plaza-bar button[aria-pressed='true'] {
+.plaza-row .plaza-action[aria-pressed='true'] {
+  border-color: #b7d6ff;
   background: #4c78b2;
-}
-.plaza-bar button:focus-visible {
-  outline: 2px solid #b7d6ff;
 }

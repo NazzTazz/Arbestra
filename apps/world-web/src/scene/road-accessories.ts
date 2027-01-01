@@ -12,7 +12,7 @@ import type { AccessoryGround } from './road-accessory-braziers';
 import type { WorldSpace } from './world-space';
 
 /** blender-elements/accessoires/exporte.py, lightened by allege.py; named after its content. */
-export const ROAD_ACCESSORIES_URL = '/accessories/road-0d7fa3207d5aaf38.glb.gz';
+export const ROAD_ACCESSORIES_URL = '/accessories/road-7b40e880fcda06da.glb.gz';
 /** From here on (scene units) the simple model stands in: the leaves are then a pixel wide. */
 const FAR = 30;
 type Kind = Exclude<RoadAccessoryKind, 'brazier'>;

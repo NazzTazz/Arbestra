@@ -8,7 +8,7 @@ Modèles du ticket 37, décrits par des scripts. `accessoires.blend` (Blender 5.
 | Buisson cube | 0,25 case | 364 à 754 | 14 à 66 | bande de plantation |
 | Buisson quart de rond | 0,25 case | 435 à 825 | 44 à 96 | bande de plantation, angle d'une haie |
 | Buisson rond | 0,25 case | 420 | 81 | bande de plantation, coins intérieurs |
-| Banc | 0,45 case | 108 | le même | ancrage moyen, dossier au bord |
+| Banc | 0,29 case | 108 | le même | ancrage moyen, dossier au bord |
 | Puits | 0,48 case | 722 | à faire | ancrage moyen |
 | Bac à fleurs bas, bordure de pierre | 0,25 case | 248 à 276 | 82 à 119 | petit ancrage |
 | Bac à fleurs haut, hors-sol en bois | 0,25 case | 260 à 336 | 82 à 119 | petit ancrage |

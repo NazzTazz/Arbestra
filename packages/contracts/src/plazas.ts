@@ -31,7 +31,7 @@ export const PLAZA_ELEMENT_WIDTHS = {
   'bush-quarter': 0.25,
   'bush-round': 0.25,
   brazier: 0.25,
-  bench: 0.45,
+  bench: 0.3,
   well: 0.48,
   'planter-low': 0.25,
   'planter-low-quarter': 0.25,
@@ -171,16 +171,26 @@ export const PLAZA_WALKER_RADIUS = 0.1;
 const ROUTE_CLEARANCE = 0.34,
   ROUTE_PASSES = 160,
   ROUTE_LAST_PASSES = 12;
-/** The way from the nearest covered tile to a point, and its length (0 inside one). */
-function awayFromTiles(size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<number>) {
+/** The low corners of the covered tiles, x then y: read thousands of times per route. */
+function tileCorners(size: PlazaSize, blocked: ReadonlySet<number>): Float64Array {
   const side = plazaSide(size),
-    width = 1 / PLAZA_TILES_PER_CELL;
+    corners = new Float64Array(blocked.size * 2);
+  let at = 0;
+  for (const index of blocked) {
+    corners[at++] = (index % side) / PLAZA_TILES_PER_CELL - size / 2;
+    corners[at++] = Math.floor(index / side) / PLAZA_TILES_PER_CELL - size / 2;
+  }
+  return corners;
+}
+/** The way from the nearest covered tile to a point, and its length (0 inside one). */
+function awayFromTiles(point: PlazaPoint, corners: Float64Array) {
+  const width = 1 / PLAZA_TILES_PER_CELL;
   let nearest = Infinity,
     x = 0,
     y = 0;
-  for (const index of blocked) {
-    const left = (index % side) * width - size / 2,
-      low = Math.floor(index / side) * width - size / 2,
+  for (let i = 0; i < corners.length; i += 2) {
+    const left = corners[i]!,
+      low = corners[i + 1]!,
       dx = point.x - Math.min(Math.max(point.x, left), left + width),
       dy = point.y - Math.min(Math.max(point.y, low), low + width),
       squared = dx * dx + dy * dy;
@@ -193,13 +203,14 @@ function awayFromTiles(size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<
 }
 /** Distance from a point to the nearest covered tile, 0 inside one. */
 export const plazaClearance = (size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<number>): number =>
-  awayFromTiles(size, point, blocked).distance;
+  awayFromTiles(point, tileCorners(size, blocked)).distance;
 /** A point turned around the centre, from +x towards +y. */
 function turned({ x, y }: PlazaPoint, quarterTurns: number): PlazaPoint {
   for (let i = 0; i < quarterTurns % 4; i++) [x, y] = [-y || 0, x];
   return { x, y };
 }
-/** How villagers cross the square, in cells from its centre: towards +x, +y, −x, then −y.
+/** How villagers cross the square, in cells from its centre: towards +x, +y, −x, then −y;
+ * then how they turn to the entrance on their right, in the same order. A turn is walked both ways.
  * Straight lines, bent only around the anchors in their way. Both sides of an obstacle
  * are often as short: everyone then keeps to their right. Each way is worked out as if it went
  * towards +x, so a symmetrical square gets symmetrical routes.
@@ -216,11 +227,14 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     }),
     tileOf = ({ x, y }: PlazaPoint) =>
       Math.floor((y + size / 2) * PLAZA_TILES_PER_CELL) * side + Math.floor((x + size / 2) * PLAZA_TILES_PER_CELL),
-    start = { x: -size / 2, y: 0 },
-    end = { x: size / 2, y: 0 },
-    ends = new Set(entrances[1]);
-  const across = (blocked: ReadonlySet<number>): PlazaPoint[] => {
-    const clearance = (point: PlazaPoint) => plazaClearance(size, point, blocked),
+    start = { x: -size / 2, y: 0 };
+  const across = (blocked: ReadonlySet<number>, turning: boolean): PlazaPoint[] => {
+    const end = turning ? { x: 0, y: -size / 2 } : { x: size / 2, y: 0 },
+      ends = new Set(entrances[turning ? 0 : 1]),
+      /** How far a point stands to the left of the straight line, in cells. */
+      aside = ({ x, y }: PlazaPoint) => (turning ? (x + y + size / 2) * Math.SQRT1_2 : y);
+    const corners = tileCorners(size, blocked),
+      clearance = (point: PlazaPoint) => awayFromTiles(point, corners).distance,
       between = (a: PlazaPoint, b: PlazaPoint, t: number) => ({
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,
@@ -236,7 +250,12 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     // The left half costs a little more: too little for a detour, enough to choose between equals.
     const price = (index: number) => {
         const point = centre(index);
-        return (clearance(point) < 0.2 ? 1.6 : 1) + (point.y > 0 ? 0.01 : 0);
+        return (
+          (clearance(point) < 0.2 ? 1.6 : 1) +
+          (aside(point) > 1e-9 ? 0.01 : 0) +
+          // Every staircase to a turn is as long: the one along the line is the short one.
+          (turning ? Math.abs(aside(point)) * 0.1 : 0)
+        );
       },
       cost = new Map(entrances[3]!.map((index) => [index, price(index)])),
       before = new Map<number, number>(),
@@ -260,14 +279,14 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     }
     const tiles: number[] = [];
     for (let at: number | undefined = arrival; at !== undefined && at >= 0; at = before.get(at)) tiles.unshift(at);
-    const corners = [start, ...tiles.map(centre), end];
-    let points = corners.flatMap((point, i) => (i ? [between(corners[i - 1]!, point, 0.5), point] : [point]));
+    const bends = [start, ...tiles.map(centre), end];
+    let points = bends.flatMap((point, i) => (i ? [between(bends[i - 1]!, point, 0.5), point] : [point]));
     // Then the staircase becomes a rubber band: pulled straight by its neighbours, pushed off by the obstacles.
     for (let pass = 0; pass < ROUTE_PASSES; pass++)
       points = points.map((point, i) => {
         if (!i || i === points.length - 1) return point;
         const eased = between(point, between(points[i - 1]!, points[i + 1]!, 0.5), 0.5),
-          { distance, x, y } = awayFromTiles(size, point, blocked),
+          { distance, x, y } = awayFromTiles(point, corners),
           // The last passes only smooth: the push leaves small zigzags.
           push =
             pass < ROUTE_PASSES - ROUTE_LAST_PASSES && distance && distance < ROUTE_CLEARANCE
@@ -278,9 +297,11 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
       });
     return points;
   };
-  return [0, 1, 2, 3].map((heading) =>
-    across(new Set(covered.map((index) => tileOf(turned(centre(index), 4 - heading))))).map((point) =>
-      turned(point, heading),
+  return [false, true].flatMap((turning) =>
+    [0, 1, 2, 3].map((heading) =>
+      across(new Set(covered.map((index) => tileOf(turned(centre(index), 4 - heading)))), turning).map((point) =>
+        turned(point, heading),
+      ),
     ),
   );
 }

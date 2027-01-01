@@ -23,7 +23,7 @@ import {
   type ParticleSystem,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { createElement } from 'react';
+import { createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   plazaAnchorPosition,
@@ -48,15 +48,17 @@ import {
   type PlazaSize,
   type PlazaTint,
   type RoadCellSurface,
+  type VillageState,
 } from '@arbestra/contracts';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
 import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
-import { VillageBraziers } from '../src/scene/village-braziers';
+import { brazierMasonry, VillageBraziers } from '../src/scene/village-braziers';
 import { buildWorkerPresentation } from '../src/scene/worker-figure';
 import { newPose, walkPose } from '../src/scene/worker-gestures';
 import { CELL_UNITS, WorldSpace } from '../src/scene/world-space';
 import '../src/styles.css';
+import { Hud } from '../src/ui/Hud';
 import { PlazaPalette, type PlazaMode, type PlazaTool, type PlazaView } from '../src/ui/PlazaPalette';
 import { accessoryKit } from './kit-accessoires';
 
@@ -236,7 +238,8 @@ let stage = new TransformNode('place', scene),
   overlay = new TransformNode('calques', scene),
   drops: ParticleSystem[] = [],
   blocked: ReadonlySet<number> = new Set(),
-  routes: PlazaPoint[][] = [];
+  routes: PlazaPoint[][] = [],
+  ways: PlazaPoint[][] = [];
 const reds = new Map<Material, StandardMaterial>();
 const reddened = (material: Material | null) => {
   if (!(material instanceof StandardMaterial)) return material;
@@ -408,8 +411,9 @@ interface Walker {
   body: Mesh;
   limbs: TransformNode[];
   waist: TransformNode;
-  /** Which of the four routes: towards +x, +y, −x or −y. */
-  route: number;
+  /** Which of the ways, and how many were walked: the next one follows. */
+  way: number;
+  trips: number;
   /** Distance along the route (cells), and the way it goes. */
   along: number;
   heading: 1 | -1;
@@ -428,7 +432,8 @@ const walkers: Walker[] = [0, 1, 2, 3, 4, 5].map((i) => {
     body,
     limbs: [...named('-arm'), ...named('-leg')],
     waist: named('-waist')[0]!,
-    route: i % 4,
+    way: i * 2,
+    trips: i,
     along: 0.4 * i,
     heading: 1,
     stride: i,
@@ -454,15 +459,22 @@ function pointOn(route: readonly PlazaPoint[], along: number): { point: PlazaPoi
   }
   return null;
 }
-/** Across the square, then back by the other way; whoever meets a closing accessory turns around. */
+/** The entrances of the ways, in the order of `plazaEntrances`: four crossings, then each turn both ways. */
+const WAYS = [0, 1, 2, 3].map((h) => ({ from: (h + 3) % 4, to: (h + 1) % 4 }));
+for (const h of [0, 1, 2, 3]) WAYS.push({ from: (h + 3) % 4, to: h });
+for (const h of [0, 1, 2, 3]) WAYS.push({ from: h, to: (h + 3) % 4 });
+/** From one entrance to another, straight on or turning; whoever meets a closing accessory turns around. */
 function walk(walker: Walker, seconds: number): void {
-  const route = routes[walker.route];
+  const route = ways[walker.way];
   if (!route) return;
   const next = walker.along + walker.heading * walker.speed * seconds,
     here = pointOn(route, next);
   if (!here) {
-    // Out by the far entrance: back by the opposite route. Out by the near one: in again.
-    if (walker.heading === 1) walker.route = (walker.route + 2) % 4;
+    // In again by the same entrance, towards another one each time.
+    const { from, to } = WAYS[walker.way]!,
+      entrance = walker.heading === 1 ? to : from,
+      next = WAYS.flatMap((way, i) => (way.from === entrance ? [i] : []));
+    walker.way = next[walker.trips++ % next.length]!;
     walker.along = 0;
     walker.heading = 1;
     return;
@@ -497,6 +509,7 @@ function show(refusal = ''): void {
     plaza.anchors.flatMap((anchor, index) => (closing.has(index) ? plazaAnchorTiles(plaza.size, anchor) : [])),
   );
   routes = plazaRoutes(plaza);
+  ways = [...routes, ...routes.slice(4).map((route) => route.toReversed())];
   drawElements(closing);
   drawOverlay(closing);
   message = refusal || (closing.size ? 'On ne passe plus : retirez ce qui est en rouge.' : '');
@@ -512,21 +525,40 @@ function anchorAt(point: PlazaPoint, span: PlazaAnchorSpan): PlazaAnchor {
   const start = (v: number) => Math.round((v + plaza.size / 2) * PLAZA_TILES_PER_CELL - span / 2);
   return { column: start(point.x), row: start(point.y), span };
 }
+const refusalOf = (anchor: PlazaAnchor) =>
+  anchor.column < 0 || anchor.row < 0 || anchor.column >= plazaSide(plaza.size) || anchor.row >= plazaSide(plaza.size)
+    ? 'ANCHOR_OUTSIDE'
+    : plazaRecipeRefusal({ ...plaza, anchors: [...plaza.anchors, anchor] });
 function tryAnchor(anchor: PlazaAnchor): string {
-  const candidate = { ...plaza, anchors: [...plaza.anchors, anchor] },
-    refusal =
-      anchor.column < 0 ||
-      anchor.row < 0 ||
-      anchor.column >= plazaSide(plaza.size) ||
-      anchor.row >= plazaSide(plaza.size)
-        ? 'ANCHOR_OUTSIDE'
-        : plazaRecipeRefusal(candidate);
+  const refusal = refusalOf(anchor);
   // A closed way is shown, not refused: the red says which accessory to move.
   if (refusal && refusal !== 'PASSAGE_BLOCKED') return REFUSALS[refusal] ?? refusal;
-  plaza = candidate;
+  plaza = { ...plaza, anchors: [...plaza.anchors, anchor] };
   return '';
 }
 const turnable = (kind: PlazaElementKind) => kind === 'bench' || kind === 'well' || kind.endsWith('-quarter');
+/** Quarter turns given with R to what is about to be put down. */
+let spin = 0;
+/** A quarter turns its round side outwards, a bench looks at the middle; R then turns them. */
+function facing(kind: PlazaElementKind, { x, y }: PlazaPoint): number {
+  const alone =
+    kind === 'bench'
+      ? Math.abs(x) > Math.abs(y)
+        ? x > 0
+          ? 2
+          : 0
+        : y > 0
+          ? 3
+          : 1
+      : x > 0
+        ? y > 0
+          ? 0
+          : 3
+        : y > 0
+          ? 1
+          : 2;
+  return turnable(kind) ? (alone + spin) % 4 : alone;
+}
 function use(point: PlazaPoint, first: boolean): void {
   const index = tileAt(point);
   if (index === null || mode !== 'draw') return;
@@ -550,36 +582,14 @@ function use(point: PlazaPoint, first: boolean): void {
   }
   if (tool.kind === 'anchor') return show(tryAnchor(anchorAt(point, tool.span)));
   const kind = tool.element,
-    centre = (plazaSide(plaza.size) - 1) / 2,
-    side = plazaSide(plaza.size),
-    right = index % side > centre,
-    far = Math.floor(index / side) > centre,
-    held = plaza.anchors[there];
-  // A quarter turns its round side outwards, a bench looks at the middle; clicking them again turns them.
-  const turns = turnable(kind),
-    { x, y } = point,
-    outwards =
-      kind === 'bench'
-        ? Math.abs(x) > Math.abs(y)
-          ? x > 0
-            ? 2
-            : 0
-          : y > 0
-            ? 3
-            : 1
-        : right
-          ? far
-            ? 0
-            : 3
-          : far
-            ? 1
-            : 2;
+    held = plaza.anchors[there],
+    quarters = facing(kind, point);
   if (!held)
-    return show(tryAnchor({ ...anchorAt(point, plazaElementSpan(kind)), element: { kind, quarterTurns: outwards } }));
+    return show(tryAnchor({ ...anchorAt(point, plazaElementSpan(kind)), element: { kind, quarterTurns: quarters } }));
   if (PLAZA_ELEMENT_WIDTHS[kind] > held.span / PLAZA_TILES_PER_CELL)
     return show(first ? REFUSALS.ELEMENT_TOO_LARGE : '');
-  if (held.element?.kind === kind && !(first && turns)) return;
-  const quarterTurns = held.element?.kind === kind ? (held.element.quarterTurns + 1) % 4 : outwards;
+  if (held.element?.kind === kind && !(first && turnable(kind))) return;
+  const quarterTurns = held.element?.kind === kind ? (held.element.quarterTurns + 1) % 4 : quarters;
   plaza = {
     ...plaza,
     anchors: plaza.anchors.map((anchor, i) => (i === there ? { ...anchor, element: { kind, quarterTurns } } : anchor)),
@@ -600,9 +610,78 @@ function pointed(event: PointerEvent): PlazaPoint | null {
     y: (ray.origin.z + ray.direction.z * distance) / CELL_UNITS,
   };
 }
+/** What a click would put down, seen through: its model, the way it looks, and red where it cannot stand. */
+const GHOSTS: Record<PlazaElementKind, string> = {
+  'bush-cube': 'buisson-cube-seul-pres',
+  'bush-quarter': 'buisson-quart-seul-pres',
+  'bush-round': 'buisson-rond-pres',
+  'planter-low': 'bac-bas-cube-seul-pres',
+  'planter-low-quarter': 'bac-bas-quart-seul-pres',
+  'planter-high': 'bac-haut-cube-seul-pres',
+  'planter-high-quarter': 'bac-haut-quart-seul-pres',
+  bench: 'banc',
+  well: 'puits',
+  fountain: 'fontaine-pierre',
+  brazier: 'brasero',
+};
+const veils = new Map<Material, StandardMaterial>();
+function veiled(material: Material | null, red: boolean): Material | null {
+  const source = red ? reddened(material) : material;
+  if (!(source instanceof StandardMaterial)) return source;
+  let veil = veils.get(source);
+  if (!veil) {
+    // Shares the textures: a plain clone would copy them.
+    veil = demolitionTintedMaterial(source);
+    veil.diffuseColor = source.diffuseColor;
+    veil.ambientColor = source.ambientColor;
+    veil.alpha = 0.6;
+    // Only the near faces show through, not the inside of the model.
+    veil.needDepthPrePass = true;
+    veils.set(source, veil);
+  }
+  return veil;
+}
+let ghost: TransformNode | null = null,
+  ghostOf: { plaza: PlazaRecipe; key: string } | null = null;
+function drawGhost(): void {
+  const index = aim && tileAt(aim),
+    kind = tool.kind === 'element' ? tool.element : null;
+  let anchor: PlazaAnchor | null = null,
+    red = false;
+  if (aim && index !== null && kind && mode === 'draw' && !pressed) {
+    const held = plaza.anchors[covering(index)],
+      fits = !held || PLAZA_ELEMENT_WIDTHS[kind] <= held.span / PLAZA_TILES_PER_CELL;
+    if (held?.element?.kind !== kind) anchor = held && fits ? held : anchorAt(aim, plazaElementSpan(kind));
+    red = !fits;
+  }
+  const quarterTurns = aim && kind ? facing(kind, aim) : 0,
+    key = anchor ? `${kind}:${anchor.column}:${anchor.row}:${anchor.span}:${quarterTurns}:${red}` : '';
+  canvas.dataset.fantome = key;
+  if (ghostOf?.plaza === plaza && ghostOf.key === key) return;
+  ghostOf = { plaza, key };
+  ghost?.dispose();
+  ghost = null;
+  if (!anchor || !kind) return;
+  if (!red && !plaza.anchors.includes(anchor)) red = !!refusalOf({ ...anchor, element: { kind, quarterTurns } });
+  const root = holder(anchor, quarterTurns);
+  ghost = root.parent as TransformNode;
+  ghost.parent = null;
+  for (const part of shapes.get(GHOSTS[kind])?.parts ?? []) {
+    // The twigs are cut out of flat cards: seen through, they turn pale and hide the leaves.
+    if (part.material?.name.includes('rameaux')) continue;
+    const copy = part.clone('fantome', root);
+    copy.position.setAll(0);
+    copy.rotationQuaternion = null;
+    copy.rotation.setAll(0);
+    copy.scaling.setAll(1);
+    copy.setEnabled(true);
+    copy.isPickable = false;
+    copy.material = veiled(part.material, red);
+  }
+}
 /** Where the stroke is, so that a fast one leaves no gap. */
 let last: PlazaPoint | null = null,
-  hovered: number | null = null,
+  aim: PlazaPoint | null = null,
   pressed = false;
 /** One stroke is one step back. */
 let before = plaza;
@@ -620,6 +699,7 @@ function undo(): void {
   plaza = previous;
   drawFloor();
   show();
+  drawGhost();
 }
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || mode !== 'draw') return;
@@ -633,7 +713,8 @@ canvas.addEventListener('pointerdown', (event) => {
 canvas.addEventListener('pointermove', (event) => {
   const point = pointed(event),
     index = point && tileAt(point);
-  hovered = index;
+  aim = index === null ? null : point;
+  drawGhost();
   cursor.setEnabled(index !== null && mode === 'draw');
   if (!point || index === null) return;
   const span = tool.kind === 'anchor' ? tool.span : tool.kind === 'element' ? plazaElementSpan(tool.element) : 1,
@@ -654,10 +735,16 @@ canvas.addEventListener('pointermove', (event) => {
   }
   last = point;
 });
+canvas.addEventListener('pointerleave', () => {
+  aim = null;
+  cursor.setEnabled(false);
+  drawGhost();
+});
 const release = () => {
   if (!pressed) return;
   pressed = false;
   remember(before);
+  drawGhost();
 };
 window.addEventListener('pointerup', release);
 window.addEventListener('pointercancel', release);
@@ -667,10 +754,15 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     undo();
   }
-  // R turns the accessory under the pointer, as in the game.
-  if (key !== 'r' || event.ctrlKey || event.metaKey || event.repeat || pressed || mode !== 'draw' || hovered === null)
-    return;
-  const index = covering(hovered),
+  if (key !== 'r' || event.ctrlKey || event.metaKey || event.repeat || pressed || mode !== 'draw') return;
+  const tile = aim && tileAt(aim);
+  // What is about to be put down turns first, then what already stands there.
+  if (ghost && tool.kind === 'element' && turnable(tool.element)) {
+    spin = (spin + 1) % 4;
+    return drawGhost();
+  }
+  if (tile === null) return;
+  const index = covering(tile),
     held = plaza.anchors[index]?.element;
   if (!held || !turnable(held.kind)) return;
   before = plaza;
@@ -691,6 +783,7 @@ function chooseMode(next: PlazaMode): void {
   pointers.detachControl();
   (pointers as unknown as { buttons: number[] }).buttons = next === 'look' ? [0, 1, 2] : [1, 2];
   camera.inputs.attachInput(pointers);
+  drawGhost();
   drawHud();
 }
 const swatch = (surface: RoadCellSurface, tint: PlazaTint) => tintedSurface(floorColours[surface], tint).toHexString(),
@@ -710,41 +803,71 @@ const swatch = (surface: RoadCellSurface, tint: PlazaTint) => tintedSurface(floo
         ? 'Glissez pour peindre · clic droit : tourner la vue'
         : tool.kind === 'erase'
           ? 'Cliquez ou glissez sur ce qui part'
-          : 'Cliquez pour poser · R : tourner l’accessoire visé · clic droit : tourner la vue',
+          : 'Cliquez pour poser · R : tourner · clic droit : tourner la vue',
   };
+/** The bar of the game under the catalogue, with sample figures: this page has no village. */
+const sample = {
+    world: { id: 'essai', name: 'Atelier' },
+    serverTime: new Date(0).toISOString(),
+    village: {
+      id: 'essai',
+      name: 'Essai de place',
+      wood: 1240,
+      carrots: 386,
+      woodProductionPerHour: 0,
+      resources: [
+        { code: 'timber', amount: 210 },
+        { code: 'stone', amount: 645 },
+        { code: 'cut-stone', amount: 92 },
+      ],
+      population: { total: 24, housingCapacity: 30, available: 6 },
+      accomplishments: [],
+    },
+  } as unknown as VillageState,
+  nothing = () => {},
+  bar = createElement(Hud, {
+    state: sample,
+    displayedWood: sample.village.wood,
+    notifications: [],
+    onPopulation: nothing,
+    onJournal: nothing,
+    devOpen: false,
+    devActive: false,
+    onDev: nothing,
+  });
 function drawHud(): void {
-  hud.render(
-    createElement(PlazaPalette, {
-      mode,
-      tool,
-      view,
-      models,
-      status: message || HINTS[mode](),
-      closed: canvas.dataset.fermes !== undefined && canvas.dataset.fermes !== '0',
-      canUndo: history.length > 0,
-      swatch,
-      onMode: chooseMode,
-      onTool: (next) => {
-        tool = next;
-        // The empty places only show on their layer.
-        if (next.kind === 'anchor') view = { ...view, anchors: true };
-        show();
-      },
-      onView: (next) => {
-        view = next;
-        showLight();
-        show();
-      },
-      onModel: (recipe) => {
-        const previous = plaza;
-        plaza = recipe;
-        drawFloor();
-        show();
-        remember(previous);
-      },
-      onUndo: undo,
-    }),
-  );
+  const palette = createElement(PlazaPalette, {
+    mode,
+    tool,
+    view,
+    models,
+    status: message || HINTS[mode](),
+    closed: canvas.dataset.fermes !== undefined && canvas.dataset.fermes !== '0',
+    canUndo: history.length > 0,
+    swatch,
+    onMode: chooseMode,
+    onTool: (next) => {
+      if (next.kind === 'element' && turnable(next.element)) spin = 0;
+      tool = next;
+      // The empty places only show on their layer.
+      if (next.kind === 'anchor') view = { ...view, anchors: true };
+      show();
+    },
+    onView: (next) => {
+      view = next;
+      showLight();
+      show();
+    },
+    onModel: (recipe) => {
+      const previous = plaza;
+      plaza = recipe;
+      drawFloor();
+      show();
+      remember(previous);
+    },
+    onUndo: undo,
+  });
+  hud.render(createElement(Fragment, null, palette, bar));
 }
 function showLight(): void {
   daylight.intensity = view.night ? 0.3 : 0.62;
@@ -757,6 +880,10 @@ showLight();
 drawFloor();
 drawHud();
 await loadShapes();
+// The ghost of a brazier: the game's own masonry.
+const masonry = brazierMasonry(scene, plain('brasero', '#c4c7cb'), 'brasero');
+masonry.setEnabled(false);
+shapes.set('brasero', { node: 'brasero', parts: [masonry] });
 show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();

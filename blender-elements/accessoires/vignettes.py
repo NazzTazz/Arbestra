@@ -22,7 +22,7 @@ for code, nom in {'bush-cube': 'hedge-cube-seul', 'bush-quarter': 'hedge-quart-s
         if o.type=='MESH': o.hide_render = o.name!=nom
     o=bpy.data.objects[nom]
     zs=[(o.matrix_world@Vector(v)).z for v in o.bound_box]; milieu=Vector((0,0,(min(zs)+max(zs))/2))
-    d=Vector((1,-1.25,.85)).normalized(); c.location=milieu+d*6; c.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); c.data.ortho_scale={'bench':1.75}.get(code,1.55)
+    d=Vector((1,-1.25,.85)).normalized(); c.location=milieu+d*6; c.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); c.data.ortho_scale={'bench':1.14}.get(code,1.55)
     sc.render.filepath=str(racine/'thumbnails'/f'{code}.png'); bpy.ops.render.render(write_still=True)
 # La fontaine et le puits ne vont que sur une place : leurs modeles sont encore ceux du banc.
 banc = pathlib.Path(__file__).resolve().parents[2] / "apps/world-web/bench/assets/accessoires"

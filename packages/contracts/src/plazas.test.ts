@@ -123,10 +123,27 @@ describe('squares', () => {
         { x: 0, y: 1.5 },
         { x: 0, y: -1.5 },
       ],
+      // Then each turn to the right, straight to the next entrance.
+      [
+        { x: -1.5, y: 0 },
+        { x: 0, y: -1.5 },
+      ],
+      [
+        { x: 0, y: -1.5 },
+        { x: 1.5, y: 0 },
+      ],
+      [
+        { x: 1.5, y: 0 },
+        { x: 0, y: 1.5 },
+      ],
+      [
+        { x: 0, y: 1.5 },
+        { x: -1.5, y: 0 },
+      ],
     ]);
     const fountain = put('fountain', 4, 4),
       covered = new Set(plazaAnchorTiles(3, fountain)),
-      routes = plazaRoutes(recipe(3, fountain));
+      routes = plazaRoutes(recipe(3, fountain)).slice(0, 4);
     for (const [route, end] of [
       [routes[0], { x: 1.5, y: 0 }],
       [routes[1], { x: 0, y: 1.5 }],
@@ -175,6 +192,24 @@ describe('squares', () => {
     );
     const closed = recipe(3, ...wall, put('bush-cube', 0, 3), put('bush-cube', 1, 4), put('bush-cube', 11, 3));
     expect(plazaRoutes(closed)[1]!.at(-1)).toEqual({ x: 0, y: 1.5 });
+  });
+
+  it('turns from an entrance to the next one around what stands in the corner', () => {
+    const brazier = put('brazier', 2, 2),
+      fountain = put('fountain', 4, 4),
+      covered = new Set([brazier, fountain].flatMap((anchor) => plazaAnchorTiles(3, anchor))),
+      turn = plazaRoutes(recipe(3, brazier, fountain))[4]!;
+    expect([turn[0], turn.at(-1)]).toEqual([
+      { x: -1.5, y: 0 },
+      { x: 0, y: -1.5 },
+    ]);
+    expect(turn.length).toBeGreaterThan(10);
+    for (const point of turn) {
+      expect(plazaClearance(3, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+      expect(Math.max(Math.abs(point.x), Math.abs(point.y))).toBeLessThanOrEqual(1.5);
+    }
+    const length = turn.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - turn[i]!.x, p.y - turn[i]!.y), 0);
+    expect(length).toBeLessThan(1.5 * Math.SQRT2 * 1.25);
   });
 
   it('joins the hedge of a corner, and leaves a brazier or a round bush out of it', () => {

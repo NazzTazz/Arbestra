@@ -6,6 +6,7 @@ import math, random
 from mathutils import Vector
 from fontaine import Piece, ROND, hexa, maille, mat, pierre
 BOIS, TUILE = ['9a6b42', 'a5764b', '8d6039', 'ab7d52'], ['a4553c', 'b0614a', '974a34', 'a95b42']
+ECHELLE_BANC = .65
 rnd = random.Random(5); teinte = lambda liste, k=1.0: hexa(rnd.choice(liste), k * rnd.uniform(.95, 1.05))
 
 def planche(p, centre, u, v, w, col):
@@ -19,6 +20,8 @@ def banc():
         planche(p, Vector((-.505, y, .26)) + dos * .19, face * .02, (0, .035, 0), dos * .21, teinte(BOIS, .72))
     for i in range(3): p.boite((-.45 + i * .115, 0, .285), (.105, 1.12, .05), 0, teinte(BOIS, 1.0 + .04 * i))
     for h in (.17, .32): planche(p, Vector((-.475, 0, .26)) + dos * h, face * .018, (0, .56, 0), dos * .058, teinte(BOIS, 1.02))
+    # À la taille des villageois (0,69 de haut, jambes de 0,2) : deux s'y assoient. Le dossier reste au bord de l'ancrage.
+    bord = min(x for x, _, _ in p.v); p.v = [(bord + (x - bord) * ECHELLE_BANC, y * ECHELLE_BANC, z * ECHELLE_BANC) for x, y, z in p.v]
     return p
 
 def puits():

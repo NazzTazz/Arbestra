@@ -186,15 +186,43 @@ export function PlazaPalette({
           </div>
         </section>
       )}
-      {mode === 'draw' && domain === 'compose' && (
-        <>
-          <nav className="construction-categories" aria-label="Familles de l’atelier">
+      {/* Always there: it carries the tabs when there are some, and closes the panel when there are none. */}
+      <div className="construction-categories plaza-row">
+        {mode === 'draw' && domain === 'compose' && (
+          <nav aria-label="Familles de l’atelier">
             {FAMILIES.map((name) => (
               <button key={name} type="button" aria-pressed={family === name} onClick={() => setFamily(name)}>
                 {name}
               </button>
             ))}
           </nav>
+        )}
+        <span role="status" title={status} className={closed ? 'is-closed' : undefined}>
+          {status}
+        </span>
+        <button type="button" className="plaza-action" disabled={!canUndo} title="Ctrl+Z" onClick={onUndo}>
+          Annuler
+        </button>
+        {(
+          [
+            ['night', 'Nuit'],
+            ['routes', 'Trajets'],
+            ['anchors', 'Emplacements'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className="plaza-action"
+            aria-pressed={view[key]}
+            onClick={() => onView({ ...view, [key]: !view[key] })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'draw' && domain === 'compose' && (
+        <>
           <section className="construction-showroom plaza-showroom" aria-label={`Atelier · ${family}`}>
             {family === 'Sols' && (
               <div className="plaza-tints" role="group" aria-label="Teinte du sol">
@@ -261,30 +289,6 @@ export function PlazaPalette({
           ))}
         </section>
       )}
-      <aside className="plaza-bar" aria-label="Action de l’atelier">
-        <span role="status" className={closed ? 'is-closed' : undefined}>
-          {status}
-        </span>
-        <button type="button" disabled={!canUndo} title="Ctrl+Z" onClick={onUndo}>
-          Annuler
-        </button>
-        {(
-          [
-            ['night', 'Nuit'],
-            ['routes', 'Trajets'],
-            ['anchors', 'Emplacements'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={view[key]}
-            onClick={() => onView({ ...view, [key]: !view[key] })}
-          >
-            {label}
-          </button>
-        ))}
-      </aside>
     </>
   );
 }
