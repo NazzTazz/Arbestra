@@ -61,6 +61,15 @@
         border-color: #f1d48a;
         background: #51502f;
       }
+      #teintes {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+      }
+      #teintes button[aria-pressed='true'] {
+        box-shadow:
+          0 0 0 2px #13221e,
+          0 0 0 4px #f1d48a;
+      }
       button:focus-visible {
         outline: 2px solid #f1d48a;
         outline-offset: 2px;
@@ -88,6 +97,10 @@
       <fieldset>
         <legend>Sol, au pinceau</legend>
         <div class="outils" id="sols"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Teinte</legend>
+        <div class="outils" id="teintes"></div>
       </fieldset>
       <fieldset>
         <legend>Ancrages</legend>

@@ -11,6 +11,7 @@ import {
   plazaJoinedPieces,
   plazaRecipeRefusal,
   plazaRoutes,
+  plazaTints,
   type PlazaAnchor,
   type PlazaAnchorSpan,
   type PlazaElementKind,
@@ -28,6 +29,7 @@ const empty = (column: number, row: number, span: PlazaAnchorSpan = 1): PlazaAnc
 const recipe = (size: PlazaSize, ...anchors: PlazaAnchor[]): PlazaRecipe => ({
   size,
   floor: plazaFloor(size, 'stone-1'),
+  tints: plazaTints(size),
   anchors,
 });
 
@@ -61,6 +63,11 @@ describe('squares', () => {
     // The fountain takes the whole way of the small square's middle, but not its edge.
     expect(plazaRecipeRefusal(recipe(2, put('fountain', 2, 2)))).toBeNull();
     expect(plazaRecipeRefusal({ ...recipe(3), floor: plazaFloor(2, 'earth') })).toBe('RECIPE_MALFORMED');
+    expect(plazaRecipeRefusal({ ...recipe(3), tints: plazaTints(3, 'slate') })).toBeNull();
+    expect(plazaRecipeRefusal({ ...recipe(3), tints: plazaTints(2) })).toBe('RECIPE_MALFORMED');
+    expect(plazaRecipeRefusal({ ...recipe(3), tints: plazaTints(3).fill('#ff0000' as 'slate') })).toBe(
+      'RECIPE_MALFORMED',
+    );
     expect(plazaRecipeRefusal({ ...recipe(3), model: 'place.glb' })).toBe('RECIPE_MALFORMED');
   });
 

@@ -24,7 +24,6 @@ import {
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import {
-  emptyInfrastructure,
   plazaAnchorPosition,
   plazaAnchorTiles,
   plazaBlockers,
@@ -35,8 +34,10 @@ import {
   plazaRecipeRefusal,
   plazaRoutes,
   plazaSide,
+  plazaTints,
   PLAZA_ELEMENT_WIDTHS,
   PLAZA_TILES_PER_CELL,
+  PLAZA_TINTS,
   type PlazaAnchor,
   type PlazaAnchorSpan,
   type PlazaElementKind,
@@ -44,11 +45,12 @@ import {
   type PlazaPoint,
   type PlazaRecipe,
   type PlazaSize,
+  type PlazaTint,
   type RoadCellSurface,
-  type RoadPixel,
 } from '@arbestra/contracts';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
+import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
 import { VillageBraziers } from '../src/scene/village-braziers';
 import { buildWorkerPresentation } from '../src/scene/worker-figure';
 import { newPose, walkPose } from '../src/scene/worker-gestures';
@@ -147,7 +149,12 @@ async function loadShapes(): Promise<void> {
   fountainMarks = containers.at(-1)!.transformNodes.filter((node) => /^(eclat|jet)-/.test(node.name));
 }
 
-const blank = (size: PlazaSize): PlazaRecipe => ({ size, floor: plazaFloor(size, 'stone-1'), anchors: [] });
+const blank = (size: PlazaSize): PlazaRecipe => ({
+  size,
+  floor: plazaFloor(size, 'stone-1'),
+  tints: plazaTints(size),
+  anchors: [],
+});
 const standing = (kind: PlazaElementKind, column: number, row: number, quarterTurns = 0): PlazaAnchor => ({
   column,
   row,
@@ -198,6 +205,26 @@ function flowered(): PlazaRecipe {
   return result;
 }
 
+/** A drawing in tints alone, as a player would paint it: one letter per tile, the far row first. */
+const LETTERS: Record<string, PlazaTint> = { '.': 'light', v: 'moss', o: 'brick', j: 'ochre', d: 'dark' };
+const CARROT = [
+  'dddddddddddd',
+  'd....v.v...d',
+  'd..v.vvv.v.d',
+  'd...vvvvv..d',
+  'd...oooov..d',
+  'd..oojoooo.d',
+  'd..ooojooo.d',
+  'd...oojoo..d',
+  'd...ooooo..d',
+  'd....ooo...d',
+  'd.....o....d',
+  'dddddddddddd',
+];
+function drawn(): PlazaRecipe {
+  return { ...blank(3), tints: CARROT.toReversed().flatMap((row) => [...row].map((letter) => LETTERS[letter]!)) };
+}
+
 let plaza = trial(3);
 const renderer = new InfrastructureRenderer(scene),
   fires = new VillageBraziers(scene);
@@ -214,30 +241,30 @@ const reddened = (material: Material | null) => {
   return red;
 };
 
-/** The floor is the roads' own: one tile is four of their sixteenths. */
+/** The floor is the roads' own, in its tints. */
+const space = new WorldSpace(32, 32, { cellX: 16, cellY: 16 }),
+  floorMaterials = Object.fromEntries(
+    (['earth', 'rubble', 'stone-1', 'stone-2'] as const).map((surface) => [surface, renderer.materials[surface]!]),
+  ) as Record<RoadCellSurface, StandardMaterial>,
+  floorColours = Object.fromEntries(
+    Object.entries(floorMaterials).map(([surface, material]) => [surface, material.diffuseColor]),
+  ) as Record<RoadCellSurface, Color3>;
+let floorMeshes: Mesh[] = [];
+let floorStale = false;
 function drawFloor(): void {
-  const pixels = new Map<string, RoadPixel>(),
-    side = plazaSide(plaza.size),
-    origin = 16 * 16 - plaza.size * 8;
-  plaza.floor.forEach((material, index) => {
-    for (let dy = 0; dy < 4; dy++)
-      for (let dx = 0; dx < 4; dx++) {
-        const x = origin + (index % side) * 4 + dx,
-          y = origin + Math.floor(index / side) * 4 + dy;
-        pixels.set(`${x}:${y}`, { x, y, material, border: false, manual: true, axes: 0 });
-      }
+  floorStale = false;
+  const started = performance.now(),
+    corner = 16 - plaza.size / 2,
+    geometry = plazaFloorGeometry(plaza, { cellX: corner, cellY: corner }, space, () => 0, false, floorColours);
+  for (const mesh of floorMeshes) mesh.dispose();
+  floorMeshes = [...geometry].map(([surface, data]) => {
+    const mesh = new Mesh(`sol-${surface}`, scene);
+    data.applyToMesh(mesh);
+    mesh.material = floorMaterials[surface];
+    mesh.isPickable = false;
+    return mesh;
   });
-  renderer.update(
-    emptyInfrastructure(),
-    new WorldSpace(32, 32, { cellX: 16, cellY: 16 }),
-    () => 0,
-    false,
-    0,
-    pixels,
-    false,
-    [],
-    {},
-  );
+  canvas.dataset.solMs = (performance.now() - started).toFixed(1);
 }
 
 /** Stands on an anchor. The glTF frame is the game's turned by half a turn: two more quarters here. */
@@ -480,6 +507,7 @@ function show(message = ''): void {
 
 type Tool =
   | { kind: 'floor'; surface: RoadCellSurface }
+  | { kind: 'tint'; tint: PlazaTint }
   | { kind: 'anchor'; span: PlazaAnchorSpan }
   | { kind: 'element'; element: PlazaElementKind }
   | { kind: 'erase' }
@@ -509,13 +537,17 @@ function tryAnchor(anchor: PlazaAnchor): string {
 function use(point: PlazaPoint, first: boolean): void {
   const index = tileAt(point);
   if (index === null || tool.kind === 'look') return;
-  if (tool.kind === 'floor') {
-    if (plaza.floor[index] === tool.surface) return;
-    const floor = [...plaza.floor];
-    floor[index] = tool.surface;
-    plaza = { ...plaza, floor };
+  // Two brushes: one changes the surface and keeps the tint, the other does the reverse.
+  if (tool.kind === 'floor' || tool.kind === 'tint') {
+    if (tool.kind === 'floor' ? plaza.floor[index] === tool.surface : plaza.tints[index] === tool.tint) return;
+    plaza =
+      tool.kind === 'floor'
+        ? { ...plaza, floor: plaza.floor.with(index, tool.surface) }
+        : { ...plaza, tints: plaza.tints.with(index, tool.tint) };
     canvas.dataset.recette = JSON.stringify(plaza);
-    return drawFloor();
+    // A fast stroke crosses several tiles between two images: one drawing for all.
+    floorStale = true;
+    return;
   }
   const there = covering(index);
   if (tool.kind === 'erase') {
@@ -640,6 +672,22 @@ for (const [label, surface] of [
   ['Dalles', 'stone-2'],
 ] as const)
   addTool('sols', label, { kind: 'floor', surface });
+const TINT_LABELS: Record<PlazaTint, string> = {
+  natural: 'Naturel',
+  light: 'Clair',
+  dark: 'Sombre',
+  ochre: 'Ocre',
+  brick: 'Brique',
+  moss: 'Mousse',
+  slate: 'Ardoise',
+  plum: 'Prune',
+};
+for (const tint of PLAZA_TINTS) {
+  const button = addTool('teintes', '', { kind: 'tint', tint });
+  button.title = TINT_LABELS[tint];
+  button.setAttribute('aria-label', TINT_LABELS[tint]);
+  button.style.background = tintedSurface(floorColours['stone-1'], tint).toHexString();
+}
 for (const [label, span] of [
   ['Petit', 1],
   ['Moyen', 2],
@@ -666,6 +714,7 @@ for (const [label, make] of [
   ['Grande place', () => trial(3)],
   ['Placette', () => trial(2)],
   ['Place fleurie', flowered],
+  ['Carotte', drawn],
   ['Vide 3 × 3', () => blank(3)],
   ['Vide 2 × 2', () => blank(2)],
 ] as const) {
@@ -696,6 +745,7 @@ pick(tool, first);
 show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();
+  if (floorStale) drawFloor();
   fires.animate(now, night.checked, 1);
   for (const walker of walkers) walk(walker, Math.min(0.1, engine.getDeltaTime() / 1000));
 });
