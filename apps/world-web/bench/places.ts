@@ -125,6 +125,7 @@ const marks = {
   border: mark('bord-libre', '#ffb52e', 0.75),
   route: mark('trajet', '#fff3c4', 0.85),
   broken: mark('trajet-coupe', '#ff5a48', 0.9),
+  shut: mark('arrivee-sans-entree', '#9aa3ad', 0.7),
 };
 
 const { asInGame, splash, jet } = accessoryKit(scene);
@@ -592,14 +593,14 @@ const OUTWARDS = [
 /** How far out of the square an arrival is shown, in cells. */
 const ARRIVAL_OUT = 0.16;
 /** A disc just outside the edge where a road of the trial arrives, and the step from there to its door: along
- * the edge when something stands on the arrival. Red by a side closed from end to end. */
-function drawArrival(whole: Ink, cut: Ink, arrival: PlazaArrival, index: number): void {
+ * the edge when something stands on the arrival. Grey by a side closed from end to end: a park may have some. */
+function drawArrival(whole: Ink, shut: Ink, arrival: PlazaArrival, index: number): void {
   const out = OUTWARDS[arrival.side]!,
     outside = ({ x, y }: PlazaPoint) => ({ x: x + out.x * ARRIVAL_OUT, y: y + out.y * ARRIVAL_OUT }),
     point = plazaArrivalPoint(plaza.size, arrival),
     door = doors[index],
     from = outside(point);
-  drawDisc(door ? whole : cut, from, index === heldArrival ? 0.13 : 0.1);
+  drawDisc(door ? whole : shut, from, index === heldArrival ? 0.13 : 0.1);
   if (door) drawRoute(whole, door.x === point.x && door.y === point.y ? [from, door] : [from, outside(door), door]);
 }
 /** The free border, where one comes in: a band along each stretch of it. */
@@ -633,14 +634,16 @@ function drawOverlay(): void {
   overlay.dispose();
   overlay = new TransformNode('calques', scene);
   const whole = ink(),
-    cut = ink();
+    cut = ink(),
+    shut = ink();
   if (view.routes)
     for (const { points } of routes)
       drawRoute(points.some((point) => blocked.has(tileAt(point) ?? -1)) ? cut : whole, points);
   if (view.routes || tool.kind === 'arrival')
-    arrivals.forEach((arrival, index) => drawArrival(whole, cut, arrival, index));
+    arrivals.forEach((arrival, index) => drawArrival(whole, shut, arrival, index));
   drawInk(whole, marks.route);
   drawInk(cut, marks.broken);
+  drawInk(shut, marks.shut);
   if (!view.anchors) return;
   plaza.anchors.forEach((anchor, index) =>
     square(anchor, closing.has(index) ? marks.closed : marks.anchor, 0.08, FLOOR + 0.02),
