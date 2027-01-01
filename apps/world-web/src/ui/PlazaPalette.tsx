@@ -139,7 +139,7 @@ function PlazaInvoice({ recipe }: { recipe: PlazaRecipe }) {
       </button>
       {open && (
         <ul>
-          {line('Sol (estimation)', bill.floor)}
+          {line('Sol', bill.floor)}
           {ELEMENTS.flatMap(([kind, name]) =>
             bill.elements.filter((each) => each.kind === kind).map(({ costs, count }) => line(name, costs, count)),
           )}

@@ -68,7 +68,7 @@ export const PLAZA_ELEMENT_PRICES: Record<PlazaElementKind, RoadAccessoriesQuote
 };
 /** What a square costs, line by line. */
 export interface PlazaBill {
-  /** Proposed, not decided yet: the paving of the roads, by the tile, rounded up for the whole square. */
+  /** The paving of the roads (Tristan, 1 January), by the tile, rounded up for the whole square. */
   floor: RoadAccessoriesQuote;
   elements: Array<{ kind: PlazaElementKind; count: number; costs: RoadAccessoriesQuote }>;
   total: RoadAccessoriesQuote;

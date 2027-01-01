@@ -256,9 +256,9 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 
 ### 6.4 Achat et effet
 
-- **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable (montants **ouverts**, O5), au moins égal à celui de la surface de route équivalente.
-- **Proposé** : le prix est la somme du sol et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
-- **Facture** (demande de Tristan, 1er janvier 2027) : l'atelier affiche le prix ligne par ligne et le total (`plazaBill`). Le sol y est une **estimation, proposée** : le barème des routes, 4 pierres par case pavée, compté au carreau et arrondi une fois pour toute la place ; herbe, terre et gravats gratuits.
+- **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable, au moins égal à celui de la surface de route équivalente.
+- **Validé** : le prix est la somme du sol et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
+- **Facture** (demande de Tristan, 1er janvier 2027) : l'atelier affiche le prix ligne par ligne et le total (`plazaBill`). **Prix du sol, validé par Tristan le 1er janvier 2027** : le barème des routes, 4 pierres par case pavée, compté au carreau et arrondi une fois pour toute la place ; herbe, terre et gravats gratuits.
 - **Effet** : aucun dans cette tranche. La bonne humeur viendra plus tard ([ticket 101](https://github.com/NazzTazz/Arbestra/issues/101)).
 - **Vie de la place** (demande de Tristan, 1er janvier 2027) : les villageois y flânent, s'arrêtent devant l'eau et s'assoient sur les bancs, deux par banc. Certains ne font que traverser. Un banc dont l'avant est bouché ne sert à personne.
 - **Lien prévu avec la bonne humeur** : `plazaAmenities(recette)` donne les assises accessibles, la surface où marcher et le nombre de chaque élément. Le serveur la lira depuis la recette. Ce qu'une place rapporte reste **ouvert**, et ne dépendra jamais des villageois vus à l'écran : ils sont de l'affichage.
