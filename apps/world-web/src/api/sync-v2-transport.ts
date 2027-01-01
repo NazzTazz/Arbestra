@@ -2,6 +2,7 @@ import {
   processingCommandIsValid,
   processingConfirmationV2IsValid,
   syncV2BatchIsValid,
+  syncV2SnapshotIsForeign,
   syncV2SnapshotPageIsValid,
   SYNC_V2_PAGES_HEADER,
   SYNC_V2_SNAPSHOT_MAX_PAGES,
@@ -42,6 +43,7 @@ import {
 } from '@arbestra/contracts';
 import {
   SyncV2HttpError,
+  SyncV2Outdated,
   SyncV2Session,
   SyncV2ResyncRequired,
   SyncV2SessionExpired,
@@ -77,6 +79,9 @@ type Options = {
    * this receives the delay before the next attempt, then null once a read
    * succeeds again. */
   onScopeTooLarge?: (retryInMs: number | null) => void;
+  /** The server runs another version than this page: called once, nothing is
+   * read any more. Commands still leave, so a gesture under way is not lost. */
+  outdated?: () => void;
   /** False for a one-shot read: no stream is opened (one per session). */
   listen?: boolean;
 };
@@ -127,6 +132,7 @@ export class SyncV2Transport {
         },
       ),
     );
+    if (syncV2SnapshotIsForeign(input, generation)) throw new SyncV2Outdated();
     if (!startsSnapshot(input) || input.generation !== generation) throw new SyncV2ResyncRequired();
     const transport = new SyncV2Transport(worldSlug, input.worldId, input.villageId, options, generation);
     try {
@@ -140,6 +146,7 @@ export class SyncV2Transport {
   generation: number;
   private session: SyncV2Session | null = null;
   private closed = false;
+  private outdated = false;
   private readonly controller = new AbortController();
   private retry: ReturnType<typeof setTimeout> | undefined;
   private refreshFlight: Promise<void> | null = null;
@@ -183,8 +190,18 @@ export class SyncV2Transport {
     );
   }
   /** A new owner (the mounted village) takes over an already open session. */
-  rebind(handlers: Pick<Options, 'publish' | 'expired' | 'onScopeTooLarge'>) {
+  rebind(handlers: Pick<Options, 'publish' | 'expired' | 'onScopeTooLarge' | 'outdated'>) {
     this.options = { ...this.options, ...handlers };
+    if (this.outdated) this.options.outdated?.();
+  }
+  /** Ends every read for good when the page cannot read the server's snapshots. */
+  private checkVersion(input: unknown, continued = false) {
+    if (!syncV2SnapshotIsForeign(input, this.generation, continued)) return;
+    if (!this.outdated && !this.closed) {
+      this.outdated = true;
+      this.options.outdated?.();
+    }
+    throw new SyncV2Outdated();
   }
   /** A refused snapshot because the village is too large: records the next
    * delay (Retry-After, else a growing bounded backoff) and flags it. */
@@ -237,6 +254,7 @@ export class SyncV2Transport {
   }
   private async finishStart(input: unknown) {
     if (this.closed) return;
+    this.checkVersion(input);
     if (
       !startsSnapshot(input) ||
       input.worldId !== this.worldId ||
@@ -281,6 +299,7 @@ export class SyncV2Transport {
    * and only then published (docs/DESIGN-PAGINATION-SNAPSHOT-V2.md). */
   private async install(input: unknown, session: SyncV2Session): Promise<void> {
     for (let restarts = 0; ; restarts++) {
+      this.checkVersion(input);
       if (!syncV2SnapshotPageIsValid(input)) {
         if (!this.closed && this.session === session) session.apply(input);
         return;
@@ -343,8 +362,10 @@ export class SyncV2Transport {
             page: { after },
           }),
         });
+        this.checkVersion(page, true);
         return syncV2SnapshotPageIsValid(page) ? page : null;
       } catch (error) {
+        if (error instanceof SyncV2Outdated) throw error;
         if (error instanceof SyncV2HttpError && error.code === 'SYNC_SNAPSHOT_PAGE_EXPIRED') return null;
         const transient = !(error instanceof SyncV2HttpError) || error.status >= 500;
         if (this.closed || error instanceof SyncV2SessionExpired || !transient || attempt >= PAGE_ATTEMPTS) throw error;
@@ -354,7 +375,7 @@ export class SyncV2Transport {
   }
   private async listen(): Promise<void> {
     const session = this.session;
-    if (this.closed || !session) return;
+    if (this.closed || this.outdated || !session) return;
     try {
       await session.connect(this.root + '/sync/stream');
     } catch (error) {
@@ -378,6 +399,7 @@ export class SyncV2Transport {
           // Even a snapshot is refused: a stream epoch was replaced, which a
           // subscription generation never accepts. Reopen a new one.
           if (refreshError instanceof SyncV2ResyncRequired) return this.reopen();
+          if (refreshError instanceof SyncV2Outdated) return;
           failure = refreshError;
         }
       }
@@ -394,7 +416,7 @@ export class SyncV2Transport {
    * caller decides when the held chunks no longer fit (`desireChunkDrift`) and does not repeat a
    * request that did not change them. The session is replaced; commands wait for the new one. */
   resubscribe(): Promise<void> {
-    if (this.closed) return Promise.resolve();
+    if (this.closed || this.outdated) return Promise.resolve();
     // A pending stream retry would listen on the new session as well as its own listener.
     clearTimeout(this.retry);
     this.resubscribing ??= this.reopen().finally(() => {
@@ -412,7 +434,7 @@ export class SyncV2Transport {
     try {
       await this.start();
     } catch (error) {
-      if (this.closed) return;
+      if (this.closed || this.outdated) return;
       if (error instanceof SyncV2SessionExpired) {
         this.close();
         this.options.expired();
@@ -425,7 +447,7 @@ export class SyncV2Transport {
     if (this.refreshFlight) return this.refreshFlight;
     this.refreshFlight = (async () => {
       const session = this.session;
-      if (this.closed || !session) return;
+      if (this.closed || this.outdated || !session) return;
       const cursors = session.cursors;
       let input: unknown;
       try {

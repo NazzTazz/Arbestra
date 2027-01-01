@@ -36,6 +36,7 @@ export function WorldLoading({
   error,
   detail,
   onRetry,
+  retryLabel = 'Réessayer',
   lobbyUrl,
 }: {
   worldName?: string | undefined;
@@ -47,6 +48,7 @@ export function WorldLoading({
   /** A second line under the problem, e.g. what the game does about it. */
   detail?: string | undefined;
   onRetry?: (() => void) | undefined;
+  retryLabel?: string | undefined;
   lobbyUrl?: string | undefined;
 }) {
   const problem = error ?? progress?.error;
@@ -76,7 +78,7 @@ export function WorldLoading({
           <div className="world-loading-actions">
             {problem && onRetry && (
               <button type="button" onClick={onRetry}>
-                Réessayer
+                {retryLabel}
               </button>
             )}
             {lobbyUrl && <a href={lobbyUrl}>Retour aux mondes</a>}

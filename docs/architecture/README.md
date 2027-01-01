@@ -39,7 +39,7 @@ Règles durables du code livré. Chaque document garde en tête des paragraphes 
 ## Specs en cours ou prévues
 
 - **Trajets** : [dans le village](../SPEC-TRAJETS-DE-VILLAGE-2026-12-24.md) (reste la tranche C), [entre villages](../SPEC-TRAJETS-ENTRE-VILLAGES-2026-12-25.md) (reste la tranche 2), [transport attelé et usure](../SPEC-TRANSPORT-ATTELE-ROUTES-USURE.md).
-- **Économie** : [équilibrage](../SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md), [repousse du bois](../SPEC-BOIS-REPOUSSE-2026-12-29.md) (validée, à coder), [registre des ressources et calcul hors verrou](../SPEC-REFONTE-NAVIGATION-ECONOMIE.md) (§5 et §6 seulement).
+- **Économie** : [équilibrage](../SPEC-EQUILIBRAGE-ECONOMIQUE-2026-12-24.md), [repousse du bois](../SPEC-BOIS-REPOUSSE-2026-12-29.md) (validée, à coder), [registre des ressources](../SPEC-REGISTRE-RESSOURCES-2027-01-01.md) (proposé, à coder), [calcul hors verrou](../SPEC-REFONTE-NAVIGATION-ECONOMIE.md) (§5 seulement).
 - **Village** : [cases de route, places et accessoires](../SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md).
 - **Monde et découverte** : [université, sciences et expéditions](../SPEC-UNIVERSITE-SCIENCES-DECOUVERTE.md), [vues village, région et carte](../SPEC-VUES-TERRAIN-REGION-MONDE-TORIQUE.md), [karma et voisinage](../ETUDE-KARMA-VOISINAGE.md) (étude), [combat](../combat-engine/README.md) (emplacement réservé).
 - **Technique** : [fin du retrait de la synchronisation V1](../INVENTAIRE-LOT-I-2026-11-01.md), [observabilité des parcours](../DESIGN-OBSERVABILITE-PARCOURS.md).

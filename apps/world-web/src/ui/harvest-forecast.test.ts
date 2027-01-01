@@ -10,8 +10,10 @@ import {
 } from '@arbestra/contracts';
 import {
   GestureForecasts,
+  GestureWave,
   PlannedTargets,
   dayText,
+  plotStock,
   depositStock,
   forecastGesture,
   reconcileReceipt,
@@ -308,6 +310,14 @@ describe('wood that grows back', () => {
   });
 });
 
+it('counts the carrots grown since the village was read, up to the capacity of the plot', () => {
+  const at = Date.parse('2026-12-31T12:00:00Z'),
+    plot = { capacity: 600, storedCarrots: 0, productionPerHour: 120, productionUpdatedAt: '2026-12-31T12:00:00Z' };
+  expect([at - 1000, at, at + 30 * 60_000, at + 24 * 3_600_000].map((now) => plotStock(plot, now))).toEqual([
+    0, 0, 60, 600,
+  ]);
+});
+
 describe('reconcileReceipt', () => {
   const sent = forecastGesture(
     { intent: intent({ gardens: [{ cellX: 1, cellY: 2 }], stone: [STONE] }) },
@@ -331,9 +341,9 @@ describe('reconcileReceipt', () => {
     expect(labels).toMatchObject([{ key: STONE, text: 'Hors de portée\n+0', resource: 'error', second: true }]);
   });
 
-  it('corrects a different amount with the real one', () => {
+  it('says nothing when only the amount differs: the order was taken', () => {
     const labels = reconcileReceipt(sent, receipt({ accepted: [{ ...accepted[0]!, amount: 31 }, accepted[1]!] }), ctx);
-    expect(labels).toMatchObject([{ key: 'garden:1:2', text: 'Ajusté\n+31', resource: 'carrot', second: true }]);
+    expect(labels).toEqual([]);
   });
 
   it('shows nothing for a refusal the forecast announced with the same reason', () => {
@@ -371,7 +381,7 @@ describe('reconcileReceipt', () => {
       accepted: [{ key: WOOD, cellX: 3, cellY: 4, resource: 'wood', amount: 500, treeIndices: [4] }],
       refused: [{ key: WOOD, reason: 'tree-not-found' }],
     });
-    expect(texts(reconcileReceipt(wood, partial, ctx))).toEqual(['Ajusté\n+500', 'Arbre introuvable\n+0']);
+    expect(texts(reconcileReceipt(wood, partial, ctx))).toEqual(['Arbre introuvable\n+0']);
   });
 
   it('shows every label when no forecast exists (a gesture replayed after a reload)', () => {
@@ -393,8 +403,8 @@ describe('GestureForecasts', () => {
     const forecasts = new GestureForecasts();
     const accepted = [{ key: STONE, cellX: 8, cellY: 4, resource: 'stone' as const, amount: 2000 }];
     forecasts.plan(forecastGesture({ intent: intent({ stone: [STONE] }) }, lookup()));
-    const first = forecasts.settle(receipt({ accepted: [{ ...accepted[0]!, amount: 1900 }] }), ctx);
-    expect(texts(first)).toEqual(['Ajusté\n+1900']);
+    const first = forecasts.settle(receipt({ refused: [{ key: STONE, reason: 'out-of-range' }] }), ctx);
+    expect(texts(first)).toEqual(['Hors de portée\n+0']);
     expect(forecasts.settle(receipt({ accepted }), ctx)).toEqual([]);
   });
 
@@ -418,6 +428,43 @@ describe('GestureForecasts', () => {
     );
     expect(texts(forecasts.settle(receipt({ refused: [{ key: WOOD, reason: 'cancelled' }] }), ctx))).toEqual([
       'Annulé\n+0',
+    ]);
+  });
+});
+
+describe('GestureWave', () => {
+  const trees = (...treeIndices: number[]) => ({
+    intent: intent({ wood: [WOOD], woodTrees: [{ featureId: WOOD, treeIndices }] }),
+  });
+  it('raises each amount once, as the gesture meets its target, and nothing more as it leaves', () => {
+    const wave = new GestureWave();
+    for (const index of [0, 1, 2]) {
+      const now = wave.meet(forecastGesture(trees(index), lookup()).labels);
+      expect(now.map((l) => [l.text, l.tree?.treeIndex])).toEqual([['+500', index]]);
+    }
+    expect(wave.meet(forecastGesture(trees(1), lookup()).labels)).toEqual([]);
+    const whole = forecastGesture(trees(0, 1, 2), lookup());
+    expect(wave.leave(whole)).toEqual({ rest: [], forecast: whole });
+  });
+  it('keeps the refusals for the end of the gesture', () => {
+    const wave = new GestureWave(),
+      queued = lookup({ tree: (_id, index) => tree({ queued: index === 1 ? 'cut' : null }) });
+    expect(wave.meet(forecastGesture(trees(1), queued).labels)).toEqual([]);
+    expect(texts(wave.meet(forecastGesture(trees(0), queued).labels))).toEqual(['+500']);
+    expect(texts(wave.leave(forecastGesture(trees(1, 0), queued)).rest)).toEqual(['Déjà prévu']);
+  });
+  it('tells the tree shown but not taken, even when the village changed during the gesture', () => {
+    const wave = new GestureWave(),
+      felled = lookup({ tree: (_id, index) => tree(index === 0 ? { state: 'stump', remaining: 0 } : {}) });
+    wave.meet(forecastGesture(trees(0), lookup()).labels);
+    wave.meet(forecastGesture(trees(1), lookup()).labels);
+    const { forecast, rest } = wave.leave(forecastGesture(trees(0, 1), felled));
+    expect(rest).toEqual([]);
+    const accepted = receipt({
+      accepted: [{ key: WOOD, cellX: 3, cellY: 4, amount: 500, resource: 'wood', treeIndices: [1] }],
+    });
+    expect(reconcileReceipt(forecast, accepted, ctx)).toMatchObject([
+      { text: 'Non pris en compte\n+0', tree: { treeIndex: 0 } },
     ]);
   });
 });
