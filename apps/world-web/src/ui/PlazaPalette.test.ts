@@ -78,7 +78,7 @@ it('shows a square from above, its first row at the bottom', () => {
   expect(plan).toMatch(/class="is-green" x="35.08" y="19.08"/);
 });
 
-it.each(['fountain', 'well'])('has a picture of the %s', (kind) => {
+it.each(['fountain', 'well', 'oracle_statue'])('has a picture of the %s', (kind) => {
   const url = peekBuildingThumbnail(`infra:${kind}`)!;
   expect(existsSync(new URL(`../../public${url.split('?')[0]}`, import.meta.url))).toBe(true);
 });

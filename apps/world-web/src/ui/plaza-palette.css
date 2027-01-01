@@ -90,6 +90,9 @@
 .plaza-plan .is-fountain {
   fill: #3f7f9f;
 }
+.plaza-plan .is-oracle_statue {
+  fill: #b9b5aa;
+}
 .plaza-plan .is-empty {
   fill: #7fc4ff;
 }

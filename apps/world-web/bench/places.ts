@@ -56,6 +56,7 @@ import {
 import { PARVIS, PARVIS_FLOOR } from './parvis';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
+import { OracleStatues } from '../src/scene/oracle-statue';
 import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
 import { PlazaStroller, plazaPlace } from '../src/scene/plaza-stroll';
 import { brazierMasonry, VillageBraziers } from '../src/scene/village-braziers';
@@ -121,6 +122,8 @@ const marks = {
 };
 
 const { asInGame, splash, jet } = accessoryKit(scene);
+/** The model of the game, loaded with the page here. */
+const statues = new OracleStatues(scene);
 const shapes = new Map<string, { node: string; parts: Mesh[] }>();
 let fountainMarks: TransformNode[] = [];
 /** A shape with two materials comes as one mesh per material (`_primitive0`, `_primitive1`);
@@ -405,6 +408,13 @@ function made(source: { parts: Mesh[] }, shape: string, anchor: PlazaAnchor, qua
   }
   return root.parent!;
 }
+/** The statue, already in the frame of the game. */
+function statue(anchor: PlazaAnchor, quarterTurns: number, paint?: (material: Material | null) => Material | null) {
+  const { root } = statues.create(quarterTurns, paint),
+    { x, y } = plazaAnchorPosition(plaza.size, anchor);
+  root.position.set(x * CELL_UNITS, FLOOR, y * CELL_UNITS);
+  return root;
+}
 const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
   // The mirrored end of a hedge is not exported by the bench yet: close enough for a trial.
   hedge: (shape) => `buisson-${shape.replace('bout-b', 'bout-a')}-pres`,
@@ -443,6 +453,10 @@ function drawElements(closing: ReadonlySet<number>): void {
     if (held?.kind === 'bush-round') stand('buisson-rond-pres', anchor, held.quarterTurns, red);
     if (held?.kind === 'bench') stand('banc', anchor, held.quarterTurns, red);
     if (held?.kind === 'well') stand('puits', anchor, held.quarterTurns, red);
+    if (held?.kind === 'oracle_statue')
+      keep(['statue', anchor.column, anchor.row, anchor.span, held.quarterTurns, red].join(), () =>
+        statue(anchor, held.quarterTurns, red ? reddened : undefined),
+      );
     if (held?.kind === 'brazier' && red)
       for (const mesh of fires.meshesOf(`${anchor.column}:${anchor.row}`)) {
         paintedBraziers.push({ mesh, material: mesh.material });
@@ -624,27 +638,27 @@ function tryAnchor(anchor: PlazaAnchor): string {
   plaza = { ...plaza, anchors: [...plaza.anchors, anchor] };
   return '';
 }
-const turnable = (kind: PlazaElementKind) => kind === 'bench' || kind === 'well' || kind.endsWith('-quarter');
+const fronted = (kind: PlazaElementKind) => kind === 'bench' || kind === 'oracle_statue';
+const turnable = (kind: PlazaElementKind) => fronted(kind) || kind === 'well' || kind.endsWith('-quarter');
 /** Quarter turns given with R to what is about to be put down. */
 let spin = 0;
-/** A quarter turns its round side outwards, a bench looks at the middle; R then turns them. */
+/** A quarter turns its round side outwards, a bench or a statue looks at the middle; R then turns them. */
 function facing(kind: PlazaElementKind, { x, y }: PlazaPoint): number {
-  const alone =
-    kind === 'bench'
-      ? Math.abs(x) > Math.abs(y)
-        ? x > 0
-          ? 2
-          : 0
-        : y > 0
-          ? 3
-          : 1
-      : x > 0
-        ? y > 0
-          ? 0
-          : 3
-        : y > 0
-          ? 1
-          : 2;
+  const alone = fronted(kind)
+    ? Math.abs(x) > Math.abs(y)
+      ? x > 0
+        ? 2
+        : 0
+      : y > 0
+        ? 3
+        : 1
+    : x > 0
+      ? y > 0
+        ? 0
+        : 3
+      : y > 0
+        ? 1
+        : 2;
   return turnable(kind) ? (alone + spin) % 4 : alone;
 }
 function use(point: PlazaPoint, first: boolean): void {
@@ -698,7 +712,7 @@ function pointed(event: PointerEvent): PlazaPoint | null {
   };
 }
 /** What a click would put down, seen through: its model, the way it looks, and red where it cannot stand. */
-const GHOSTS: Record<PlazaElementKind, string> = {
+const GHOSTS: Record<Exclude<PlazaElementKind, 'oracle_statue'>, string> = {
   'bush-cube': 'buisson-cube-seul-pres',
   'bush-quarter': 'buisson-quart-seul-pres',
   'bush-round': 'buisson-rond-pres',
@@ -750,6 +764,10 @@ function drawGhost(): void {
   ghost = null;
   if (!anchor || !kind) return;
   if (!red && !plaza.anchors.includes(anchor)) red = !!refusalOf({ ...anchor, element: { kind, quarterTurns } });
+  if (kind === 'oracle_statue') {
+    ghost = statue(anchor, quarterTurns, (material) => veiled(material, red));
+    return;
+  }
   const root = holder(anchor, quarterTurns);
   ghost = root.parent as TransformNode;
   ghost.parent = null;
@@ -991,7 +1009,7 @@ window.addEventListener('resize', () => engine.resize());
 showLight();
 drawFloor();
 drawHud();
-await loadShapes();
+await Promise.all([loadShapes(), statues.load()]);
 // The ghost of a brazier: the game's own masonry.
 const masonry = brazierMasonry(scene, plain('brasero', '#c4c7cb'), 'brasero');
 masonry.setEnabled(false);

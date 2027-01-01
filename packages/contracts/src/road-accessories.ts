@@ -65,6 +65,8 @@ export const PLAZA_ELEMENT_PRICES: Record<PlazaElementKind, RoadAccessoriesQuote
   ...ROAD_ACCESSORY_PRICES,
   well: { stone: 0, wood: 0, timber: 4, 'cut-stone': 10 },
   fountain: { stone: 0, wood: 0, 'cut-stone': 50 },
+  /** Open: it is to be earned, and Tristan has not set a price (spec §6.1). */
+  oracle_statue: { stone: 0, wood: 0 },
 };
 /** What a square costs, line by line. */
 export interface PlazaBill {

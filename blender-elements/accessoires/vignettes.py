@@ -24,16 +24,19 @@ for code, nom in {'bush-cube': 'hedge-cube-seul', 'bush-quarter': 'hedge-quart-s
     zs=[(o.matrix_world@Vector(v)).z for v in o.bound_box]; milieu=Vector((0,0,(min(zs)+max(zs))/2))
     d=Vector((1,-1.25,.85)).normalized(); c.location=milieu+d*6; c.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); c.data.ortho_scale={'bench':1.14}.get(code,1.55)
     sc.render.filepath=str(racine/'thumbnails'/f'{code}.png'); bpy.ops.render.render(write_still=True)
-# La fontaine et le puits ne vont que sur une place : leurs modeles sont encore ceux du banc.
+# La fontaine et le puits ne vont que sur une place : leurs modeles sont encore ceux du banc. La statue est celle du jeu.
 banc = pathlib.Path(__file__).resolve().parents[2] / "apps/world-web/bench/assets/accessoires"
-for code, fichier in (('fountain', 'fontaine'), ('well', 'puits')):
+statue=livre.with_name('statue.glb'); statue.write_bytes(gzip.decompress(next((racine/'accessories').glob('oracle-statue-*.glb.gz')).read_bytes()))
+for code, fichier in (('fountain', banc/'fontaine.glb'), ('well', banc/'puits.glb'), ('oracle_statue', statue)):
     for o in bpy.data.objects:
         if o.type=='MESH': o.hide_render=True
     avant=set(bpy.data.objects); connus=set(bpy.data.materials)
-    bpy.ops.import_scene.gltf(filepath=str(banc/f'{fichier}.glb'))
+    bpy.ops.import_scene.gltf(filepath=str(fichier))
     for m in set(bpy.data.materials)-connus:
         b=next(n for n in m.node_tree.nodes if n.type=='BSDF_PRINCIPLED'); b.inputs['Specular IOR Level'].default_value=0; b.inputs['Roughness'].default_value=1
-    pieces=[o for o in set(bpy.data.objects)-avant if o.type=='MESH']; print('PIECES', code, [o.name for o in pieces])
+    pieces=[o for o in set(bpy.data.objects)-avant if o.type=='MESH' and not o.name.endswith('_LOD1')]
+    for o in set(bpy.data.objects)-avant: o.hide_render=o not in pieces
+    print('PIECES', code, [o.name for o in pieces])
     # Cadre calculé sur les sommets vus par la caméra : rien ne dépasse, même en hauteur.
     d=Vector((1,-1.25,.85)).normalized(); q=(-d).to_track_quat('-Z','Y'); points=[q.inverted()@(o.matrix_world@v.co) for o in pieces for v in o.data.vertices]
     (x0,x1),(y0,y1)=[(min(p[a] for p in points),max(p[a] for p in points)) for a in (0,1)]

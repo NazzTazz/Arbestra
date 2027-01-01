@@ -56,6 +56,8 @@ export const PLAZA_ELEMENT_WIDTHS = {
   'planter-low-quarter': 0.25,
   'planter-high': 0.25,
   'planter-high-quarter': 0.25,
+  /** 1 unit by 1.08, at 2.5 units a cell. */
+  oracle_statue: 0.44,
 } as const;
 export type PlazaElementKind = keyof typeof PLAZA_ELEMENT_WIDTHS;
 export const PLAZA_ELEMENT_KINDS = Object.keys(PLAZA_ELEMENT_WIDTHS) as PlazaElementKind[];
