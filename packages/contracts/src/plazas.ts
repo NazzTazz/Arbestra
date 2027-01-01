@@ -20,6 +20,10 @@ export const PLAZA_TILES_PER_CELL = 4;
 export const PLAZA_ANCHOR_SPANS = [1, 2, 4] as const;
 export type PlazaAnchorSpan = (typeof PLAZA_ANCHOR_SPANS)[number];
 
+/** Shades of a floor tile, whatever its surface. Light ones: the client mixes them into the surface. */
+export const PLAZA_TINTS = ['natural', 'light', 'dark', 'ochre', 'brick', 'moss', 'slate', 'plum'] as const;
+export type PlazaTint = (typeof PLAZA_TINTS)[number];
+
 /** Width of each element, in cells: it alone decides which anchors take it. */
 export const PLAZA_ELEMENT_WIDTHS = {
   fountain: 0.98,
@@ -67,6 +71,11 @@ export const PlazaRecipeSchema = Type.Object(
     size: Type.Union(PLAZA_SIZES.map((value) => Type.Literal(value))),
     /** One surface per tile, row after row. */
     floor: Type.Array(RoadCellSurfaceSchema, { minItems: SMALLEST ** 2, maxItems: LARGEST ** 2 }),
+    /** One tint per tile, in the same order. */
+    tints: Type.Array(Type.Union(PLAZA_TINTS.map((value) => Type.Literal(value))), {
+      minItems: SMALLEST ** 2,
+      maxItems: LARGEST ** 2,
+    }),
     /** In the order they were put down: the last one that closes the way is the one to move. */
     anchors: Type.Array(PlazaAnchorSchema, { maxItems: LARGEST ** 2 }),
   },
@@ -76,6 +85,9 @@ export type PlazaRecipe = Static<typeof PlazaRecipeSchema>;
 
 export const plazaFloor = (size: PlazaSize, surface: RoadCellSurface): RoadCellSurface[] =>
   Array.from({ length: plazaSide(size) ** 2 }, () => surface);
+
+export const plazaTints = (size: PlazaSize, tint: PlazaTint = 'natural'): PlazaTint[] =>
+  Array.from({ length: plazaSide(size) ** 2 }, () => tint);
 
 /** Centre of an anchor, in cells from the centre of the square. */
 export function plazaAnchorPosition(size: PlazaSize, anchor: PlazaAnchor): { x: number; y: number } {
@@ -286,7 +298,7 @@ export function plazaRecipeRefusal(value: unknown): PlazaRefusalCode | null {
   const side = plazaSide(value.size),
     entrances = new Set(plazaEntrances(value.size).flat()),
     taken = new Set<number>();
-  if (value.floor.length !== side ** 2) return 'RECIPE_MALFORMED';
+  if (value.floor.length !== side ** 2 || value.tints.length !== side ** 2) return 'RECIPE_MALFORMED';
   for (const anchor of value.anchors) {
     if (anchor.column + anchor.span > side || anchor.row + anchor.span > side) return 'ANCHOR_OUTSIDE';
     const tiles = plazaAnchorTiles(value.size, anchor);
