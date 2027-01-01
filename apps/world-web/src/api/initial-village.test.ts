@@ -20,6 +20,7 @@ const load = async () => {
     ...village,
     SyncV2HttpError: transport.SyncV2HttpError,
     SyncV2SessionExpired: session.SyncV2SessionExpired,
+    SyncV2Outdated: session.SyncV2Outdated,
     RECONNECT_BACKOFF_MS: reconnect.RECONNECT_BACKOFF_MS,
   };
 };
@@ -64,6 +65,19 @@ it('sends an expired session straight to the login screen: one attempt, the sess
   expect(await outcome).toBeInstanceOf(SyncV2SessionExpired);
   await vi.advanceTimersByTimeAsync(120000);
   expect(v2.read).toHaveBeenCalledExactlyOnceWith('expired');
+});
+it('stops at once on a server of another version, which only a reload can read', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('location', { href: 'http://localhost/village?world=newer' });
+  const { initialVillageRead, SyncV2Outdated } = await load();
+  v2.read.mockRejectedValue(new SyncV2Outdated());
+  const outcome = initialVillageRead().then(
+    () => 'resolved',
+    (error: unknown) => error,
+  );
+  expect(await outcome).toBeInstanceOf(SyncV2Outdated);
+  await vi.advanceTimersByTimeAsync(120000);
+  expect(v2.read).toHaveBeenCalledExactlyOnceWith('newer');
 });
 it('stops at once on a missing village or world, with the server refusal for the screen', async () => {
   vi.useFakeTimers();

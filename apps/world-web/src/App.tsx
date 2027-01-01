@@ -20,7 +20,7 @@ import { MarketPanel } from './ui/MarketPanel';
 import { constructionCosts } from '@arbestra/contracts';
 import { processingCommandBuilding, useVillageSyncV2 } from './api/processing-v2';
 import { SyncV2HttpError } from './api/sync-v2-transport';
-import { SyncV2SessionExpired } from './api/sync-v2-session';
+import { SyncV2Outdated, SyncV2SessionExpired } from './api/sync-v2-session';
 import { RECONNECT_BACKOFF_MS, SpacedRetry } from './api/reconnect';
 import type { ProcessingCommand } from '@arbestra/contracts';
 import { InfrastructureTools } from './ui/InfrastructureTools';
@@ -67,6 +67,7 @@ import type { ExploitationRequest, ExploitationPreview } from '@arbestra/contrac
 import { type GameNotification } from './ui/NotificationStack';
 import { browserSaidStore, droppedRequestNews } from './ui/dropped-requests';
 import { OracleJournal } from './ui/OracleJournal';
+import { OutdatedBanner, OutdatedScreen } from './ui/OutdatedPage';
 import { SmokeBadge, SmokePanel } from './ui/SmokePanel';
 import { smokeHeading } from './scene/horizon-smoke-heading';
 import { VisitorBadge, VisitorPanel } from './ui/VisitorPanel';
@@ -176,6 +177,8 @@ export function App({ starter }: { starter?: StarterController } = {}) {
   // The first read of the village gave up (a busy or failing server): the
   // "connection impossible" screen, whose retries continue while it shows.
   const [initialLost, setInitialLost] = useState(false);
+  // The first read came from a server of another version than this page.
+  const [initialOutdated, setInitialOutdated] = useState(false);
   const initialRetry = useRef<SpacedRetry | null>(null);
   const expireSession = useCallback(() => setNeedsLogin(true), []);
   const [error, setError] = useState<string | null>(null);
@@ -837,8 +840,10 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         .catch((reason: unknown) => {
           if (cancelled) return;
           // An expired session goes straight to the login screen, a missing
-          // village or world is final: the server's own message is shown.
+          // village or world is final: the server's own message is shown. So is a
+          // server of another version: the page must be reloaded.
           if (reason instanceof SyncV2SessionExpired) setNeedsLogin(true);
+          else if (reason instanceof SyncV2Outdated) setInitialOutdated(true);
           else if (reason instanceof SyncV2HttpError && reason.status === 404) setError(reason.message);
           else {
             setInitialLost(true);
@@ -2063,6 +2068,7 @@ export function App({ starter }: { starter?: StarterController } = {}) {
         lobbyUrl={LOBBY_URL}
       />
     );
+  if (!state && initialOutdated) return <OutdatedScreen worldName={worldLabel} lobbyUrl={LOBBY_URL} />;
   if (!state)
     return initialLost ? (
       <WorldLoading
@@ -2914,7 +2920,9 @@ export function App({ starter }: { starter?: StarterController } = {}) {
           lobbyUrl={LOBBY_URL}
         />
       )}
-      {villageLost && (
+      {villageV2.outdated && !villageLost && <OutdatedBanner />}
+      {villageLost && villageV2.outdated && <OutdatedScreen worldName={state.world.name} lobbyUrl={LOBBY_URL} />}
+      {villageLost && !villageV2.outdated && (
         <WorldLoading
           worldName={state.world.name}
           error={CONNECTION_LOST}
