@@ -363,7 +363,6 @@ export interface RoadAccessoryView extends Cell {
 export function roadAccessoryViews(items: readonly StandingAccessory[], world: World): RoadAccessoryView[] {
   const joined = new Map(
     plazaJoinedPieces({
-      size: 3,
       anchors: items
         .filter(({ accessory }) => joinedFamily(accessory))
         .map(({ accessory: kind, quarterX, quarterY, quarterTurns }) => ({

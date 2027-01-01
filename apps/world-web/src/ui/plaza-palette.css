@@ -20,6 +20,28 @@
 .plaza-showroom .showroom-model .resource-costs {
   font-size: 0.74rem;
 }
+.plaza-sizes {
+  display: grid;
+  grid-template: repeat(4, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  min-height: 0;
+}
+.command-palette .plaza-sizes button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--hud-border);
+  border-radius: 5px;
+  background: #284469;
+  color: #edf4ff;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.command-palette .plaza-sizes button[aria-pressed='true'] {
+  border-color: #b7d6ff;
+  background: #4c78b2;
+}
 .plaza-tints {
   display: grid;
   grid-template: repeat(4, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
@@ -50,6 +72,7 @@
   stroke-width: 1.5;
 }
 .plaza-plan {
+  max-width: 168px;
   height: 98px;
   border-radius: 4px;
   filter: drop-shadow(0 5px 4px #26344750);
@@ -73,6 +96,10 @@
 .plaza-showroom .showroom-model:not(:has(.resource-costs)) {
   flex-basis: 130px;
   grid-template-columns: 130px;
+}
+.plaza-models.plaza-showroom .showroom-model {
+  flex-basis: 172px;
+  grid-template-columns: 172px;
 }
 /* The row of the tabs stays without them: it holds what to do and what to show. */
 .plaza-row {

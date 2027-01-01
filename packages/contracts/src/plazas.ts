@@ -13,8 +13,23 @@ import { ROAD_CELL_SURFACES } from './road-cells.js';
  * villagers must be able to walk from any entrance to any other. An anchor
  * counts as full even when empty: whoever takes a shared square may fill it
  * without ever closing it. */
-export const PLAZA_SIZES = [2, 3] as const;
+/** Cells along x and y. Odd sides only, so that each one has a middle cell for its entrance; the long side
+ * lies along x, and the square is turned when it is put down. */
+export const PLAZA_SIZES = [
+  { width: 3, depth: 3 },
+  { width: 5, depth: 3 },
+  { width: 7, depth: 3 },
+  { width: 9, depth: 3 },
+  { width: 5, depth: 5 },
+  { width: 7, depth: 5 },
+  { width: 9, depth: 5 },
+] as const;
 export type PlazaSize = (typeof PLAZA_SIZES)[number];
+/** Any rectangle: a size, or a size seen from another side. */
+interface Extent {
+  width: number;
+  depth: number;
+}
 export const PLAZA_TILES_PER_CELL = 4;
 /** Side of an anchor, in tiles: small, medium, large. */
 export const PLAZA_ANCHOR_SPANS = [1, 2, 4] as const;
@@ -48,10 +63,12 @@ export const PLAZA_ELEMENT_KINDS = Object.keys(PLAZA_ELEMENT_WIDTHS) as PlazaEle
 export const plazaElementSpan = (kind: PlazaElementKind): PlazaAnchorSpan =>
   PLAZA_ANCHOR_SPANS.find((span) => PLAZA_ELEMENT_WIDTHS[kind] <= span / PLAZA_TILES_PER_CELL)!;
 
-export const plazaSide = (size: PlazaSize) => size * PLAZA_TILES_PER_CELL;
-const LARGEST = plazaSide(3),
-  SMALLEST = plazaSide(2),
-  tile = Type.Integer({ minimum: 0, maximum: LARGEST - 1 });
+export const plazaColumns = ({ width }: Extent) => width * PLAZA_TILES_PER_CELL;
+export const plazaRows = ({ depth }: Extent) => depth * PLAZA_TILES_PER_CELL;
+export const plazaTileCount = (size: Extent) => plazaColumns(size) * plazaRows(size);
+const COUNTS = PLAZA_SIZES.map(plazaTileCount),
+  perTile = { minItems: Math.min(...COUNTS), maxItems: Math.max(...COUNTS) },
+  tile = (most: number) => Type.Integer({ minimum: 0, maximum: most - 1 });
 export const PlazaElementSchema = Type.Object(
   {
     kind: Type.Union(PLAZA_ELEMENT_KINDS.map((value) => Type.Literal(value))),
@@ -62,8 +79,8 @@ export const PlazaElementSchema = Type.Object(
 export type PlazaElement = Static<typeof PlazaElementSchema>;
 export const PlazaAnchorSchema = Type.Object(
   {
-    column: tile,
-    row: tile,
+    column: tile(Math.max(...PLAZA_SIZES.map(plazaColumns))),
+    row: tile(Math.max(...PLAZA_SIZES.map(plazaRows))),
     span: Type.Union(PLAZA_ANCHOR_SPANS.map((value) => Type.Literal(value))),
     element: Type.Optional(PlazaElementSchema),
   },
@@ -72,53 +89,52 @@ export const PlazaAnchorSchema = Type.Object(
 export type PlazaAnchor = Static<typeof PlazaAnchorSchema>;
 export const PlazaRecipeSchema = Type.Object(
   {
-    size: Type.Union(PLAZA_SIZES.map((value) => Type.Literal(value))),
+    size: Type.Union(
+      PLAZA_SIZES.map(({ width, depth }) =>
+        Type.Object({ width: Type.Literal(width), depth: Type.Literal(depth) }, { additionalProperties: false }),
+      ),
+    ),
     /** One surface per tile, row after row. */
-    floor: Type.Array(Type.Union(PLAZA_SURFACES.map((value) => Type.Literal(value))), {
-      minItems: SMALLEST ** 2,
-      maxItems: LARGEST ** 2,
-    }),
+    floor: Type.Array(Type.Union(PLAZA_SURFACES.map((value) => Type.Literal(value))), perTile),
     /** One tint per tile, in the same order. */
-    tints: Type.Array(Type.Union(PLAZA_TINTS.map((value) => Type.Literal(value))), {
-      minItems: SMALLEST ** 2,
-      maxItems: LARGEST ** 2,
-    }),
+    tints: Type.Array(Type.Union(PLAZA_TINTS.map((value) => Type.Literal(value))), perTile),
     /** In the order they were put down: the last one that closes the way is the one to move. */
-    anchors: Type.Array(PlazaAnchorSchema, { maxItems: LARGEST ** 2 }),
+    anchors: Type.Array(PlazaAnchorSchema, { maxItems: perTile.maxItems }),
   },
   { additionalProperties: false },
 );
-export type PlazaRecipe = Static<typeof PlazaRecipeSchema>;
+export type PlazaRecipe = Omit<Static<typeof PlazaRecipeSchema>, 'size'> & { size: PlazaSize };
 
 export const plazaFloor = (size: PlazaSize, surface: PlazaSurface): PlazaSurface[] =>
-  Array.from({ length: plazaSide(size) ** 2 }, () => surface);
+  Array.from({ length: plazaTileCount(size) }, () => surface);
 
 export const plazaTints = (size: PlazaSize, tint: PlazaTint = 'natural'): PlazaTint[] =>
-  Array.from({ length: plazaSide(size) ** 2 }, () => tint);
+  Array.from({ length: plazaTileCount(size) }, () => tint);
 
 /** Centre of an anchor, in cells from the centre of the square. */
 export function plazaAnchorPosition(size: PlazaSize, anchor: PlazaAnchor): { x: number; y: number } {
-  const along = (index: number) => (index + anchor.span / 2) / PLAZA_TILES_PER_CELL - size / 2;
-  return { x: along(anchor.column), y: along(anchor.row) };
+  const along = (index: number, cells: number) => (index + anchor.span / 2) / PLAZA_TILES_PER_CELL - cells / 2;
+  return { x: along(anchor.column, size.width), y: along(anchor.row, size.depth) };
 }
 /** The tiles an anchor covers, as indices of the floor. */
 export function plazaAnchorTiles(size: PlazaSize, anchor: PlazaAnchor): number[] {
-  const side = plazaSide(size),
+  const columns = plazaColumns(size),
     tiles: number[] = [];
   for (let row = anchor.row; row < anchor.row + anchor.span; row++)
-    for (let column = anchor.column; column < anchor.column + anchor.span; column++) tiles.push(row * side + column);
+    for (let column = anchor.column; column < anchor.column + anchor.span; column++) tiles.push(row * columns + column);
   return tiles;
 }
 /** The four entrances, in the order −y, +x, +y, −x: the border tiles of the middle cell of each side. */
-export function plazaEntrances(size: PlazaSize): number[][] {
-  const side = plazaSide(size),
-    first = (side - PLAZA_TILES_PER_CELL) / 2,
-    along = Array.from({ length: PLAZA_TILES_PER_CELL }, (_, i) => first + i);
+export function plazaEntrances(size: Extent): number[][] {
+  const columns = plazaColumns(size),
+    rows = plazaRows(size),
+    middle = (tiles: number) =>
+      Array.from({ length: PLAZA_TILES_PER_CELL }, (_, i) => (tiles - PLAZA_TILES_PER_CELL) / 2 + i);
   return [
-    along.map((column) => column),
-    along.map((row) => row * side + side - 1),
-    along.map((column) => (side - 1) * side + column),
-    along.map((row) => row * side),
+    middle(columns),
+    middle(rows).map((row) => row * columns + columns - 1),
+    middle(columns).map((column) => (rows - 1) * columns + column),
+    middle(rows).map((row) => row * columns),
   ];
 }
 const STEPS = [
@@ -127,43 +143,57 @@ const STEPS = [
   [-1, 0],
   [0, -1],
 ] as const;
-/** Free tiles next to a tile, by their sides: a villager is narrower than one tile. */
-export function plazaTileNeighbours(size: PlazaSize, index: number, blocked: ReadonlySet<number>): number[] {
-  const side = plazaSide(size),
-    column = index % side,
-    row = Math.floor(index / side);
-  return STEPS.flatMap(([dx, dy]) => {
-    const [x, y] = [column + dx, row + dy],
-      next = y * side + x;
-    return x < 0 || y < 0 || x >= side || y >= side || blocked.has(next) ? [] : [next];
-  });
+/** The covered tiles of a rectangle: 1 under an anchor. */
+interface Cover {
+  size: Extent;
+  columns: number;
+  rows: number;
+  tiles: Uint8Array;
 }
-function entrancesJoined(size: PlazaSize, blocked: ReadonlySet<number>): boolean {
-  const [start, ...others] = plazaEntrances(size),
-    seen = new Set([start![0]!]),
+function coverOf(size: Extent, covered: Iterable<number> = []): Cover {
+  const tiles = new Uint8Array(plazaTileCount(size));
+  for (const index of covered) tiles[index] = 1;
+  return { size, columns: plazaColumns(size), rows: plazaRows(size), tiles };
+}
+/** Free tiles next to a tile, by their sides: a villager is narrower than one tile. */
+function freeNeighbours({ columns, rows, tiles }: Cover, index: number): number[] {
+  const column = index % columns,
+    row = (index - column) / columns,
+    free: number[] = [];
+  for (const [dx, dy] of STEPS) {
+    const x = column + dx,
+      y = row + dy;
+    if (x >= 0 && y >= 0 && x < columns && y < rows && !tiles[y * columns + x]) free.push(y * columns + x);
+  }
+  return free;
+}
+function entrancesJoined(cover: Cover): boolean {
+  const [start, ...others] = plazaEntrances(cover.size),
+    seen = new Uint8Array(cover.tiles.length),
     queue = [start![0]!];
+  seen[start![0]!] = 1;
   for (let next = queue.pop(); next !== undefined; next = queue.pop())
-    for (const neighbour of plazaTileNeighbours(size, next, blocked))
-      if (!seen.has(neighbour)) {
-        seen.add(neighbour);
+    for (const neighbour of freeNeighbours(cover, next))
+      if (!seen[neighbour]) {
+        seen[neighbour] = 1;
         queue.push(neighbour);
       }
-  return others.every((entrance) => seen.has(entrance[0]!));
+  return others.every((entrance) => seen[entrance[0]!]);
 }
 /** Indices of the anchors that close the way between two entrances: put down in
  * order, each one that would cut the square is counted here and left out, so
  * that taking them all away opens it again. An editor shows them in red.
  * Expects anchors that stand inside the square and off its entrances. */
 export function plazaBlockers(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): number[] {
-  const all = new Set(recipe.anchors.flatMap((anchor) => plazaAnchorTiles(recipe.size, anchor)));
-  if (entrancesJoined(recipe.size, all)) return [];
-  const blocked = new Set<number>(),
+  const all = recipe.anchors.flatMap((anchor) => plazaAnchorTiles(recipe.size, anchor));
+  if (entrancesJoined(coverOf(recipe.size, all))) return [];
+  const cover = coverOf(recipe.size),
     blockers: number[] = [];
   recipe.anchors.forEach((anchor, index) => {
     const tiles = plazaAnchorTiles(recipe.size, anchor);
-    for (const each of tiles) blocked.add(each);
-    if (entrancesJoined(recipe.size, blocked)) return;
-    for (const each of tiles) blocked.delete(each);
+    for (const each of tiles) cover.tiles[each] = 1;
+    if (entrancesJoined(cover)) return;
+    for (const each of tiles) cover.tiles[each] = 0;
     blockers.push(index);
   });
   return blockers;
@@ -178,39 +208,33 @@ export const PLAZA_WALKER_RADIUS = 0.1;
 const ROUTE_CLEARANCE = 0.34,
   ROUTE_PASSES = 160,
   ROUTE_LAST_PASSES = 12;
-/** The low corners of the covered tiles, x then y: read thousands of times per route. */
-function tileCorners(size: PlazaSize, blocked: ReadonlySet<number>): Float64Array {
-  const side = plazaSide(size),
-    corners = new Float64Array(blocked.size * 2);
-  let at = 0;
-  for (const index of blocked) {
-    corners[at++] = (index % side) / PLAZA_TILES_PER_CELL - size / 2;
-    corners[at++] = Math.floor(index / side) / PLAZA_TILES_PER_CELL - size / 2;
-  }
-  return corners;
-}
-/** The way from the nearest covered tile to a point, and its length (0 inside one). */
-function awayFromTiles(point: PlazaPoint, corners: Float64Array) {
-  const width = 1 / PLAZA_TILES_PER_CELL;
+/** The way from the nearest covered tile to a point, and its length: 0 inside one, `Infinity` past two tiles,
+ * further than anyone asks. Read thousands of times per route: only the tiles around the point are. */
+function awayFromTiles({ x, y }: PlazaPoint, { size, columns, rows, tiles }: Cover) {
+  const width = 1 / PLAZA_TILES_PER_CELL,
+    column = Math.floor((x + size.width / 2) * PLAZA_TILES_PER_CELL),
+    row = Math.floor((y + size.depth / 2) * PLAZA_TILES_PER_CELL);
   let nearest = Infinity,
-    x = 0,
-    y = 0;
-  for (let i = 0; i < corners.length; i += 2) {
-    const left = corners[i]!,
-      low = corners[i + 1]!,
-      dx = point.x - Math.min(Math.max(point.x, left), left + width),
-      dy = point.y - Math.min(Math.max(point.y, low), low + width),
-      squared = dx * dx + dy * dy;
-    if (squared >= nearest) continue;
-    nearest = squared;
-    x = dx;
-    y = dy;
-  }
-  return { distance: Math.sqrt(nearest), x, y };
+    awayX = 0,
+    awayY = 0;
+  for (let j = Math.max(0, row - 2); j <= Math.min(rows - 1, row + 2); j++)
+    for (let i = Math.max(0, column - 2); i <= Math.min(columns - 1, column + 2); i++) {
+      if (!tiles[j * columns + i]) continue;
+      const left = i * width - size.width / 2,
+        low = j * width - size.depth / 2,
+        dx = x - Math.min(Math.max(x, left), left + width),
+        dy = y - Math.min(Math.max(y, low), low + width),
+        squared = dx * dx + dy * dy;
+      if (squared >= nearest) continue;
+      nearest = squared;
+      awayX = dx;
+      awayY = dy;
+    }
+  return { distance: Math.sqrt(nearest), x: awayX, y: awayY };
 }
-/** Distance from a point to the nearest covered tile, 0 inside one. */
-export const plazaClearance = (size: PlazaSize, point: PlazaPoint, blocked: ReadonlySet<number>): number =>
-  awayFromTiles(point, tileCorners(size, blocked)).distance;
+/** Distance from a point to the nearest covered tile: 0 inside one, `Infinity` past two tiles. */
+export const plazaClearance = (size: PlazaSize, point: PlazaPoint, blocked: Iterable<number>): number =>
+  awayFromTiles(point, coverOf(size, blocked)).distance;
 /** A point turned around the centre, from +x towards +y. */
 function turned({ x, y }: PlazaPoint, quarterTurns: number): PlazaPoint {
   for (let i = 0; i < quarterTurns % 4; i++) [x, y] = [-y || 0, x];
@@ -224,29 +248,30 @@ function turned({ x, y }: PlazaPoint, quarterTurns: number): PlazaPoint {
  * The anchors that close the way are left out: a route then runs into them. */
 export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaPoint[][] {
   const { size } = recipe,
-    side = plazaSide(size),
     blockers = new Set(plazaBlockers(recipe)),
-    covered = recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
-    entrances = plazaEntrances(size),
-    centre = (index: number): PlazaPoint => ({
-      x: ((index % side) + 0.5) / PLAZA_TILES_PER_CELL - size / 2,
-      y: (Math.floor(index / side) + 0.5) / PLAZA_TILES_PER_CELL - size / 2,
+    covered = recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor)));
+  const centre = (index: number, { width, depth }: Extent): PlazaPoint => ({
+      x: ((index % (width * PLAZA_TILES_PER_CELL)) + 0.5) / PLAZA_TILES_PER_CELL - width / 2,
+      y: (Math.floor(index / (width * PLAZA_TILES_PER_CELL)) + 0.5) / PLAZA_TILES_PER_CELL - depth / 2,
     }),
-    tileOf = ({ x, y }: PlazaPoint) =>
-      Math.floor((y + size / 2) * PLAZA_TILES_PER_CELL) * side + Math.floor((x + size / 2) * PLAZA_TILES_PER_CELL),
-    start = { x: -size / 2, y: 0 };
-  const across = (blocked: ReadonlySet<number>, turning: boolean): PlazaPoint[] => {
-    const end = turning ? { x: 0, y: -size / 2 } : { x: size / 2, y: 0 },
+    tileOf = ({ x, y }: PlazaPoint, { width, depth }: Extent) =>
+      Math.floor((y + depth / 2) * PLAZA_TILES_PER_CELL) * width * PLAZA_TILES_PER_CELL +
+      Math.floor((x + width / 2) * PLAZA_TILES_PER_CELL);
+  const across = (cover: Cover, turning: boolean): PlazaPoint[] => {
+    const { width, depth } = cover.size,
+      start = { x: -width / 2, y: 0 },
+      end = turning ? { x: 0, y: -depth / 2 } : { x: width / 2, y: 0 },
+      entrances = plazaEntrances(cover.size),
       ends = new Set(entrances[turning ? 0 : 1]),
+      slant = Math.hypot(width, depth),
       /** How far a point stands to the left of the straight line, in cells. */
-      aside = ({ x, y }: PlazaPoint) => (turning ? (x + y + size / 2) * Math.SQRT1_2 : y);
-    const corners = tileCorners(size, blocked),
-      clearance = (point: PlazaPoint) => awayFromTiles(point, corners).distance,
+      aside = ({ x, y }: PlazaPoint) => (turning ? ((x + width / 2) * depth + y * width) / slant : y);
+    const clearance = (point: PlazaPoint) => awayFromTiles(point, cover).distance,
       between = (a: PlazaPoint, b: PlazaPoint, t: number) => ({
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,
       }),
-      steps = side * 2;
+      steps = (width + depth) * PLAZA_TILES_PER_CELL;
     if (
       Array.from({ length: steps }, (_, i) => between(start, end, i / steps)).every(
         (p) => clearance(p) >= PLAZA_WALKER_RADIUS,
@@ -256,7 +281,7 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     // Cheapest way over the tiles, which would rather not brush against an obstacle.
     // The left half costs a little more: too little for a detour, enough to choose between equals.
     const price = (index: number) => {
-        const point = centre(index);
+        const point = centre(index, cover.size);
         return (
           (clearance(point) < 0.2 ? 1.6 : 1) +
           (aside(point) > 1e-9 ? 0.01 : 0) +
@@ -276,7 +301,7 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
         arrival = next;
         break;
       }
-      for (const neighbour of plazaTileNeighbours(size, next, blocked)) {
+      for (const neighbour of freeNeighbours(cover, next)) {
         const total = cost.get(next)! + price(neighbour);
         if (total >= (cost.get(neighbour) ?? Infinity)) continue;
         cost.set(neighbour, total);
@@ -286,14 +311,14 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     }
     const tiles: number[] = [];
     for (let at: number | undefined = arrival; at !== undefined && at >= 0; at = before.get(at)) tiles.unshift(at);
-    const bends = [start, ...tiles.map(centre), end];
+    const bends = [start, ...tiles.map((index) => centre(index, cover.size)), end];
     let points = bends.flatMap((point, i) => (i ? [between(bends[i - 1]!, point, 0.5), point] : [point]));
     // Then the staircase becomes a rubber band: pulled straight by its neighbours, pushed off by the obstacles.
     for (let pass = 0; pass < ROUTE_PASSES; pass++)
       points = points.map((point, i) => {
         if (!i || i === points.length - 1) return point;
         const eased = between(point, between(points[i - 1]!, points[i + 1]!, 0.5), 0.5),
-          { distance, x, y } = awayFromTiles(point, corners),
+          { distance, x, y } = awayFromTiles(point, cover),
           // The last passes only smooth: the push leaves small zigzags.
           push =
             pass < ROUTE_PASSES - ROUTE_LAST_PASSES && distance && distance < ROUTE_CLEARANCE
@@ -305,11 +330,15 @@ export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): Plaz
     return points;
   };
   return [false, true].flatMap((turning) =>
-    [0, 1, 2, 3].map((heading) =>
-      across(new Set(covered.map((index) => tileOf(turned(centre(index), 4 - heading)))), turning).map((point) =>
-        turned(point, heading),
-      ),
-    ),
+    [0, 1, 2, 3].map((heading) => {
+      // The rectangle as seen by someone who goes towards +x.
+      const seen = heading % 2 ? { width: size.depth, depth: size.width } : size,
+        cover = coverOf(
+          seen,
+          covered.map((index) => tileOf(turned(centre(index, size), 4 - heading), seen)),
+        );
+      return across(cover, turning).map((point) => turned(point, heading));
+    }),
   );
 }
 
@@ -323,20 +352,22 @@ export type PlazaRefusalCode =
 /** First reason to refuse a recipe, or null. The server decides with it. */
 export function plazaRecipeRefusal(value: unknown): PlazaRefusalCode | null {
   if (!Value.Check(PlazaRecipeSchema, value)) return 'RECIPE_MALFORMED';
-  const side = plazaSide(value.size),
-    entrances = new Set(plazaEntrances(value.size).flat()),
+  const size = value.size as PlazaSize,
+    count = plazaTileCount(size),
+    entrances = new Set(plazaEntrances(size).flat()),
     taken = new Set<number>();
-  if (value.floor.length !== side ** 2 || value.tints.length !== side ** 2) return 'RECIPE_MALFORMED';
+  if (value.floor.length !== count || value.tints.length !== count) return 'RECIPE_MALFORMED';
   for (const anchor of value.anchors) {
-    if (anchor.column + anchor.span > side || anchor.row + anchor.span > side) return 'ANCHOR_OUTSIDE';
-    const tiles = plazaAnchorTiles(value.size, anchor);
+    if (anchor.column + anchor.span > plazaColumns(size) || anchor.row + anchor.span > plazaRows(size))
+      return 'ANCHOR_OUTSIDE';
+    const tiles = plazaAnchorTiles(size, anchor);
     if (tiles.some((each) => entrances.has(each))) return 'ENTRANCE_BLOCKED';
     if (tiles.some((each) => taken.has(each))) return 'ANCHOR_OVERLAP';
     if (anchor.element && PLAZA_ELEMENT_WIDTHS[anchor.element.kind] > anchor.span / PLAZA_TILES_PER_CELL)
       return 'ELEMENT_TOO_LARGE';
     for (const each of tiles) taken.add(each);
   }
-  return plazaBlockers(value).length ? 'PASSAGE_BLOCKED' : null;
+  return plazaBlockers({ size, anchors: value.anchors }).length ? 'PASSAGE_BLOCKED' : null;
 }
 
 /** Shapes of a hedge or a planter, with the sides they join before any turn (0 +x, 1 +y, 2 −x, 3 −y).
@@ -376,7 +407,7 @@ export interface PlazaJoinedPiece {
 /** The shape of each piece of hedge or planter, inferred from its neighbours
  * like a road cell: planters in a row make one long one. The player only
  * chooses the kind. On a larger anchor, a piece stands alone. */
-export function plazaJoinedPieces(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaJoinedPiece[] {
+export function plazaJoinedPieces(recipe: Pick<PlazaRecipe, 'anchors'>): PlazaJoinedPiece[] {
   const pieces = recipe.anchors.flatMap(({ column, row, span, element }) => {
       const joining = element && JOINING[element.kind];
       return joining ? [{ ...joining, column, row, span, turns: element.quarterTurns }] : [];

@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import {
-  plazaSide,
+  plazaColumns,
+  plazaRows,
+  PLAZA_SIZES,
   PLAZA_TINTS,
   PLAZA_ELEMENT_PRICES,
   type PlazaElementKind,
   type PlazaRecipe,
+  type PlazaSize,
   type PlazaSurface,
   type PlazaTint,
 } from '@arbestra/contracts';
@@ -56,6 +59,8 @@ const ELEMENTS: ReadonlyArray<[PlazaElementKind, string]> = [
   ['well', 'Puits'],
   ['fountain', 'Fontaine'],
 ];
+/** As players say it, the short side first. */
+const sizeName = ({ width, depth }: PlazaSize) => `${depth} × ${width}`;
 const sameTool = (a: PlazaTool, b: PlazaTool) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A patch of the meadow, cut like the samples of the other floors. */
@@ -76,15 +81,16 @@ export function PlazaPlan({
   recipe: PlazaRecipe;
   swatch: (surface: PlazaSurface, tint: PlazaTint) => string;
 }) {
-  const side = plazaSide(recipe.size);
+  const columns = plazaColumns(recipe.size),
+    rows = plazaRows(recipe.size);
   return (
-    <svg className="plaza-plan" viewBox={`0 0 ${side} ${side}`} aria-hidden="true">
+    <svg className="plaza-plan" shapeRendering="crispEdges" viewBox={`0 0 ${columns} ${rows}`} aria-hidden="true">
       {recipe.floor.map((surface, index) => (
         <rect
           key={index}
-          x={index % side}
+          x={index % columns}
           // North, the high rows, is at the top.
-          y={side - 1 - Math.floor(index / side)}
+          y={rows - 1 - Math.floor(index / columns)}
           width={1.02}
           height={1.02}
           fill={swatch(surface, recipe.tints[index]!)}
@@ -95,7 +101,7 @@ export function PlazaPlan({
           key={`${column}:${row}`}
           className={element ? (GREEN.test(element.kind) ? 'is-green' : `is-${element.kind}`) : 'is-empty'}
           x={column + 0.08}
-          y={side - row - span + 0.08}
+          y={rows - row - span + 0.08}
           width={span - 0.16}
           height={span - 0.16}
           rx={span * 0.2}
@@ -111,6 +117,7 @@ export function PlazaPalette({
   tool,
   view,
   models,
+  size,
   status,
   closed,
   canUndo,
@@ -124,7 +131,10 @@ export function PlazaPalette({
   mode: PlazaMode;
   tool: PlazaTool;
   view: PlazaView;
-  models: ReadonlyArray<{ name: string; recipe: PlazaRecipe }>;
+  /** The starting points of a size. */
+  models: (size: PlazaSize) => ReadonlyArray<{ name: string; recipe: PlazaRecipe }>;
+  /** Size of the square on screen. */
+  size: PlazaSize;
   status: string;
   /** Something closes the way between two entrances. */
   closed: boolean;
@@ -138,7 +148,10 @@ export function PlazaPalette({
 }) {
   const [family, setFamily] = useState<Family>('Végétation'),
     // The tints are shown on the surface last taken: what the brush will really give there.
-    [surface, setSurface] = useState<PlazaSurface>('stone-1');
+    [surface, setSurface] = useState<PlazaSurface>('stone-1'),
+    // Until one is chosen, the models are those of the square on screen.
+    [chosen, setChosen] = useState<PlazaSize | null>(null),
+    shown = chosen ?? size;
   const card = (next: PlazaTool, name: string, picture: ReactNode, detail?: ReactNode) => (
     <button
       type="button"
@@ -159,7 +172,15 @@ export function PlazaPalette({
     <>
       <nav className="world-mode-bar" aria-label="Modes de l’atelier">
         {MODES.map(({ id, label, icon }) => (
-          <button key={id} type="button" aria-pressed={mode === id} onClick={() => onMode(id)}>
+          <button
+            key={id}
+            type="button"
+            aria-pressed={mode === id}
+            onClick={() => {
+              setChosen(null);
+              onMode(id);
+            }}
+          >
             <span aria-hidden="true">{icon}</span>
             <b>{label}</b>
           </button>
@@ -178,6 +199,22 @@ export function PlazaPalette({
                 style={{ background: swatch(surface, tint) }}
                 onClick={() => onTool({ kind: 'tint', tint })}
               />
+            ))}
+          </div>
+        </section>
+      )}
+      {mode === 'models' && (
+        <section className="command-palette construction-palette" aria-label="Taille de la place">
+          <div className="plaza-sizes" role="group" aria-label="Tailles">
+            {PLAZA_SIZES.map((each) => (
+              <button
+                key={sizeName(each)}
+                type="button"
+                aria-pressed={sizeName(each) === sizeName(shown)}
+                onClick={() => setChosen(each)}
+              >
+                {sizeName(each)}
+              </button>
             ))}
           </div>
         </section>
@@ -252,15 +289,12 @@ export function PlazaPalette({
         </section>
       )}
       {mode === 'models' && (
-        <section className="construction-showroom plaza-showroom is-wide" aria-label="Modèles de places">
-          {models.map(({ name, recipe }) => (
+        <section className="construction-showroom plaza-showroom plaza-models" aria-label="Modèles de places">
+          {models(shown).map(({ name, recipe }) => (
             <button type="button" className="showroom-model" key={name} onClick={() => onModel(recipe)}>
               <strong>{name}</strong>
               <span className="building-thumbnail">
                 <PlazaPlan recipe={recipe} swatch={swatch} />
-              </span>
-              <span className="resource-costs">
-                {recipe.size} × {recipe.size}
               </span>
             </button>
           ))}

@@ -1,5 +1,5 @@
 import {
-  plazaSide,
+  plazaColumns,
   PLAZA_TILES_PER_CELL,
   type PlazaRecipe,
   type PlazaSurface,
@@ -38,7 +38,9 @@ const PER_TILE = 16 / PLAZA_TILES_PER_CELL,
   PAVEMENT = 0.04;
 /** The floor of a square whose lowest corner is the cell `corner`: one geometry per surface, whatever its tints,
  * which are vertex colours. A stone never spans two tints, so a drawing keeps its edges. `colours` are those of
- * the materials the geometries will wear. Natural grass is the village's own ground: nothing is laid on it. */
+ * the materials the geometries will wear. Natural grass is the village's own ground: nothing is laid on it.
+ * `band`: only the rows `from` (included) to `to` (excluded), so that a brush redraws what it touches. No stone
+ * crosses a row of tiles, and the bands join without a seam. */
 export function plazaFloorGeometry(
   recipe: Pick<PlazaRecipe, 'size' | 'floor' | 'tints'>,
   corner: { cellX: number; cellY: number },
@@ -46,28 +48,40 @@ export function plazaFloorGeometry(
   ground: (x: number, y: number) => number | null,
   followTerrain: boolean,
   colours: Record<PlazaSurface, Color3>,
+  band?: { from: number; to: number },
 ): Map<PlazaSurface, VertexData> {
-  const side = plazaSide(recipe.size),
+  const columns = plazaColumns(recipe.size),
     width = space.width * 16,
     height = space.height * 16,
-    surfaces = new Map<PlazaSurface, Map<PlazaTint, Map<string, { x: number; y: number }>>>();
+    surfaces = new Map<PlazaSurface, Map<PlazaTint, Map<string, { x: number; y: number }>>>(),
+    /** Of each surface, with the rows next to the band: its edges there are no edges. */
+    layers = new Map<PlazaSurface, Map<string, { x: number; y: number }>>();
   recipe.floor.forEach((surface, index) => {
-    const tint = recipe.tints[index]!;
+    const tint = recipe.tints[index]!,
+      tileRow = Math.floor(index / columns),
+      drawn = !band || (tileRow >= band.from && tileRow < band.to);
+    if (band && (tileRow < band.from - 1 || tileRow > band.to)) return;
     if (surface === 'grass' && tint === 'natural') return;
-    let tints = surfaces.get(surface);
-    if (!tints) surfaces.set(surface, (tints = new Map()));
-    let pixels = tints.get(tint);
-    if (!pixels) tints.set(tint, (pixels = new Map()));
+    let layer = layers.get(surface);
+    if (!layer) layers.set(surface, (layer = new Map()));
+    let pixels: Map<string, { x: number; y: number }> | undefined;
+    if (drawn) {
+      let tints = surfaces.get(surface);
+      if (!tints) surfaces.set(surface, (tints = new Map()));
+      pixels = tints.get(tint);
+      if (!pixels) tints.set(tint, (pixels = new Map()));
+    }
     for (let dy = 0; dy < PER_TILE; dy++)
       for (let dx = 0; dx < PER_TILE; dx++) {
-        const x = (corner.cellX * 16 + (index % side) * PER_TILE + dx + width) % width,
-          y = (corner.cellY * 16 + Math.floor(index / side) * PER_TILE + dy + height) % height;
-        pixels.set(`${x}:${y}`, { x, y });
+        const x = (corner.cellX * 16 + (index % columns) * PER_TILE + dx + width) % width,
+          y = (corner.cellY * 16 + tileRow * PER_TILE + dy + height) % height;
+        layer.set(`${x}:${y}`, { x, y });
+        pixels?.set(`${x}:${y}`, { x, y });
       }
   });
   const result = new Map<PlazaSurface, VertexData>();
   for (const [surface, tints] of surfaces) {
-    const own = new Map([...tints.values()].flatMap((pixels) => [...pixels])),
+    const own = layers.get(surface)!,
       parts: VertexData[] = [];
     for (const [tint, pixels] of tints) {
       let data: VertexData;

@@ -20,7 +20,6 @@ import {
   type AbstractMesh,
   type AssetContainer,
   type Material,
-  type ParticleSystem,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import { createElement, Fragment } from 'react';
@@ -35,9 +34,11 @@ import {
   plazaJoinedPieces,
   plazaRecipeRefusal,
   plazaRoutes,
-  plazaSide,
+  plazaColumns,
+  plazaRows,
   plazaTints,
   PLAZA_ELEMENT_WIDTHS,
+  PLAZA_SIZES,
   PLAZA_SURFACES,
   PLAZA_TILES_PER_CELL,
   type PlazaAnchor,
@@ -80,7 +81,7 @@ const camera = new ArcRotateCamera('atelier', -Math.PI / 2 + 0.6, 0.75, 14, new 
 // The left button belongs to the tools; the right one turns around the square.
 camera.attachControl(true, true, -1);
 // The catalogue covers the bottom of the view.
-camera.targetScreenOffset.y = 1.3;
+camera.targetScreenOffset.y = camera.radius * 0.13;
 camera.lowerRadiusLimit = 4;
 camera.upperRadiusLimit = 40;
 camera.upperBetaLimit = 1.45;
@@ -168,47 +169,46 @@ const standing = (kind: PlazaElementKind, column: number, row: number, quarterTu
   span: plazaElementSpan(kind),
   element: { kind, quarterTurns },
 });
-/** A hedge in each corner, then what the size allows. */
+/** The four corners: quarter turns of a round piece there, and the way to the inside. */
+function corners(size: PlazaSize) {
+  const column = plazaColumns(size) - 1,
+    row = plazaRows(size) - 1;
+  return [
+    { turns: 0, column, row, dx: -1, dy: -1 },
+    { turns: 1, column: 0, row, dx: 1, dy: -1 },
+    { turns: 2, column: 0, row: 0, dx: 1, dy: 1 },
+    { turns: 3, column, row: 0, dx: -1, dy: 1 },
+  ];
+}
+/** A hedge all around but for the entrances, a fire in each corner and fountains along the middle. */
 function trial(size: PlazaSize): PlazaRecipe {
-  const last = plazaSide(size) - 1,
-    result = blank(size);
-  for (const [turns, column, row] of [
-    [0, last, last],
-    [1, 0, last],
-    [2, 0, 0],
-    [3, last, 0],
-  ] as const) {
+  const result = blank(size),
+    [columns, rows] = [plazaColumns(size), plazaRows(size)];
+  for (const { turns, column, row, dx, dy } of corners(size)) {
     result.anchors.push(standing('bush-quarter', column, row, turns));
-    const dx = column ? -1 : 1,
-      dy = row ? -1 : 1;
-    for (let i = 1; i <= (size === 3 ? 3 : 1); i++)
-      result.anchors.push(standing('bush-cube', column + dx * i, row), standing('bush-cube', column, row + dy * i));
-    if (size === 3) result.anchors.push(standing('brazier', column + dx * 2, row + dy * 2));
+    for (let i = 1; i < columns / 2 - 2; i++) result.anchors.push(standing('bush-cube', column + dx * i, row));
+    for (let i = 1; i < rows / 2 - 2; i++) result.anchors.push(standing('bush-cube', column, row + dy * i));
+    result.anchors.push(standing('brazier', column + dx * 2, row + dy * 2));
   }
-  if (size === 3) result.anchors.push(standing('fountain', 4, 4));
-  else result.anchors.push({ column: 3, row: 3, span: 2, element: { kind: 'brazier', quarterTurns: 0 } });
+  for (const cells of size.width > 5 ? [-2, 0, 2] : [0])
+    result.anchors.push(standing('fountain', columns / 2 - 2 + cells * PLAZA_TILES_PER_CELL, rows / 2 - 2));
   return result;
 }
 
-/** Benches facing a well, planters of both profiles with their square and round corners. */
-function flowered(): PlazaRecipe {
-  const result = blank(3);
-  for (const [turns, column, row, low] of [
-    [0, 11, 11, true],
-    [1, 0, 11, false],
-    [2, 0, 0, true],
-    [3, 11, 0, false],
-  ] as const) {
-    const dx = column ? -1 : 1,
-      dy = row ? -1 : 1,
-      kind = low ? 'planter-low' : 'planter-high';
+/** Benches around a well, planters of both profiles with their square and round corners. */
+function flowered(size: PlazaSize): PlazaRecipe {
+  const result = blank(size),
+    [columns, rows] = [plazaColumns(size), plazaRows(size)];
+  for (const { turns, column, row, dx, dy } of corners(size)) {
+    const kind = turns % 2 ? 'planter-high' : 'planter-low';
     result.anchors.push(standing(turns < 2 ? `${kind}-quarter` : kind, column, row, turns));
-    for (let i = 1; i <= 3; i++)
-      result.anchors.push(standing(kind, column + dx * i, row), standing(kind, column, row + dy * i));
+    for (let i = 1; i < columns / 2 - 2; i++) result.anchors.push(standing(kind, column + dx * i, row));
+    for (let i = 1; i < rows / 2 - 2; i++) result.anchors.push(standing(kind, column, row + dy * i));
     // Against the planter that runs along x, looking at the middle of the square.
-    result.anchors.push(standing('bench', column ? 9 : 1, row ? 9 : 1, row ? 3 : 1));
+    for (let i = 1; i < columns / 2 - 3; i += 4)
+      result.anchors.push(standing('bench', dx > 0 ? i : column - i - 1, row ? row - 2 : 1, row ? 3 : 1));
   }
-  result.anchors.push(standing('well', 5, 5));
+  result.anchors.push(standing('well', columns / 2 - 1, rows / 2 - 1));
   return result;
 }
 
@@ -229,15 +229,17 @@ const CARROT = [
   'dddddddddddd',
 ];
 function drawn(): PlazaRecipe {
-  return { ...blank(3), tints: CARROT.toReversed().flatMap((row) => [...row].map((letter) => LETTERS[letter]!)) };
+  return {
+    ...blank(PLAZA_SIZES[0]),
+    tints: CARROT.toReversed().flatMap((row) => [...row].map((letter) => LETTERS[letter]!)),
+  };
 }
 
-let plaza = trial(3);
+let plaza = trial(PLAZA_SIZES[0]);
 const renderer = new InfrastructureRenderer(scene),
   fires = new VillageBraziers(scene);
-let stage = new TransformNode('place', scene),
-  overlay = new TransformNode('calques', scene),
-  drops: ParticleSystem[] = [],
+const stage = new TransformNode('place', scene);
+let overlay = new TransformNode('calques', scene),
   blocked: ReadonlySet<number> = new Set(),
   routes: PlazaPoint[][] = [],
   ways: PlazaPoint[][] = [];
@@ -257,21 +259,45 @@ const space = new WorldSpace(32, 32, { cellX: 16, cellY: 16 }),
   floorColours = Object.fromEntries(
     Object.entries(floorMaterials).map(([surface, material]) => [surface, material.diffuseColor]),
   ) as Record<PlazaSurface, Color3>;
-let floorMeshes: Mesh[] = [];
+/** One band of the floor per cell of depth: a stroke redraws those it touches. */
+let floorBands: Mesh[][] = [];
+let drawnFloor: PlazaRecipe | null = null;
 let floorStale = false;
 function drawFloor(): void {
   floorStale = false;
   const started = performance.now(),
-    corner = 16 - plaza.size / 2,
-    geometry = plazaFloorGeometry(plaza, { cellX: corner, cellY: corner }, space, () => 0, false, floorColours);
-  for (const mesh of floorMeshes) mesh.dispose();
-  floorMeshes = [...geometry].map(([surface, data]) => {
-    const mesh = new Mesh(`sol-${surface}`, scene);
-    data.applyToMesh(mesh);
-    mesh.material = floorMaterials[surface];
-    mesh.isPickable = false;
-    return mesh;
+    before = drawnFloor?.size === plaza.size ? drawnFloor : null,
+    corner = { cellX: 16 - plaza.size.width / 2, cellY: 16 - plaza.size.depth / 2 },
+    perBand = plazaColumns(plaza.size) * PLAZA_TILES_PER_CELL,
+    touched = new Set<number>();
+  plaza.floor.forEach((surface, index) => {
+    if (before && before.floor[index] === surface && before.tints[index] === plaza.tints[index]) return;
+    // The row next to a band counts in the edges of its earth and its grass.
+    const row = Math.floor(index / plazaColumns(plaza.size));
+    for (const near of [row - 1, row, row + 1]) touched.add(Math.floor(near / PLAZA_TILES_PER_CELL));
   });
+  if (!before) {
+    for (const mesh of floorBands.flat()) mesh.dispose();
+    floorBands = Array.from({ length: plaza.floor.length / perBand }, () => []);
+  }
+  for (const band of touched) {
+    const old = floorBands[band];
+    if (!old) continue;
+    const from = band * PLAZA_TILES_PER_CELL,
+      geometry = plazaFloorGeometry(plaza, corner, space, () => 0, false, floorColours, {
+        from,
+        to: from + PLAZA_TILES_PER_CELL,
+      });
+    for (const mesh of old) mesh.dispose();
+    floorBands[band] = [...geometry].map(([surface, data]) => {
+      const mesh = new Mesh(`sol-${surface}`, scene);
+      data.applyToMesh(mesh);
+      mesh.material = floorMaterials[surface];
+      mesh.isPickable = false;
+      return mesh;
+    });
+  }
+  drawnFloor = plaza;
   canvas.dataset.solMs = (performance.now() - started).toFixed(1);
 }
 
@@ -289,9 +315,22 @@ function holder(anchor: PlazaAnchor, quarterTurns: number): TransformNode {
   root.scaling.z = -1;
   return root;
 }
+/** What stands on the square, by shape and place: a change only makes and removes what differs. */
+let standingNow = new Map<string, { dispose: () => void }>(),
+  standingBefore = standingNow;
+function keep(key: string, make: () => { dispose: () => void }): void {
+  const known = standingBefore.get(key);
+  standingBefore.delete(key);
+  standingNow.set(key, known ?? make());
+}
 function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean): void {
   const source = shapes.get(shape);
   if (!source) return console.warn(`Forme absente du banc : ${shape}`);
+  keep([shape, anchor.column, anchor.row, anchor.span, quarterTurns, red].join(), () =>
+    made(source, shape, anchor, quarterTurns, red),
+  );
+}
+function made(source: { parts: Mesh[] }, shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean) {
   const root = holder(anchor, quarterTurns);
   for (const part of source.parts) {
     const copy = part.clone(shape, root);
@@ -302,6 +341,7 @@ function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: bo
     copy.setEnabled(true);
     if (red) copy.material = reddened(part.material);
   }
+  return root.parent!;
 }
 const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
   // The mirrored end of a hedge is not exported by the bench yet: close enough for a trial.
@@ -309,12 +349,14 @@ const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
   'planter-low': (shape) => `bac-bas-${shape}-pres`,
   'planter-high': (shape) => `bac-haut-${shape}-pres`,
 };
+let drawnSize: PlazaSize | null = null;
 let paintedBraziers: Array<{ mesh: AbstractMesh; material: Material | null }> = [];
 function drawElements(closing: ReadonlySet<number>): void {
-  stage.dispose();
-  stage = new TransformNode('place', scene);
-  for (const system of drops) system.dispose(false);
-  drops = [];
+  const resized = drawnSize !== plaza.size;
+  drawnSize = plaza.size;
+  if (resized) for (const old of standingNow.values()) old.dispose();
+  standingBefore = resized ? new Map() : standingNow;
+  standingNow = new Map();
   const at = new Map(plaza.anchors.map((anchor, index) => [`${anchor.column}:${anchor.row}`, { anchor, index }]));
   for (const { family, shape, column, row, quarterTurns } of plazaJoinedPieces(plaza)) {
     const { anchor, index } = at.get(`${column}:${row}`)!,
@@ -347,14 +389,24 @@ function drawElements(closing: ReadonlySet<number>): void {
     if (held?.kind !== 'fountain') return;
     for (const part of ['fontaine-pierre', 'fontaine-eau-bassin', 'fontaine-eau-chute'])
       stand(part, anchor, held.quarterTurns, red);
-    for (const point of fountainMarks) {
-      const node = new TransformNode(point.name, scene);
-      node.parent = holder(anchor, held.quarterTurns);
-      node.position.copyFrom(point.position);
-      node.computeWorldMatrix(true);
-      drops.push((point.name.startsWith('jet-') ? jet : splash)(node.getAbsolutePosition().clone()));
-    }
+    keep(['eau', anchor.column, anchor.row].join(), () => {
+      const root = holder(anchor, held.quarterTurns),
+        systems = fountainMarks.map((point) => {
+          const node = new TransformNode(point.name, scene);
+          node.parent = root;
+          node.position.copyFrom(point.position);
+          node.computeWorldMatrix(true);
+          return (point.name.startsWith('jet-') ? jet : splash)(node.getAbsolutePosition().clone());
+        });
+      return {
+        dispose: () => {
+          root.parent!.dispose();
+          for (const system of systems) system.dispose(false);
+        },
+      };
+    });
   });
+  for (const old of standingBefore.values()) old.dispose();
 }
 function square(anchor: PlazaAnchor, material: StandardMaterial, inset: number, height: number): Mesh {
   const mesh = MeshBuilder.CreateGround(
@@ -395,17 +447,17 @@ function drawOverlay(closing: ReadonlySet<number>): void {
   plaza.anchors.forEach((anchor, index) =>
     square(anchor, closing.has(index) ? marks.closed : marks.anchor, 0.08, FLOOR + 0.02),
   );
-  const side = plazaSide(plaza.size);
+  const columns = plazaColumns(plaza.size);
   for (const index of plazaEntrances(plaza.size).flat())
-    square({ column: index % side, row: Math.floor(index / side), span: 1 }, marks.entrance, 0.02, FLOOR + 0.02);
+    square({ column: index % columns, row: Math.floor(index / columns), span: 1 }, marks.entrance, 0.02, FLOOR + 0.02);
 }
 
 /** The tile under a point given in cells from the centre, or null outside. */
 function tileAt(point: PlazaPoint): number | null {
-  const side = plazaSide(plaza.size),
-    column = Math.floor((point.x + plaza.size / 2) * PLAZA_TILES_PER_CELL),
-    row = Math.floor((point.y + plaza.size / 2) * PLAZA_TILES_PER_CELL);
-  return column < 0 || row < 0 || column >= side || row >= side ? null : row * side + column;
+  const columns = plazaColumns(plaza.size),
+    column = Math.floor((point.x + plaza.size.width / 2) * PLAZA_TILES_PER_CELL),
+    row = Math.floor((point.y + plaza.size.depth / 2) * PLAZA_TILES_PER_CELL);
+  return column < 0 || row < 0 || column >= columns || row >= plazaRows(plaza.size) ? null : row * columns + column;
 }
 
 interface Walker {
@@ -504,16 +556,26 @@ const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>
   ANCHOR_OVERLAP: 'La place est déjà prise ici.',
   ELEMENT_TOO_LARGE: 'Cet ancrage est trop petit.',
 };
+/** What closes the way, when the routes are to be drawn again: once per image, however many pieces a stroke puts down. */
+let waysStale: ReadonlySet<number> | null = null;
+function drawWays(closing: ReadonlySet<number>): void {
+  const started = performance.now();
+  waysStale = null;
+  routes = plazaRoutes(plaza);
+  ways = [...routes, ...routes.slice(4).map((route) => route.toReversed())];
+  drawOverlay(closing);
+  canvas.dataset.trajetsMs = (performance.now() - started).toFixed(1);
+}
 function show(refusal = ''): void {
-  const closing = new Set(plazaBlockers(plaza));
+  const started = performance.now(),
+    closing = new Set(plazaBlockers(plaza));
   blocked = new Set(
     plaza.anchors.flatMap((anchor, index) => (closing.has(index) ? plazaAnchorTiles(plaza.size, anchor) : [])),
   );
-  routes = plazaRoutes(plaza);
-  ways = [...routes, ...routes.slice(4).map((route) => route.toReversed())];
   drawElements(closing);
-  drawOverlay(closing);
+  waysStale = closing;
   message = refusal || (closing.size ? 'On ne passe plus : retirez ce qui est en rouge.' : '');
+  canvas.dataset.poseMs = (performance.now() - started).toFixed(1);
   canvas.dataset.fermes = String(closing.size);
   canvas.dataset.recette = JSON.stringify(plaza);
   drawHud();
@@ -523,11 +585,14 @@ const covering = (index: number) =>
   plaza.anchors.findIndex((anchor) => plazaAnchorTiles(plaza.size, anchor).includes(index));
 /** An anchor of this span under the pointer, whose exact place decides for the wide ones. */
 function anchorAt(point: PlazaPoint, span: PlazaAnchorSpan): PlazaAnchor {
-  const start = (v: number) => Math.round((v + plaza.size / 2) * PLAZA_TILES_PER_CELL - span / 2);
-  return { column: start(point.x), row: start(point.y), span };
+  const start = (v: number, cells: number) => Math.round((v + cells / 2) * PLAZA_TILES_PER_CELL - span / 2);
+  return { column: start(point.x, plaza.size.width), row: start(point.y, plaza.size.depth), span };
 }
 const refusalOf = (anchor: PlazaAnchor) =>
-  anchor.column < 0 || anchor.row < 0 || anchor.column >= plazaSide(plaza.size) || anchor.row >= plazaSide(plaza.size)
+  anchor.column < 0 ||
+  anchor.row < 0 ||
+  anchor.column >= plazaColumns(plaza.size) ||
+  anchor.row >= plazaRows(plaza.size)
     ? 'ANCHOR_OUTSIDE'
     : plazaRecipeRefusal({ ...plaza, anchors: [...plaza.anchors, anchor] });
 function tryAnchor(anchor: PlazaAnchor): string {
@@ -696,7 +761,9 @@ function remember(previous: PlazaRecipe): void {
 function undo(): void {
   const previous = pressed ? undefined : history.pop();
   if (!previous) return;
+  const resized = plaza.size !== previous.size;
   plaza = previous;
+  if (resized) frame();
   drawFloor();
   show();
   drawGhost();
@@ -804,13 +871,11 @@ function chooseMode(next: PlazaMode): void {
   drawHud();
 }
 const swatch = (surface: PlazaSurface, tint: PlazaTint) => tintedSurface(floorColours[surface], tint).toHexString(),
-  models = [
-    { name: 'Grande place', recipe: trial(3) },
-    { name: 'Place fleurie', recipe: flowered() },
-    { name: 'Carotte', recipe: drawn() },
-    { name: 'Placette', recipe: trial(2) },
-    { name: 'Vide, grande', recipe: blank(3) },
-    { name: 'Vide, petite', recipe: blank(2) },
+  models = (size: PlazaSize) => [
+    { name: 'Vide', recipe: blank(size) },
+    { name: 'À fontaine', recipe: trial(size) },
+    { name: 'Fleurie', recipe: flowered(size) },
+    ...(size === PLAZA_SIZES[0] ? [{ name: 'Carotte', recipe: drawn() }] : []),
   ],
   HINTS: Record<PlazaMode, () => string> = {
     models: () => 'Choisissez un point de départ · « Annuler » rend votre place',
@@ -859,6 +924,7 @@ function drawHud(): void {
     tool,
     view,
     models,
+    size: plaza.size,
     status: message || HINTS[mode](),
     closed: canvas.dataset.fermes !== undefined && canvas.dataset.fermes !== '0',
     canUndo: history.length > 0,
@@ -877,6 +943,7 @@ function drawHud(): void {
     onModel: (recipe) => {
       const previous = plaza;
       plaza = recipe;
+      if (previous.size !== recipe.size) frame();
       drawFloor();
       show();
       remember(previous);
@@ -884,6 +951,11 @@ function drawHud(): void {
     onUndo: undo,
   });
   hud.render(createElement(Fragment, null, palette, bar));
+}
+/** The whole square in view, whatever its size. */
+function frame(): void {
+  camera.radius = 8 + 2.4 * plaza.size.width;
+  camera.targetScreenOffset.y = camera.radius * 0.13;
 }
 function showLight(): void {
   daylight.intensity = view.night ? 0.3 : 0.62;
@@ -904,6 +976,7 @@ show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();
   if (floorStale) drawFloor();
+  if (waysStale) drawWays(waysStale);
   fires.animate(now, view.night, 1);
   for (const walker of walkers) walk(walker, Math.min(0.1, engine.getDeltaTime() / 1000));
 });
