@@ -134,6 +134,21 @@ Le refus `OUTSIDE_INFRASTRUCTURE_REACH` (« Hors du périmètre historique du vi
 - **Décisions de Tristan du 30 octobre (soir)** : ancrages **magnétiques** pour la souris (§5.2) ; **validés** : l'accessoire orphelin part avec la dernière route de son village, braseros automatiques par village ; **acceptées** : les deux limites de S4a (emprise de ±1/8 qui peut déborder sur la case voisine d'un bâtiment, d'un gisement ou d'une eau ; `ACCESS_BLOCKED` non repris). **Souhait validé, à faire plus tard** : un accessoire manuel doit pouvoir **remplacer** un brasero automatique ; comportement provisoire : refus `ANCHOR_OCCUPIED` (retirer le brasero d'abord).
 - **Constat du 30 octobre** : poser un brasero par l'ancienne commande est lent (relecture complète de l'état, recalcul des chemins actifs pour un équipement bloquant, réponse en projection complète). S4 passe avant S3 et remplace ce chemin.
 
+### 5.0 Tous les accessoires au bord des routes (à terme)
+
+**Validé par Tristan le 31 décembre** : à terme, tous les accessoires créés pour les places se posent aussi dans le village, sur les ancrages existants des bords de route (par exemple des bancs le long des routes).
+
+Conséquence retenue pour la suite : **un seul catalogue d'accessoires**, commun aux places et aux routes (modèle, taille, prix), au lieu de deux listes.
+
+Constat dans le code (`road-anchors.ts`, migration 074) :
+- un ancrage de route est un coin de case, avec une emprise d'un quart de case ; il n'accepte que le brasero et ne retient aucune orientation ;
+- tiennent tels quels : haie seule, boule, bac carré bas ou haut ;
+- banc (0,45 case de long) : il lui faut une orientation et une emprise allongée le long de la route ;
+- les ancrages sont espacés d'une case : haies et bacs ne s'y raccordent pas entre eux ;
+- puits (0,48 case) et fontaine (0,98 case) dépassent l'emprise d'un coin.
+
+**Proposé** : d'abord les pièces d'un quart de case et le banc. **Ouvert** : où poser puits et fontaine hors d'une place. Rien n'est implémenté.
+
 ### 5.1 Livré en S4a, serveur et contrats (30 octobre) — à valider
 
 Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/road-anchors.ts` (types et fonctions exportés, commentés).
@@ -171,31 +186,41 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 ### 6.1 Une place est une recette
 
 - **Validé** : une place est un assemblage d'éléments de base, partageable (décisions 7, 11 et 12).
-- **Proposé** : elle est décrite par une **taille** (2 × 2 ou 3 × 3), un **revêtement** et la liste de ses ancrages occupés : quel élément, sur quel ancrage, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
+- **Validé le 31 décembre** : elle est décrite par une **taille** (2 × 2 ou 3 × 3), un **sol peint** carreau par carreau (un quart de case ; terre, cailloux, pavés ou dalles) et la liste de ses **ancrages** : place, taille, et l'accessoire posé dessus, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
+- **Demandé par Tristan le 1er janvier 2027** : chaque carreau reçoit aussi une **teinte légère**, pour dessiner sur le sol presque en pixel art. Peu de teintes, jamais de couleur franche : la matière reste reconnaissable. **Proposé, à l'essai** : huit teintes (naturel, clair, sombre, ocre, brique, mousse, ardoise, prune), les mêmes sur les quatre sols ; un pinceau « Teinte » séparé du pinceau « Sol » ; aucune pierre à cheval sur deux teintes, pour des dessins nets ; une teinte ne coûte rien. La recette porte le nom de la teinte (`tints`), le client choisit sa couleur (`plaza-floor.ts`).
 - **Proposé** : les places du catalogue interne (S5) utilisent ce même format dès le départ. L'éditeur des joueurs n'aura alors aucune donnée à convertir.
-- **Éléments** (conception interne, factory) : fontaine, buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
+- **Éléments** (conception interne, factory) : fontaine, buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. **Ajoutés le 31 décembre à la demande de Tristan, à valider** : petit banc, puits, bacs à fleurs bas (pierre) et hauts (hors-sol, bois). Les bacs se raccordent entre eux comme les haies : carré seul, rectangle à la suite, angle droit déduit, pièce d'angle arrondie au choix. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
 
 ### 6.2 Ancrages et passage
 
-**Validé** : la taille de l'élément décide de l'ancrage qui l'accepte. Comme un élément bloque physiquement le passage (§5, O4), c'est cette règle qui garantit qu'une place reste traversable, quel que soit l'assemblage choisi. Il n'y a donc aucun trajet à vérifier quand un joueur compose sa place.
+**Validé le 31 décembre : des ancrages libres.** Le joueur pose lui-même les points d'ancrage, sur un calque technique, puis les accessoires sur ces ancrages. Cela remplace la bande de plantation et les ancrages fixes validés le 29 décembre.
 
-**Validé le 29 décembre : la bande de plantation.** Des ancrages espacés d'une case ne permettent pas une haie continue. Le pourtour d'une place 3 × 3 est donc une bande d'un quart de case de large, à l'intérieur du bord, découpée en **quarts de case** :
+- Un ancrage couvre 1, 2 ou 4 carreaux de côté (un quart de case, une demi-case, une case). Il n'en chevauche pas un autre et reste dans la place.
+- La taille de l'accessoire décide des ancrages qui l'acceptent : la fontaine (0,98 case) demande un grand ancrage, une haie ou un brasero un petit.
+- Les quatre carreaux du milieu de chaque côté (une case de large) sont les **quatre entrées** ; aucun ancrage ne s'y pose.
+- Une route se raccorde aux entrées : l'aperçu de pose doit les montrer.
+- **Proposé** : poser un accessoire dans le vide crée son ancrage.
 
-- chaque emplacement reçoit un élément d'un quart de case au plus : buisson cube, rond ou quart de rond, brasero ;
-- la **case du milieu de chaque côté** n'a aucun emplacement : quatre entrées d'une case sont garanties ;
-- chaque coin compte donc sept emplacements, l'angle et trois de chaque côté, soit **28** pour la place ;
-- chaque coin a en plus un **ancrage intérieur**, pour une boule ou un brasero, soit 4.
+**Le passage est vérifié, puis montré.** Les ancrages étant libres, une place peut se fermer :
 
-| Place | Ancrage central | Emprise max. au centre | Bande de plantation | Ancrages intérieurs | Passage autour du centre |
-|---|---|---|---|---|---|
-| Place 3 × 3 (bande **validée**) | le centre de la case du milieu | 1 case | 28 emplacements | 4 | 0,7 case au moins |
-| Placette 2 × 2 (**proposé**) | le sommet commun aux 4 cases | 0,5 case | 12 emplacements, 3 par coin | aucun | 0,5 case |
+- les quatre entrées doivent rester reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
+- **validé** : l'accessoire qui ferme le passage devient **rouge**, comme une démolition. C'est le premier, dans l'ordre de pose, qui coupe les entrées ;
+- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place, courbées dès qu'un ancrage est sur leur chemin. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
+- **proposé** : l'atelier laisse dessiner une place fermée, avec ses accessoires en rouge, mais le serveur refuse de l'enregistrer ou de la poser.
 
-- Un villageois fait environ 0,2 case de large. Sur la placette, une entrée d'une case reste libre au milieu de chaque côté.
-- Une route se raccorde aux entrées. Une route qui arrive sur une case d'angle se heurte à la haie, si le joueur y en a planté une : l'aperçu de pose doit montrer les entrées.
-- La fontaine modélisée le 28 décembre fait 0,98 case de large : elle va sur la place 3 × 3. Une placette demanderait une fontaine plus petite.
-- La case centrale d'une place 3 × 3 occupée par un grand élément n'est plus traversable ; les villageois en font le tour. Les autres cases restent préférées comme une route.
-- L'emprise est portée par l'élément et vérifiée par le serveur. Un élément trop grand est refusé ; l'éditeur ne le propose pas sur cet ancrage.
+### 6.2 bis Atelier des places
+
+**Validé le 31 décembre** : les joueurs dessinent leurs places dans un atelier : sols au pinceau, calque des ancrages, accessoires, villageois qui circulent.
+
+- **Objectif (Tristan, 31 décembre)** : l'atelier reste fluide sur un PC personnel ordinaire. Les trajets ne se calculent qu'à une modification de la place, jamais à chaque image ; ce calcul est encore à alléger.
+- **Envisagé** : l'atelier s'ouvre dans une fenêtre par-dessus le jeu. **Proposé** : le rendu du village est alors en pause, pour ne pas dessiner deux scènes 3D à la fois.
+
+**État (31 décembre)** : le format, les refus, la règle de passage, les trajets et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un premier essai à manipuler est dans le banc de développement ([places.ts](../apps/world-web/bench/places.ts), `/bench/places.html`). Rien n'est encore enregistré, achetable ni posable en jeu, et le serveur n'appelle pas encore la règle. À régler avant la pose en jeu : la navigation, ci-dessous.
+
+**Navigation, essai du 31 décembre** (vrais calculs, place 3 × 3 qui ferme un couloir, murs de haies et 180 places au hasard) :
+
+- **Trajets de village** (`village-search.ts`) : un passage d'un seul carreau est trouvé partout. Mais un mur de haies complet est traversé aussi : l'accessoire est comparé à un point, sans la largeur du villageois (1/16), qui passe dans la jointure de deux accessoires collés. Avec cette largeur ajoutée à l'essai, le mur bloque et toutes les places acceptées par la règle restent traversables. **Proposé** : cette correction, avant toute pose.
+- **Trajets entre villages** (`grid-route.ts`) : ils vont en ligne droite d'un centre de case au suivant. Un accessoire sur cette ligne ferme le pas : la grande place à fontaine n'est pas traversée, et 0 à 33 places au hasard sur 60 le sont selon leur densité (essai qui reproduit la règle du pas). **Ouvert** : contourner la place, ou la traverser finement.
 
 ### 6.3 Partager et dériver
 
@@ -213,13 +238,13 @@ Aucun client (S4b), aucune conversion (S3). Contrat : `packages/contracts/src/ro
 ### 6.4 Achat et effet
 
 - **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable (montants **ouverts**, O5), au moins égal à celui de la surface de route équivalente.
-- **Proposé** : le prix est la somme du revêtement et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
+- **Proposé** : le prix est la somme du sol et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
 - **Effet** : aucun dans cette tranche. Le bonheur viendra plus tard.
 
 ### 6.5 Ce qui se fait maintenant, ce qui vient après
 
-- **S5 et S6** : les éléments, le format de recette, les ancrages avec leur emprise, un petit catalogue interne, l'achat et la pose.
-- **Ensuite** : l'éditeur des joueurs, puis le partage et la dérivation. Hors de cette tranche, comme le bonheur.
+- **S5 et S6** : les éléments, le format de recette, un petit catalogue interne, l'achat et la pose.
+- **Ensuite** : l'atelier des joueurs, dont l'essai du banc fixe déjà les gestes, puis le partage et la dérivation. Hors de cette tranche, comme le bonheur.
 
 ## 7. Conversion des routes existantes (alpha)
 

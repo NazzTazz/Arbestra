@@ -22,6 +22,9 @@ class Piece:
     def boite(s, c, t, a, col):
         x, y, z = c; e, f, h = (d / 2 for d in t); u, w = math.cos(a), math.sin(a)
         p = [(x * u - y * w + (i * e) * u - (j * f) * w, x * w + y * u + (i * e) * w + (j * f) * u, z + k * h) for k in (-1, 1) for j in (-1, 1) for i in (-1, 1)]
+        s.bloc(p, col)
+    def bloc(s, p, col):
+        """Huit coins, x puis y puis z."""
         for q in ((4, 5, 7, 6), (0, 1, 5, 4), (3, 2, 6, 7), (2, 0, 4, 6), (1, 3, 7, 5), (2, 3, 1, 0)): s.face([p[i] for i in q], col)
 
 def maconnerie():
@@ -63,18 +66,20 @@ def eau_chute():
             p.alpha[len(p.f) - 1] = (a0, a0, a1, a1)
     return p
 
+def mat(nom, recto):
+    m = bpy.data.materials.new(nom); m.use_backface_culling = recto; m.use_nodes = True
+    for x in m.node_tree.nodes:
+        if x.type == 'BSDF_PRINCIPLED': x.inputs['Base Color'].default_value = (1, 1, 1, 1)   # sinon 0,8 : tout s'assombrit
+    return m
+def maille(nom, p, m, col=None):
+    d = bpy.data.meshes.new(nom); d.from_pydata(p.v, [], p.f); a = d.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); uv = d.uv_layers.new(name='UVMap'); q = 0
+    for f in d.polygons:
+        for j, i in enumerate(f.loop_indices):
+            a.data[i].color = (col or p.c[f.index])[:3] + (p.alpha.get(f.index, (1,) * 32)[j],); uv.data[i].uv = p.uv[q]; q += 1
+    d.color_attributes.active_color = a; d.materials.append(m); return d
+
 def construit(collection):
-    def mat(nom, recto):
-        m = bpy.data.materials.new(nom); m.use_backface_culling = recto; m.use_nodes = True
-        for x in m.node_tree.nodes:
-            if x.type == 'BSDF_PRINCIPLED': x.inputs['Base Color'].default_value = (1, 1, 1, 1)   # sinon 0,8 : tout s'assombrit
-        return m
-    def objet(nom, p, m, col=None):
-        d = bpy.data.meshes.new(nom); d.from_pydata(p.v, [], p.f); a = d.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); uv = d.uv_layers.new(name='UVMap'); q = 0
-        for f in d.polygons:
-            for j, i in enumerate(f.loop_indices):
-                a.data[i].color = (col or p.c[f.index])[:3] + (p.alpha.get(f.index, (1,) * 9)[j],); uv.data[i].uv = p.uv[q]; q += 1
-        d.color_attributes.active_color = a; d.materials.append(m); o = bpy.data.objects.new(nom, d); collection.objects.link(o); return o
+    def objet(*args): d = maille(*args); o = bpy.data.objects.new(d.name, d); collection.objects.link(o); return o
     os = [objet('fontaine-pierre', maconnerie(), mat('pierre', True)), objet('fontaine-eau-bassin', eau_bassin(), mat('eau-bassin', True), hexa('6fa9c4')),
           objet('fontaine-eau-chute', eau_chute(), mat('eau-chute', False), hexa('c4e4ee'))]
     for i in range(4):

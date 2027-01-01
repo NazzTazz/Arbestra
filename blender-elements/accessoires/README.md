@@ -8,9 +8,15 @@ Modèles du ticket 37, décrits par des scripts. `accessoires.blend` (Blender 5.
 | Buisson cube | 0,25 case | 364 à 754 | 14 à 66 | bande de plantation |
 | Buisson quart de rond | 0,25 case | 435 à 825 | 44 à 96 | bande de plantation, angle d'une haie |
 | Buisson rond | 0,25 case | 420 | 81 | bande de plantation, coins intérieurs |
+| Banc | 0,45 case | 108 | le même | ancrage moyen, dossier au bord |
+| Puits | 0,48 case | 722 | à faire | ancrage moyen |
+| Bac à fleurs bas, bordure de pierre | 0,25 case | 248 à 276 | 82 à 119 | petit ancrage |
+| Bac à fleurs haut, hors-sol en bois | 0,25 case | 260 à 336 | 82 à 119 | petit ancrage |
 
 - Côte à côte, le cube et le quart de rond forment une haie continue aux arêtes arrondies (rayon 0,085, soit 0,034 case).
 - **La forme se déduit des voisins**, comme pour les cases de route : seul, bout, droit, angle, T ou croix pour le cube ; seul, bout ou raccordé pour le quart. Seules les arêtes libres sont arrondies, et les faces de contact n'existent pas. La règle est écrite dans `raccorde()` ; le joueur ne choisit que « cube », « quart » ou « rond ».
+- **Bacs** (`bacs.py`) : même règle de raccord que les haies, dans une même famille seulement. Seul, un bac est carré ; à la suite, un rectangle de la longueur voulue ; en angle, un angle droit. Le quart de rond fait l'angle arrondi. `bacs.glb` et `bacs-loin.glb` contiennent toutes les formes, posées en essai.
+- **Banc et puits** (`mobilier.py`) : le banc regarde vers +x.
 - De près (`-pres`) : une coque texturée de petites feuilles et des rameaux détourés qui en sortent. De loin : la même texture sur une coque simple.
 - Les normales sont celles du volume, pas des rameaux : la touffe s'éclaire d'un bloc. Ne pas les recalculer au chargement.
 - `feuillage.py` dessine les deux textures de 512 × 512 (150 Ko en tout), partagées par tous les buissons. Un bruit de Perlin répétable place les touffes claires et les creux sombres.
