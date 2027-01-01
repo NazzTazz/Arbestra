@@ -687,6 +687,28 @@ const registryOf = (kind: SyncV2Batch['groups'][number]['stream']['kind']): read
                 ? SYNC_V2_DESIRE_COMPONENTS
                 : [];
 
+const SnapshotEnvelopeSchema = Type.Object({
+  protocol: Type.Literal(2),
+  generation: Type.Integer({ minimum: 0 }),
+  coverage: Type.Union([Type.Literal('scope-snapshot'), Type.Literal('scope-snapshot-page')]),
+  groups: Type.Array(Type.Unknown()),
+});
+/** A snapshot that answers `generation` but that this build's contract cannot
+ * read: a component or a field it does not know, or a component withdrawn
+ * since. The server runs another version than the page, so reading it again
+ * gives the same answer. `continued`: a later page of a paged snapshot, which
+ * lists only some components. */
+export function syncV2SnapshotIsForeign(input: unknown, generation: number, continued = false): boolean {
+  if (!Value.Check(SnapshotEnvelopeSchema, input) || input.generation !== generation) return false;
+  const snapshot: unknown = input;
+  if (!syncV2BatchIsValid(snapshot) && !syncV2SnapshotPageIsValid(snapshot)) return true;
+  if (continued) return false;
+  const groups: SyncV2Batch['groups'] = snapshot.groups;
+  return groups.some(({ stream, changes }) =>
+    registryOf(stream.kind).some((component) => !changes.some((change) => change.component === component)),
+  );
+}
+
 /** Validate every group before replacing anything. ACKs overlay keys; only a
  * complete delta/snapshot can advance a stream's canonical applied cursor. */
 export function applySyncV2Batch(

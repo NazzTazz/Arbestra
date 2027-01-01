@@ -18,6 +18,7 @@ import type { AppConfig } from './config.js';
 import type { Database } from './database/schema.js';
 import { ECONOMY_BUSY_RETRY_AFTER_S, HttpError, httpErrorBody } from './errors.js';
 import { CLIENT_UPGRADE_PROTOCOL } from './modules/villages/client-protocol.js';
+import { mailSender, type SendMail } from './modules/auth/password-reset.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { registerVillageRoutes } from './modules/villages/routes.js';
 import { registerTerrainRoutes } from './modules/worlds/terrain-routes.js';
@@ -49,7 +50,7 @@ export async function buildApp(
   config: AppConfig,
   db: Kysely<Database>,
   /** The scheduler's pool: its transactions route on the same command lane. */
-  { schedulerDb }: { schedulerDb?: Kysely<Database> } = {},
+  { schedulerDb, sendMail = mailSender(config) }: { schedulerDb?: Kysely<Database>; sendMail?: SendMail | null } = {},
 ): Promise<FastifyInstance> {
   const httpLogging = createHttpLogging(config.nocHttpLogMode);
   const app = Fastify({
@@ -257,7 +258,7 @@ export async function buildApp(
   instrumentObservationActions(app, observations, journey);
   // Close SSE owners before rejecting their outstanding CPU work at shutdown.
   app.addHook('preClose', stopExpeditions);
-  await registerAuthRoutes(app, db, config);
+  await registerAuthRoutes(app, db, config, sendMail);
   await registerAdminAuthRoutes(app, db, config);
   await registerAdminRoutes(app, db, config, async () => operations.snapshot(await databaseProbe.read()));
   await registerOnboardingRoutes(app, db, config);

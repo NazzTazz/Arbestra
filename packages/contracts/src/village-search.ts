@@ -1,7 +1,7 @@
 import { buildingAccesses } from './building-access.js';
 import { ChunkNavigationCache, MESH_DIRECTIONS, MeshEdge } from './chunk-navigation-mesh.js';
 import { infrastructurePlanSurface, type RoadPixel } from './infrastructure.js';
-import { canWalkSpawnSegment, type SpawnAccessField } from './spawn-access.js';
+import { canWalkSpawnSegment, SPAWN_PEDESTRIAN_HALF_WIDTH, type SpawnAccessField } from './spawn-access.js';
 import {
   blocksTravelFootprint,
   DESIRE_TRAIL_COST,
@@ -32,6 +32,10 @@ import {
  * DESIRE_TRAIL_COST along a visible desire path (`state.trails`, the beaten
  * track of §3.4): travelDuration with the same trails gives the same number.
  */
+
+/** How near an accessory a villager's centre may come: its half side, plus theirs.
+ * Without theirs, a route slips along the seam of two accessories that touch. */
+const ACCESSORY_REACH = 1 / 8 + SPAWN_PEDESTRIAN_HALF_WIDTH;
 
 export type VillageSearchOutcome =
   | { kind: 'found'; path: TravelCell[] }
@@ -359,8 +363,8 @@ export function searchVillagePath(
     if (roadCells.size) roads = roadLookup(surface as ReadonlyMap<string, RoadPixel>);
     for (const e of state.infrastructure.equipment) {
       const point = { x: e.x / 8, y: e.y / 8 };
-      for (let y = Math.floor(point.y - 0.125); y <= Math.floor(point.y + 0.125); y++)
-        for (let x = Math.floor(point.x - 0.125); x <= Math.floor(point.x + 0.125); x++) {
+      for (let y = Math.floor(point.y - ACCESSORY_REACH); y <= Math.floor(point.y + ACCESSORY_REACH); y++)
+        for (let x = Math.floor(point.x - ACCESSORY_REACH); x <= Math.floor(point.x + ACCESSORY_REACH); x++) {
           const k = index(x, y),
             bin = equipment.get(k) ?? [];
           bin.push(point);
@@ -386,7 +390,7 @@ export function searchVillagePath(
     }
   const clearOfEquipment = (p: TravelCell) =>
     !(equipment.get(index(Math.floor(p.cellX), Math.floor(p.cellY))) ?? []).some(
-      (e) => Math.abs(delta(e.x, p.cellX, W)) < 0.125 && Math.abs(delta(e.y, p.cellY, H)) < 0.125,
+      (e) => Math.abs(delta(e.x, p.cellX, W)) < ACCESSORY_REACH && Math.abs(delta(e.y, p.cellY, H)) < ACCESSORY_REACH,
     );
   /** Every point of a segment, every 1/16, in a passable cell and clear of accessories. */
   const segmentLand = (a: TravelCell, b: TravelCell, building?: string, sub = 16) => {

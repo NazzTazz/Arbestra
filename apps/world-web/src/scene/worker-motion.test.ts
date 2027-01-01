@@ -229,6 +229,52 @@ describe('local village circulation', () => {
     expect(simulate(t, people, 12)).toBeGreaterThanOrEqual(WORKER_CLEARANCE - 0.006);
     expect(people.every((p) => p.done)).toBe(true);
   });
+  // Staging, 31 December: a team kept behind an idle stroller was late at its worksite.
+  it('lets a team go by a slower stroller, side by side on the road', () => {
+    const path = [
+        { x: 0, z: 0, width: 0.94 },
+        { x: 0, z: 30, width: 0.94 },
+      ],
+      t = new WorkerTraffic();
+    t.rebuild([path]);
+    const stroller = actor('idle', path, { speed: 0.75, stroller: true, distance: 6 }),
+      team = Array.from({ length: 4 }, (_, i) =>
+        actor(`team-${i}`, path, { mission: 'wood', rank: Math.floor(i / 2), member: i % 2, startAt: 1000 + i * 230 }),
+      );
+    const min = simulate(t, [stroller, ...team], 24);
+    expect(team.every((p) => p.done)).toBe(true);
+    expect(min).toBeGreaterThanOrEqual(WORKER_CLEARANCE - 0.006);
+    simulate(t, [stroller], 16);
+    expect(stroller.done).toBe(true);
+  });
+  it('never makes a team wait for a stroller, in a narrow passage or stopped on the way', () => {
+    const path = [
+        { x: 0, z: 0 },
+        { x: 0, z: 4 },
+        { x: 0, z: 6, width: 0.5 },
+        { x: 0, z: 8, width: 0.5 },
+        { x: 0, z: 14 },
+      ],
+      back = [...path].reverse(),
+      arrival = (strollers: TrafficActor[]) => {
+        const t = new WorkerTraffic(),
+          worker = actor('wood', path);
+        t.rebuild([path, back]);
+        for (let n = 0; n < 40 / WORKER_STEP; n++) {
+          t.step([...strollers, worker], n * WORKER_STEP * 1000);
+          if (worker.done) return n * WORKER_STEP;
+        }
+        return Infinity;
+      },
+      alone = arrival([]);
+    expect(
+      arrival([
+        actor('stopped', path, { speed: 0, distance: 7, stroller: true }),
+        actor('facing', back, { speed: 0, distance: 6.5, direction: -1, stroller: true }),
+        actor('slow', path, { speed: 0.75, distance: 2, stroller: true }),
+      ]),
+    ).toBeLessThan(alone + 0.5);
+  });
   it('serializes crossing paths and releases the intersection for the waiting mission', () => {
     const h = [
         { x: -4, z: 0 },

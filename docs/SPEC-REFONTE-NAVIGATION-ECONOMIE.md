@@ -254,6 +254,8 @@ L1 est indépendant et peut précéder N1. L2–L3 touchent les familles des lot
 
 ### 6.2 Cible
 
+> **Registre remplacé** le 1er janvier 2027 par la [spec du registre des ressources](SPEC-REGISTRE-RESSOURCES-2027-01-01.md) (proposée). Ci-dessous, la partie « Registre » et le lot E1 ne sont plus à suivre ; le reste est inchangé.
+
 **Registre.** Table additive `resource_movements` :
 
 | Colonne | Rôle |

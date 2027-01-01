@@ -44,6 +44,7 @@ export interface WoodSiteState {
 /**
  * State at `t` seconds from W0 over a window of `duration` seconds. `seenFrom`
  * is when the site was first shown: a fall already due then is never replayed.
+ * `fallAt` is -Infinity for a trunk that lay there before the lot.
  */
 export function woodSite(duration: number, t: number, fallAt: number, seenFrom: number): WoodSiteState {
   const p = duration > 0 ? Math.max(0, Math.min(1, t / duration)) : 1;
@@ -58,7 +59,7 @@ export function woodSite(duration: number, t: number, fallAt: number, seenFrom: 
   }
   // Sections are cut over the window left once the tree lies, so none is cut
   // the instant it lands; W1 still leaves nothing of the trunk.
-  const landed = Math.min(duration, fallAt + FALL_S),
+  const landed = Math.max(0, Math.min(duration, fallAt + FALL_S)),
     cut = duration > landed ? Math.max(0, Math.min(1, (t - landed) / (duration - landed))) : 1;
   return {
     tilt,
