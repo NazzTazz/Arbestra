@@ -227,12 +227,12 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 - **validé** : l'accessoire qui isole un morceau de la place devient **rouge**, comme une démolition. C'est le premier, dans l'ordre de pose, qui coupe un morceau du bord ou ferme son dernier carreau libre. Tant qu'un carreau de bord reste enfermé, chaque pièce qui l'enferme est rouge ; tout redevient normal quand ce morceau de bord est entièrement garni ;
 - **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct**, des lignes droites courbées dès qu'un ancrage est sur leur chemin. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
 - **validé le 1er janvier 2027** : dans l'atelier, les trajets partent d'**arrivées d'essai** posées sur le bord, plusieurs par côté. Elles tiennent lieu des routes du jeu et **ne font pas partie de la place** : le format de la recette ne change pas. Un accessoire posé sur une arrivée ne supprime plus le trajet : il **passe par l'ouverture voisine** ;
-- **proposé, à confirmer à la recette** (PR des entrées libres) :
+- **proposé, à confirmer à la recette** (PR 208) :
   - par défaut, une arrivée au milieu de chaque côté ; avec elles, les trajets sont exactement ceux d'avant (deux traversées, dans chaque sens, et quatre virages) ;
   - l'outil « Arrivées » de la page Éléments : un clic sur le bord en pose une, au huitième de case ; on la glisse pour la déplacer ; un clic dessus, ou Suppr, la retire. Elles sont gardées avec le dessin dans le navigateur et « Annuler » les reprend ; choisir un modèle repart des quatre arrivées par défaut ;
   - une arrivée dont le bord est pris entre par le carreau libre le plus proche **de son côté**, celui de droite en entrant quand deux sont à égale distance. Si tout son côté est fermé, elle n'a pas de trajet ;
   - entre deux arrivées de côtés opposés, un trajet dans chaque sens ; entre deux côtés voisins, une seule ligne, parcourue dans les deux sens ; **aucun trajet entre deux arrivées d'un même côté** (on resterait sur la route) ;
-  - **huit arrivées au plus**, soit 32 trajets au maximum, tous recalculés à chaque modification. Mesures dans la PR des entrées libres ;
+  - **huit arrivées au plus**, soit 32 trajets au maximum, tous recalculés à chaque modification, quelques-uns par image. Mesures dans la PR 208 ;
   - le calque « Emplacements » souligne d'un liseré le bord libre ;
 - **proposé** : l'atelier laisse dessiner une place fermée, avec ses accessoires en rouge, mais le serveur refuse de l'enregistrer ou de la poser.
 
@@ -240,7 +240,7 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 
 **Validé le 31 décembre** : les joueurs dessinent leurs places dans un atelier : sols au pinceau, calque des ancrages, accessoires, villageois qui circulent.
 
-- **Objectif (Tristan, 31 décembre)** : l'atelier reste fluide sur un PC personnel ordinaire. Les trajets ne se calculent qu'à une modification de la place, jamais à chaque image ; ce calcul est encore à alléger.
+- **Objectif (Tristan, 31 décembre)** : l'atelier reste fluide sur un PC personnel ordinaire. Les trajets ne se calculent qu'à une modification de la place, jamais à chaque image. **Allégé le 1er janvier 2027** (PR 208) : même résultat, calcul deux à trois fois plus rapide, et réparti sur plusieurs images à raison d'une dizaine de millisecondes chacune ; la pose n'attend plus les trajets.
 - **Envisagé** : l'atelier s'ouvre dans une fenêtre par-dessus le jeu. **Proposé** : le rendu du village est alors en pause, pour ne pas dessiner deux scènes 3D à la fois.
 
 **État (1er janvier 2027)** : le format, les refus, la règle de passage (`plazaBlockers`, `plazaFreeBorder`), les arrivées et leurs portes (`plazaDoors`), les trajets (`plazaRoutes`) et la forme des haies sont dans `packages/contracts/src/plazas.ts`. Un premier essai à manipuler est dans le banc de développement ([places.ts](../apps/world-web/bench/places.ts), `/bench/places.html`). Rien n'est encore enregistré, achetable ni posable en jeu, et le serveur n'appelle pas encore la règle. À régler avant la pose en jeu : la navigation, ci-dessous.
