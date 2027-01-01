@@ -348,7 +348,7 @@ export interface PlazaJoinedPiece {
 /** The shape of each piece of hedge or planter, inferred from its neighbours
  * like a road cell: planters in a row make one long one. The player only
  * chooses the kind. On a larger anchor, a piece stands alone. */
-export function plazaJoinedPieces(recipe: PlazaRecipe): PlazaJoinedPiece[] {
+export function plazaJoinedPieces(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaJoinedPiece[] {
   const pieces = recipe.anchors.flatMap(({ column, row, span, element }) => {
       const joining = element && JOINING[element.kind];
       return joining ? [{ ...joining, column, row, span, turns: element.quarterTurns }] : [];
