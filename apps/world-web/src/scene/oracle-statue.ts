@@ -15,6 +15,9 @@ import { unpacked } from './road-accessories';
 export const ORACLE_STATUE_URL = '/accessories/oracle-statue-b785714fca18e028.glb.gz';
 /** From here on (scene units) the light model stands in, as for the other accessories. */
 export const ORACLE_STATUE_FAR = 30;
+/** The images are a dull grey (median 112 of 255), lost at night beside the village's cut stone (about 197):
+ * the light they give back is raised by this much, and that of the plinth less, being paler. */
+export const ORACLE_STATUE_BRIGHTNESS = { stone: 1.6, plinth: 1.25 };
 /** Near model, and far one where there is one: the plinth is the same at both levels. */
 const PARTS = [
   ['Oracle_LOD0', 'Oracle_LOD1'],
@@ -90,6 +93,7 @@ export class OracleStatues {
       material.backFaceCulling = false;
       const image = images.get(of),
         relief = normalMaps.get(of);
+      material.diffuseColor = Color3.White().scale(ORACLE_STATUE_BRIGHTNESS[image ? 'stone' : 'plinth']);
       if (image) material.diffuseTexture = this.#texture(image);
       if (relief) {
         material.bumpTexture = this.#texture(relief);

@@ -10,7 +10,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { PLAZA_ELEMENT_WIDTHS, plazaElementSpan } from '@arbestra/contracts';
 import { readGlb } from './glb';
-import { ORACLE_STATUE_FAR, ORACLE_STATUE_URL, OracleStatues } from './oracle-statue';
+import { ORACLE_STATUE_BRIGHTNESS, ORACLE_STATUE_FAR, ORACLE_STATUE_URL, OracleStatues } from './oracle-statue';
 import { CELL_UNITS } from './world-space';
 
 const download = readFileSync(new URL(`../../public${ORACLE_STATUE_URL}`, import.meta.url)),
@@ -79,6 +79,10 @@ it('loads its file and its two images once, whatever the levels and the copies',
     expect(scene.getMeshByName('Chat_LOD0')!.material).toBe(stone);
     expect(stone.diffuseTexture).toBeTruthy();
     expect(stone.bumpTexture).toBeTruthy();
+    // Brighter than its images, or it is lost at night.
+    expect(stone.diffuseColor.r).toBe(ORACLE_STATUE_BRIGHTNESS.stone);
+    const plinth = scene.getMeshByName('Oracle_support')!.material as StandardMaterial;
+    expect(plinth.diffuseColor.r).toBe(ORACLE_STATUE_BRIGHTNESS.plinth);
   }));
 
 it('takes the light model from afar, and keeps the cat an object of its own', () =>

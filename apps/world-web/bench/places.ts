@@ -59,6 +59,7 @@ import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
 import { OracleStatues } from '../src/scene/oracle-statue';
 import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
 import { PlazaStroller, plazaPlace } from '../src/scene/plaza-stroll';
+import { skyLight } from '../src/scene/sky-light';
 import { brazierMasonry, VillageBraziers } from '../src/scene/village-braziers';
 import { buildWorkerPresentation } from '../src/scene/worker-figure';
 import { CELL_UNITS, WorldSpace } from '../src/scene/world-space';
@@ -93,8 +94,6 @@ camera.wheelDeltaPercentage = 0.02;
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 const daylight = new HemisphericLight('jour', new Vector3(-0.35, 1, -0.25), scene),
   sun = new DirectionalLight('soleil', new Vector3(-0.62, -1, 0.42), scene);
-daylight.diffuse = new Color3(0.92, 0.94, 0.79);
-daylight.groundColor = new Color3(0.18, 0.22, 0.14);
 sun.diffuse = new Color3(1, 0.82, 0.58);
 const plain = (name: string, colour: string, alpha = 1) => {
   const material = new StandardMaterial(name, scene);
@@ -1000,8 +999,15 @@ function frame(): void {
   camera.targetScreenOffset.y = camera.radius * 0.13;
 }
 function showLight(): void {
-  daylight.intensity = view.night ? 0.3 : 0.62;
-  sun.intensity = view.night ? 0.08 : 0.5;
+  // By night, the light and the image settings of the village: what is judged here is what will be seen there.
+  const night = skyLight(-1, 0),
+    image = scene.imageProcessingConfiguration;
+  daylight.diffuse = view.night ? new Color3(...night.ambientColor) : new Color3(0.92, 0.94, 0.79);
+  daylight.groundColor = view.night ? new Color3(...night.groundColor) : new Color3(0.18, 0.22, 0.14);
+  daylight.intensity = view.night ? night.ambient : 0.62;
+  sun.intensity = view.night ? night.sun : 0.5;
+  image.exposure = view.night ? 0.92 : 1;
+  image.contrast = view.night ? 1.18 : 1;
   scene.clearColor = view.night ? new Color4(0.03, 0.05, 0.08, 1) : new Color4(0.55, 0.68, 0.74, 1);
 }
 window.addEventListener('resize', () => engine.resize());
