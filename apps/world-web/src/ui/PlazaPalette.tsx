@@ -61,6 +61,7 @@ const ELEMENTS: ReadonlyArray<[PlazaElementKind, string]> = [
   ...ROAD_ACCESSORY_CATALOG,
   ['well', 'Puits'],
   ['fountain', 'Fontaine'],
+  ['oracle_statue', 'Statue de l’Oracle'],
 ];
 /** As players say it, the short side first. */
 const sizeName = ({ width, depth }: PlazaSize) => `${depth} × ${width}`;
