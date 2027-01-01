@@ -15,7 +15,7 @@ import { SyncV2Transport } from './sync-v2-transport';
 import { serverClock } from './server-clock';
 import { readSyncV2VillageOnce, SYNC_V2_VILLAGE_INCLUDE } from './sync-v2-initial';
 import { offerIndexRevision, offersOnlyBatch } from './processing-v2';
-import { SYNC_V2_SILENCE_MS, SyncV2SessionExpired } from './sync-v2-session';
+import { SYNC_V2_SILENCE_MS, SyncV2Outdated, SyncV2SessionExpired } from './sync-v2-session';
 const worldId = '11111111-1111-4111-8111-111111111111',
   villageId = '22222222-2222-4222-8222-222222222222';
 const epoch = '33333333-3333-4333-8333-333333333333',
@@ -1430,4 +1430,145 @@ it('sends workforce HUD gestures on the V2 contract, applies their effects and r
   await expect(transport.hudWorkforce({ kind: 'pool', command: pool })).rejects.toThrow(
     'Synchronisation indisponible.',
   );
+});
+
+// A tab left open across a deployment (#189): the server now speaks a contract this page was not built with.
+const newerServers = {
+  'a component it does not know': (batch: SyncV2Batch) => {
+    (batch.groups[0]!.changes as unknown[]).push({ component: 'addedByALaterDeployment', upsert: [], remove: [] });
+    return batch;
+  },
+  'a field it does not know': (batch: SyncV2Batch) => {
+    const identity = batch.groups[0]!.changes.find((change) => change.component === 'identity')!;
+    (identity.upsert as unknown[]).push({ id: villageId, name: 'Aube', anchorCellX: 1, anchorCellY: 1, later: true });
+    return batch;
+  },
+  'a component withdrawn since': (batch: SyncV2Batch) => {
+    batch.groups[0]!.changes.pop();
+    return batch;
+  },
+};
+it.each(Object.entries(newerServers))(
+  'says once that the page is outdated and stops asking when a snapshot carries %s',
+  async (_, deploy) => {
+    vi.useFakeTimers();
+    let deployed = false,
+      cut = () => undefined as void,
+      reads = 0;
+    const commands: string[] = [];
+    const request: typeof fetch = async (url, init) => {
+      const path = String(url),
+        generation = Number(new Headers(init?.headers).get('x-arbestra-generation'));
+      if (path.endsWith('/visitors')) {
+        const commandId = new Headers(init?.headers).get('x-arbestra-command')!;
+        commands.push(commandId);
+        return json({
+          protocol: 2,
+          worldId,
+          villageId,
+          commandId,
+          status: 'applied',
+          commandTime: '2026-10-22T00:00:01Z',
+        });
+      }
+      reads++;
+      if (path.endsWith('/sync/stream')) {
+        const body = deployed
+          ? 'event: reset\ndata: {}\n\n'
+          : new ReadableStream({
+              start: (controller) => {
+                cut = () => controller.close();
+              },
+            });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      return json(deployed ? deploy(bootstrap(generation)) : bootstrap(generation));
+    };
+    const outdated = vi.fn();
+    const transport = new SyncV2Transport('aube', worldId, villageId, {
+      storage: memory(),
+      request,
+      publish: () => undefined,
+      expired: () => {
+        throw Error('Unexpected expiration');
+      },
+      outdated,
+    });
+    try {
+      await transport.start();
+      const before = reads;
+      deployed = true;
+      cut();
+      await vi.advanceTimersByTimeAsync(120_000);
+      // The stream reopened, then one snapshot: nothing in two minutes after that.
+      expect(reads - before).toBe(2);
+      expect(outdated).toHaveBeenCalledOnce();
+      // A gesture under way still reaches the server, and asks for no state either.
+      await transport.visitor({ visitId: owner, action: 'greet' } as never, epoch);
+      transport.reconnect();
+      await transport.resubscribe();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(commands).toEqual([epoch]);
+      expect(reads - before).toBe(2);
+      expect(outdated).toHaveBeenCalledOnce();
+    } finally {
+      transport.close();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('refuses a first load it cannot read as an outdated page, and tells an owner that takes over too late', async () => {
+  const deploy = newerServers['a component it does not know'];
+  const options = { storage: memory(), publish: () => undefined, expired: () => undefined, listen: false };
+  await expect(
+    SyncV2Transport.bootstrapWorld('aube', {
+      ...options,
+      request: async (_url, init) =>
+        json(deploy(bootstrap(Number(new Headers(init?.headers).get('x-arbestra-generation'))))),
+    }),
+  ).rejects.toBeInstanceOf(SyncV2Outdated);
+  let deployed = false;
+  const transport = await SyncV2Transport.bootstrapWorld('aube', {
+    ...options,
+    request: async (_url, init) => {
+      const batch = bootstrap(Number(new Headers(init?.headers).get('x-arbestra-generation')));
+      return json(deployed ? deploy(batch) : batch);
+    },
+  });
+  deployed = true;
+  await expect(transport.refresh(true)).rejects.toBeInstanceOf(SyncV2Outdated);
+  const outdated = vi.fn();
+  transport.rebind({ publish: () => undefined, expired: () => undefined, outdated });
+  expect(outdated).toHaveBeenCalledOnce();
+  transport.close();
+});
+
+it('recognizes an outdated page on any page of a paged snapshot, without starting it over', async () => {
+  let reads = 0;
+  const request: typeof fetch = async (url, init) => {
+    reads++;
+    const generation = Number(new Headers(init?.headers).get('x-arbestra-generation'));
+    const first = { ...bootstrap(generation), coverage: 'scope-snapshot-page', next: 'bmV4dA' };
+    if (!String(url).endsWith('/sync/read')) return json(first);
+    return json({
+      ...first,
+      next: null,
+      groups: [
+        {
+          ...first.groups[0]!,
+          changes: [{ component: 'addedByALaterDeployment', upsert: [], remove: [] }],
+        },
+      ],
+    });
+  };
+  const transport = new SyncV2Transport('aube', worldId, villageId, {
+    storage: memory(),
+    request,
+    publish: () => undefined,
+    expired: () => undefined,
+  });
+  await expect(transport.start()).rejects.toBeInstanceOf(SyncV2Outdated);
+  expect(reads).toBe(2);
+  transport.close();
 });

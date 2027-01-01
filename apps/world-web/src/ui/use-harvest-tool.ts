@@ -9,9 +9,11 @@ import { cancelSummary } from './harvest-cancel';
 import { designateTree, type DesignatedTree } from './wood-designation';
 import {
   GestureForecasts,
+  GestureWave,
   PlannedTargets,
   depositStock,
   forecastGesture,
+  plotStock,
   wholeCaseQueued,
   woodFeedbackAmounts,
   type FeedbackSpec,
@@ -117,6 +119,12 @@ export function useHarvestTool({
     checked = useRef<string | null>(null),
     accepted = useRef<Array<{ until: number; trees: DesignatedTree[]; targets: HarvestReceipt['accepted'] }>>([]),
     forecasts = useRef(new GestureForecasts()),
+    // The labels already risen from the gesture in progress, and what it reads of the village, once.
+    wave = useRef<{ labels: GestureWave; ids: Set<string>; lookup: ForecastLookup | null }>({
+      labels: new GestureWave(),
+      ids: new Set(),
+      lookup: null,
+    }),
     holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = useRef({ state, scene, enabled, filter, woodMode, serverNow, onAccepted, onFarResource });
   current.current = { state, scene, enabled, filter, woodMode, serverNow, onAccepted, onFarResource };
@@ -154,20 +162,18 @@ export function useHarvestTool({
     };
   }
   function show(specs: FeedbackSpec[], at = Date.now()) {
-    if (!specs.length) return;
+    if (!specs.length) return [];
     const entries = specs.map((spec): HarvestFeedback => ({ ...spec, id: randomUUID(), at }));
     setFeedback((previous) => [...previous.filter((f) => at - f.at < 3000), ...entries].slice(-32));
+    return entries;
   }
-  /**
-   * The labels of a gesture as it leaves (Tristan, 2 November): what the client
-   * already knows, so the « +500 » answers the click at once. The receipt then
-   * only corrects (`flash`). Computed once, here, never per frame.
-   */
-  function announce(item: Draft) {
+  /** What the client knows of the village now, for the labels of a gesture. */
+  function readVillage(): ForecastLookup | null {
     const village = current.current.state;
-    if (!village) return;
+    if (!village) return null;
     const scene = current.current.scene.current,
-      planned = new PlannedTargets();
+      planned = new PlannedTargets(),
+      now = current.current.serverNow();
     for (const queued of queue.current) planned.addIntent(queued.intent);
     for (const hold of accepted.current) for (const target of hold.targets) planned.addAccepted(target);
     const plots = new Map<string, { completed: boolean; stored: number; harvesting: boolean }>();
@@ -176,14 +182,13 @@ export function useHarvestTool({
         for (const plot of cell.building.garden.plots)
           plots.set(cellKey(plot), {
             completed: cell.building.status === 'completed',
-            stored: plot.storedCarrots,
+            stored: plotStock(plot, now),
             harvesting: Boolean(plot.harvest),
           });
     const worksites = village.village.worksites,
       wood = woodQueue(worksites),
       stone = new Set<string>(),
-      groves = new Map<string, ReturnType<TerrainHandle['groveTrees']>>(),
-      now = current.current.serverNow();
+      groves = new Map<string, ReturnType<TerrainHandle['groveTrees']>>();
     const treesOf = (featureId: string) => {
       if (!groves.has(featureId)) groves.set(featureId, scene?.groveTrees(featureId) ?? null);
       return groves.get(featureId) ?? null;
@@ -192,7 +197,7 @@ export function useHarvestTool({
     for (const site of worksites ?? [])
       if (site.resourceCode === 'stone' && (site.poolResource || site.status === 'running' || site.status === 'paused'))
         for (const target of site.targets) if (target.status === 'pending') stone.add(target.featureId);
-    const lookup: ForecastLookup = {
+    return {
       garden: (cell) => plots.get(cellKey(cell)) ?? null,
       feature: (id) => {
         const feature = village.region.features.find((f) => f.id === id);
@@ -214,9 +219,28 @@ export function useHarvestTool({
       stoneQueued: (id) => stone.has(id),
       planned,
     };
-    const forecast = forecastGesture(item, lookup);
+  }
+  /** A target just met: its « +500 » rises at once, under the gesture. */
+  function rise(target: Partial<HarvestIntent>, trees?: DesignatedTree[]) {
+    const item = draft.current,
+      lookup = (wave.current.lookup ??= readVillage());
+    if (!item || !lookup) return;
+    const { commandId, woodMode: mode } = item.intent,
+      intent: HarvestIntent = { commandId, gardens: [], wood: [], stone: [], ...(mode ? { woodMode: mode } : {}) },
+      { labels } = forecastGesture({ intent: { ...intent, ...target }, ...(trees ? { trees } : {}) }, lookup);
+    for (const { id } of show(wave.current.labels.meet(labels))) wave.current.ids.add(id);
+  }
+  const newWave = () => (wave.current = { labels: new GestureWave(), ids: new Set(), lookup: null });
+  /**
+   * The gesture leaves (Tristan, 2 November): what the client already knows and
+   * has not shown on the way. The receipt then only corrects (`flash`).
+   */
+  function announce(item: Draft) {
+    const lookup = readVillage();
+    if (!lookup) return;
+    const { forecast, rest } = wave.current.labels.leave(forecastGesture(item, lookup));
     forecasts.current.plan(forecast);
-    show(forecast.labels);
+    show(rest);
   }
   /** The receipt: what the forecast got right shows nothing more, what differs shows a correction above it. */
   function flash(receipt: HarvestReceipt, item: Draft) {
@@ -394,6 +418,11 @@ export function useHarvestTool({
     if (lost.length) void drain();
   }, [receipts, storageKey]);
   function cancel() {
+    // Dropped before it left: its amounts leave the screen with it.
+    if (draft.current && wave.current.ids.size) {
+      const { ids } = wave.current;
+      setFeedback((previous) => previous.filter((f) => !ids.has(f.id)));
+    }
     draft.current = null;
     publish();
   }
@@ -444,6 +473,7 @@ export function useHarvestTool({
     if (newGesture) {
       unknown.current.clear();
       passed.current = null;
+      newWave();
       draft.current = {
         intent: {
           commandId: randomUUID(),
@@ -471,7 +501,16 @@ export function useHarvestTool({
       if (far === 'tap') unknown.current.add(featureId);
       else if (far) passed.current ??= { featureId, treeIndex, ...cell };
       else if (selected === 'wood') changed = designateTree(item, { featureId, treeIndex, ...cell });
-      if (changed) publish();
+      if (changed) {
+        publish();
+        rise(
+          {
+            wood: [featureId],
+            ...(treeIndex === null ? {} : { woodTrees: [{ featureId, treeIndices: [treeIndex] }] }),
+          },
+          [{ featureId, treeIndex, ...cell }],
+        );
+      }
       return;
     }
     const garden = village.cells.some(
@@ -484,6 +523,7 @@ export function useHarvestTool({
       !item.intent.gardens.some((p) => cellKey(p) === cellKey(cell))
     ) {
       item.intent.gardens.push(cell);
+      rise({ gardens: [cell] });
       changed = true;
     }
     for (const feature of features()) {
@@ -497,6 +537,7 @@ export function useHarvestTool({
         !item.intent[family].includes(feature.id)
       ) {
         item.intent[family].push(feature.id);
+        rise({ stone: [feature.id] });
         changed = true;
       }
     }

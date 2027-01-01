@@ -324,6 +324,8 @@ export interface TrafficActor {
   local?: boolean;
   /** Sent straight on after failed searches: walks through bodies, fluidity first. */
   ghost?: boolean;
+  /** Out for a walk: gives way to every walker with a task, and never holds one up. */
+  stroller?: boolean;
 }
 interface Passage {
   id: string;
@@ -532,6 +534,7 @@ export class WorkerTraffic {
       .sort((a, b) => {
         const engaged = (v: TrafficActor) => (holders.has(v.id) ? 0 : 1);
         return (
+          Number(a.stroller ?? false) - Number(b.stroller ?? false) ||
           engaged(a) - engaged(b) ||
           (a.waitingSince ?? this.#waitOrder.get(a.id) ?? a.startAt) -
             (b.waitingSince ?? this.#waitOrder.get(b.id) ?? b.startAt) ||
@@ -559,16 +562,33 @@ export class WorkerTraffic {
       if (processed.has(actor.id)) continue;
       const length = lengthOf(actor.path);
       const base = heading(actor);
-      const opposite = actors.some(
-        (other) =>
-          other.visible &&
-          other.mission !== actor.mission &&
-          near(other.position, actor.position, 3) &&
-          (() => {
-            const v = heading(other);
-            return v.dx * base.dx + v.dz * base.dz < -0.5;
-          })(),
-      );
+      let opposite = false,
+        // A team and a stroller on the same way: he keeps to his right, it goes by on his left.
+        passing = false;
+      for (const other of actors) {
+        if (!other.visible || other.mission === actor.mission || !near(other.position, actor.position, 3)) continue;
+        const v = heading(other),
+          along = v.dx * base.dx + v.dz * base.dz;
+        if (along < -0.5) {
+          opposite = true;
+          break;
+        }
+        if (along > 0.5 && !other.done && Boolean(other.stroller) !== Boolean(actor.stroller)) {
+          const ahead =
+            (other.position.x - actor.position.x) * base.dx + (other.position.z - actor.position.z) * base.dz;
+          // Until the second of a pair, half a metre behind, is past him too.
+          passing ||= (actor.stroller ? -ahead : ahead) > -(WORKER_CLEARANCE + 0.6);
+        }
+      }
+      /** Side of the road an actor makes for. */
+      const side = (a: TrafficActor, formation: number) =>
+        opposite || (passing && a.stroller)
+          ? 0.22
+          : passing
+            ? -0.22
+            : (a.member === 1 ? 0.22 : -0.22) * Math.sin((formation * Math.PI) / 2);
+      /** Nobody with a task waits for a stroller: where the road is too narrow to go by, it walks on. */
+      const givesWay = (other: TrafficActor | undefined) => !actor.stroller && Boolean(other?.stroller);
       const nearPassage = [...this.passages.values()].some((p) => p.points.some((q) => near(q, base, 1.6)));
       const partner = ordered.find(
         (a) => a.mission === actor.mission && a.rank === actor.rank && a.id !== actor.id && !processed.has(a.id),
@@ -578,7 +598,7 @@ export class WorkerTraffic {
         Math.abs(partner.distance - actor.distance) < 0.12 &&
         Math.abs(lengthOf(partner.path) - length) < 0.1 &&
         near(partner.path[0]!, actor.path[0]!, 0.1);
-      const paired = Boolean(!opposite && !nearPassage && (base.width ?? 0.8) >= 0.8 && together);
+      const paired = Boolean(!opposite && !passing && !nearPassage && (base.width ?? 0.8) >= 0.8 && together);
       const batch = together ? [actor, partner] : [actor];
       const propose = (a: TrafficActor, holdFormation = false, holdDistance = false) => {
         let formation =
@@ -609,7 +629,7 @@ export class WorkerTraffic {
           offset = 0.5 * Math.cos((formation * Math.PI) / 2);
           distance = a.distance;
         }
-        const target = opposite ? 0.22 : (a.member === 1 ? 0.22 : -0.22) * Math.sin((formation * Math.PI) / 2);
+        const target = side(a, formation);
         const lateral = holdFormation
           ? (a.lateral ?? 0)
           : (a.lateral ?? 0) + Math.max(-dt * 0.8, Math.min(dt * 0.8, target - (a.lateral ?? 0)));
@@ -639,6 +659,7 @@ export class WorkerTraffic {
               n.actor !== a &&
               !batch.includes(n.actor!) &&
               !n.actor?.ghost &&
+              !givesWay(n.actor) &&
               sweptWorkerDistance(
                 a.visible ? a.position : p,
                 n.actor?.position ?? n.position,
@@ -669,7 +690,7 @@ export class WorkerTraffic {
               const owners = [...passage.owners].filter((id) => !batch.some((a) => a.id === id));
               const compatible = owners.every((id) => {
                 const owner = actors.find((v) => v.id === id);
-                if (!owner) return true;
+                if (!owner || givesWay(owner)) return true;
                 if (owner.mission === a.mission && (owner.direction === a.direction || owner.local || a.local))
                   return true;
                 const cycle = cycleOf(a.path);
@@ -687,7 +708,11 @@ export class WorkerTraffic {
                 const exit = sampleWorkerPath(a.path, Math.min(length, proposal.distance + 1), proposal.lateral);
                 if (
                   neighbours(exit).some(
-                    (n) => n.actor !== a && !batch.includes(n.actor!) && near(exit, n.position, WORKER_CLEARANCE),
+                    (n) =>
+                      n.actor !== a &&
+                      !batch.includes(n.actor!) &&
+                      !givesWay(n.actor) &&
+                      near(exit, n.position, WORKER_CLEARANCE),
                   )
                 ) {
                   denied = true;
@@ -697,6 +722,7 @@ export class WorkerTraffic {
                   (v) =>
                     v.direction !== a.direction &&
                     !v.local &&
+                    !givesWay(v) &&
                     v.waitingSince !== null &&
                     passage.points.some((q) => near(v.position, q, 1.6)),
                 );
@@ -744,12 +770,7 @@ export class WorkerTraffic {
         const following =
           (a.member ?? 0) > 0 &&
           actors.some((v) => v.mission === a.mission && v.rank === a.rank && v.member === 0 && !v.done);
-        const changingLane =
-          a.visible &&
-          Math.abs(
-            (a.lateral ?? 0) -
-              (opposite ? 0.22 : (a.member === 1 ? 0.22 : -0.22) * Math.sin(((a.formation ?? 0) * Math.PI) / 2)),
-          ) > 0.00001;
+        const changingLane = a.visible && Math.abs((a.lateral ?? 0) - side(a, a.formation ?? 0)) > 0.00001;
         if (
           attempt([propose(a)]) ||
           (!following && attempt([propose(a, true)])) ||
