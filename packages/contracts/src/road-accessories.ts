@@ -353,7 +353,6 @@ export function roadAccessoryViews(items: readonly StandingAccessory[], world: W
   const joined = new Map(
     plazaJoinedPieces({
       size: 3,
-      floor: [],
       anchors: items
         .filter(({ accessory }) => joinedFamily(accessory))
         .map(({ accessory: kind, quarterX, quarterY, quarterTurns }) => ({
