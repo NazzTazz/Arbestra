@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { resetE2eState } from '../../apps/api/src/database/reset-e2e';
 import { chooseMode, devOption, openVillage, seededVillageState } from './world-interactions';
 
@@ -36,6 +36,19 @@ test('streaming au-delà du village, coins du tore, retour et conservation hors 
   page.on('console', (message) => {
     if (message.type() === 'error' && /shader|Babylon|GLSL/i.test(message.text())) errors.push(message.text());
   });
+  // A module still on its way when the network goes fails its import, and so does one asked for by a
+  // frame drawn after the cut (#107: the shader of the edges, which the outline of the first selection
+  // used to ask for). Hence two rules: every module asked for has arrived before the cut, and none is
+  // asked for from the selection to the end of the cut.
+  const arriving = new Set<Request>();
+  let sinceSelection: string[] | null = null;
+  page.on('request', (request) => {
+    if (request.resourceType() !== 'script') return;
+    arriving.add(request);
+    sinceSelection?.push(request.url());
+  });
+  page.on('requestfinished', (request) => arriving.delete(request));
+  page.on('requestfailed', (request) => arriving.delete(request));
   const canvas = await openVillage(page);
   const state = await seededVillageState();
   const { anchorCellX: x, anchorCellY: y } = state.village;
@@ -65,6 +78,7 @@ test('streaming au-delà du village, coins du tore, retour et conservation hors 
     const bounds = el.getBoundingClientRect();
     return { x: bounds.x + cell.x * bounds.width, y: bounds.y + cell.y * bounds.height };
   }, hall.id);
+  sinceSelection = [];
   if (isMobile) await page.touchscreen.tap(point.x, point.y);
   else await page.mouse.click(point.x, point.y);
   await expect(
@@ -84,6 +98,7 @@ test('streaming au-delà du village, coins du tore, retour et conservation hors 
     await expect.poll(() => canvas.getAttribute('data-camera')).not.toBe(before);
   }
   await center(page, x, y);
+  await expect.poll(() => arriving.size).toBe(0);
   await page.context().setOffline(true);
   try {
     for (let step = 1; step <= 5; step++) {
@@ -97,6 +112,9 @@ test('streaming au-delà du village, coins du tore, retour et conservation hors 
   } finally {
     await page.context().setOffline(false);
   }
+  const askedOnDemand = sinceSelection;
+  sinceSelection = null;
+  expect(askedOnDemand, 'modules asked for between the selection and the end of the cut').toEqual([]);
   await center(page, x, y);
   await devOption(page, 'Chemins et transports');
   await expect.poll(() => canvas.getAttribute('data-debug-travel-paths')).not.toBe('0');

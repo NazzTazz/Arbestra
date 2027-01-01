@@ -1818,6 +1818,10 @@ export class BabylonVillageScene {
     this.#selectionMarker.material = this.#selectionMaterial;
     this.#selectionMarker.isPickable = false;
     this.#selectionMarker.enableEdgesRendering();
+    // Babylon only asks for the shader of the edges when an outline is first drawn, and scene.isReady()
+    // leaves it out. Asked for now, with the shaders of the scene: the first selection then needs
+    // nothing from the network, which it may no longer have (#107).
+    this.#selectionMarker.edgesRenderer?.isReady();
     this.#selectionMarker.edgesColor.set(1, 0.78, 0.24, 1);
     this.#selectionMarker.edgesWidth = 3;
     this.#selectionMarker.visibility = 0.08;
