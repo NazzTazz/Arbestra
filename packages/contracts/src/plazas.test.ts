@@ -1,25 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PLAZA_ARRIVALS_MOST,
   PLAZA_SIZES,
   PLAZA_WALKER_RADIUS,
   plazaAnchorPosition,
   plazaAnchorTiles,
   plazaBlockers,
+  plazaBorder,
   plazaClearance,
+  plazaDoors,
   plazaElementSpan,
-  plazaEntrances,
   plazaFloor,
+  plazaFreeBorder,
+  plazaGround,
   plazaJoinedPieces,
   plazaAmenities,
-  plazaOpenEntrances,
   plazaSeats,
   plazaRecipeRefusal,
   plazaRoutes,
   plazaTints,
   type PlazaAnchor,
   type PlazaAnchorSpan,
+  type PlazaArrival,
   type PlazaElementKind,
+  type PlazaPoint,
   type PlazaRecipe,
+  type PlazaRoute,
   type PlazaSize,
 } from './plazas.js';
 
@@ -38,6 +44,15 @@ const recipe = (size: PlazaSize, ...anchors: PlazaAnchor[]): PlazaRecipe => ({
   tints: plazaTints(size),
   anchors,
 });
+/** Arrivals in the middle of the sides −y, +x, +y, −x: called north, east, south and west here. */
+const [NORTH, EAST, SOUTH, WEST] = [0, 1, 2, 3] as const;
+const way = (routes: readonly PlazaRoute[], from: number, to: number): PlazaPoint[] => {
+  const found = routes.find((route) => route.from === from && route.to === to);
+  if (!found) throw new Error(`Trajet absent de ${from} vers ${to}`);
+  return found.points;
+};
+const lengthOf = (route: readonly PlazaPoint[]) =>
+  route.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - route[i]!.x, p.y - route[i]!.y), 0);
 
 describe('squares', () => {
   it('takes the smallest anchor for an element, and centres it on the square', () => {
@@ -47,14 +62,18 @@ describe('squares', () => {
     expect(plazaAnchorPosition(LONG, empty(0, 19))).toEqual({ x: -4.375, y: 2.375 });
   });
 
-  it('opens one cell in the middle of each side', () => {
-    expect(plazaEntrances(LONG)).toEqual([
-      [16, 17, 18, 19],
-      [323, 359, 395, 431],
-      [700, 701, 702, 703],
-      [288, 324, 360, 396],
+  it('lets one in by any tile of the border left free', () => {
+    expect(plazaBorder(SQUARE).map((side) => [side[0], side.at(-1), side.length])).toEqual([
+      [0, 11, 12],
+      [11, 143, 12],
+      [132, 143, 12],
+      [0, 132, 12],
     ]);
-    expect(plazaEntrances(SQUARE)[0]).toEqual([4, 5, 6, 7]);
+    expect(plazaBorder(LONG).map((side) => side.length)).toEqual([36, 20, 36, 20]);
+    // A corner is on two sides: what stands there closes a tile of each.
+    const free = plazaFreeBorder(recipe(SQUARE, put('bush-cube', 5, 0), put('bush-quarter', 0, 0, 2)));
+    expect(free.map((side) => side.length)).toEqual([10, 12, 12, 11]);
+    expect(free[0]).toEqual([1, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
   });
 
   it('refuses what cannot stand where it is', () => {
@@ -86,8 +105,8 @@ describe('squares', () => {
     expect(plazaRecipeRefusal({ ...recipe(SQUARE), model: 'place.glb' })).toBe('RECIPE_MALFORMED');
   });
 
-  it('names the anchor that closes the way, empty or not, and nothing before it', () => {
-    // A hedge around the entrance −y, one tile inside, closed by its last bush.
+  it('names the anchor that cuts a piece of the border off, empty or not, and nothing before it', () => {
+    // A hedge around four tiles of the side −y, one tile inside, closed by its last bush.
     const ring = [3, 4, 5, 6, 7, 8].map((column) => put('bush-cube', column, 1)),
       left = put('bush-cube', 3, 0),
       right = put('bush-cube', 8, 0);
@@ -100,42 +119,125 @@ describe('squares', () => {
     // Two bushes touching by a corner leave no way between them.
     const diagonal = [...ring.slice(0, 5), left, put('bush-cube', 8, 0)];
     expect(plazaBlockers(recipe(SQUARE, ...diagonal))).toEqual([6]);
+    // Once its border is filled too, nothing is cut off any more. One tile left free there would be: by the
+    // bush that closed the hedge, then by each piece that shuts that tile in.
+    const filled = [4, 5, 6, 7].map((column) => put('bush-cube', column, 0));
+    expect(plazaBlockers(recipe(SQUARE, ...ring, left, right, ...filled))).toEqual([]);
+    expect(plazaBlockers(recipe(SQUARE, ...ring, left, right, ...filled.slice(1)))).toEqual([7, 8, 9, 10]);
   });
 
-  it('lets a park close its sides, down to a single entrance', () => {
-    // One piece in the middle closes a side; on the edge of the entrance it only narrows it.
-    const closeNorth = put('bush-cube', 5, 0),
-      closeEast = put('bush-cube', 11, 6),
-      closeSouth = put('bush-cube', 6, 11),
-      closeWest = put('bush-cube', 0, 5);
-    expect(plazaOpenEntrances(recipe(SQUARE, put('bush-cube', 4, 0)))).toEqual([true, true, true, true]);
-    const park = recipe(SQUARE, closeNorth, closeEast, closeSouth);
-    expect(plazaOpenEntrances(park)).toEqual([false, false, false, true]);
-    expect(plazaRecipeRefusal(park)).toBeNull();
-    // The last one stays open.
-    expect(plazaBlockers(recipe(SQUARE, closeNorth, closeEast, closeSouth, closeWest))).toEqual([3]);
-    expect(plazaRecipeRefusal(recipe(SQUARE, closeNorth, closeEast, closeSouth, closeWest))).toBe('PASSAGE_BLOCKED');
-    // What would cut off an entrance no longer matters once it is closed.
-    const ring = [3, 4, 5, 6, 7, 8].map((column) => put('bush-cube', column, 1));
-    expect(plazaBlockers(recipe(SQUARE, ...ring, put('bush-cube', 3, 0), put('bush-cube', 8, 0), closeNorth))).toEqual(
-      [],
-    );
-  });
-
-  it('draws nothing towards a closed entrance', () => {
-    const closed = [put('bush-cube', 5, 0), put('bush-cube', 6, 11)];
-    // A crossing both ways between the two left; none at all in a park with one entrance.
-    expect(plazaRoutes(recipe(SQUARE, ...closed)).map((route) => route.length > 0)).toEqual([
-      true,
-      false,
-      true,
-      false,
-      false,
-      false,
-      false,
-      false,
+  it('names the piece that parts the square in two, wherever it was put down', () => {
+    const wall = Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 5)),
+      [first, ...others] = wall;
+    expect(plazaBlockers(recipe(SQUARE, ...wall.slice(0, 11)))).toEqual([]);
+    expect(plazaBlockers(recipe(SQUARE, ...wall))).toEqual([11]);
+    // The one put down last, even in the middle of the wall; what came before it stays as it is.
+    const middle = others.splice(5, 1)[0]!;
+    expect(plazaBlockers(recipe(SQUARE, put('well', 2, 8), first!, ...others, put('brazier', 9, 9), middle))).toEqual([
+      13,
     ]);
-    expect(plazaRoutes(recipe(SQUARE, ...closed, put('bush-cube', 11, 6))).flat()).toEqual([]);
+    // A lawn shut in the middle touches no border: nobody walks there, and nothing is wrong.
+    const lawn = [4, 5, 6, 7].flatMap((i) => [
+      put('bush-cube', i, 3),
+      put('bush-cube', i, 8),
+      put('bush-cube', 3, i),
+      put('bush-cube', 8, i),
+    ]);
+    expect(plazaRecipeRefusal(recipe(SQUARE, ...lawn, put('bush-cube', 3, 3), put('bush-cube', 8, 8)))).toBeNull();
+    expect(plazaGround(recipe(SQUARE, ...lawn)).reached[5 * 12 + 5]).toBe(0);
+  });
+
+  it('lets a park close its border down to a single tile, never the last one', () => {
+    const around = plazaBorder(SQUARE)
+        .flat()
+        .filter((tile, index, all) => all.indexOf(tile) === index)
+        .map((tile) => put('bush-cube', tile % 12, Math.floor(tile / 12))),
+      gate = around.findIndex(({ column, row }) => column === 5 && row === 0),
+      park = recipe(SQUARE, ...around.filter((_, index) => index !== gate));
+    expect(around).toHaveLength(44);
+    expect(plazaFreeBorder(park).map((side) => side.length)).toEqual([1, 0, 0, 0]);
+    expect(plazaRecipeRefusal(park)).toBeNull();
+    expect(plazaGround(park).reached.reduce((sum, each) => sum + each, 0)).toBe(144 - 43);
+    // The piece that closes it is the one named, and the square is refused.
+    const shut = recipe(SQUARE, ...park.anchors, around[gate]!);
+    expect(plazaBlockers(shut)).toEqual([43]);
+    expect(plazaRecipeRefusal(shut)).toBe('PASSAGE_BLOCKED');
+    expect(plazaGround(shut).reached.every((each) => !each)).toBe(true);
+  });
+
+  it('comes in by the next opening when something stands on an arrival, and not at all by a closed side', () => {
+    const size = SQUARE,
+      anchors = [put('bush-cube', 5, 0), put('bush-cube', 6, 0)];
+    expect(plazaDoors({ size, anchors: [] })).toEqual([
+      { x: 0, y: -1.5 },
+      { x: 1.5, y: 0 },
+      { x: 0, y: 1.5 },
+      { x: -1.5, y: 0 },
+    ]);
+    // Two tiles are as near: the one to the right of whoever comes in.
+    expect(plazaDoors({ size, anchors })[NORTH]).toEqual({ x: 0.375, y: -1.5 });
+    expect(plazaDoors({ size, anchors: [put('bush-cube', 11, 5), put('bush-cube', 11, 6)] })[EAST]).toEqual({
+      x: 1.5,
+      y: 0.375,
+    });
+    expect(plazaDoors({ size, anchors: [put('bush-cube', 5, 11), put('bush-cube', 6, 11)] })[SOUTH]).toEqual({
+      x: -0.375,
+      y: 1.5,
+    });
+    // One tile only narrows the way in: the door moves to the middle of the one left.
+    expect(plazaDoors({ size, anchors: [put('bush-cube', 6, 0)] })[NORTH]).toEqual({ x: -0.125, y: -1.5 });
+    // An arrival anywhere along a side, and one further than its end.
+    const aside: PlazaArrival[] = [
+      { side: WEST, offset: 1 },
+      { side: WEST, offset: 9 },
+    ];
+    expect(plazaDoors({ size, anchors }, aside)).toEqual([
+      { x: -1.5, y: 1 },
+      { x: -1.5, y: 1.5 },
+    ]);
+    // The ways start from the door, and go round what closed the arrival.
+    const covered = new Set(anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor))),
+      routes = plazaRoutes({ size, anchors });
+    expect(routes.map(({ from, to }) => `${from}>${to}`)).toEqual(['0>1', '0>2', '2>0', '3>0', '1>2', '1>3', '2>3']);
+    for (const { from, to, points } of routes) {
+      if (from === NORTH) expect(points[0]).toEqual({ x: 0.375, y: -1.5 });
+      if (to === NORTH) expect(points.at(-1)).toEqual({ x: 0.375, y: -1.5 });
+      for (const point of points) expect(plazaClearance(size, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+    }
+    // A side closed from end to end has no door, and no way.
+    const hedge = Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 0)),
+      closed = { size, anchors: hedge };
+    expect(plazaDoors(closed)).toEqual([null, { x: 1.5, y: 0 }, { x: 0, y: 1.5 }, { x: -1.5, y: 0 }]);
+    expect(plazaRoutes(closed).map(({ from, to }) => `${from}>${to}`)).toEqual(['1>2', '1>3', '2>3']);
+    // One opening alone: nothing to cross.
+    const park = [...hedge, ...Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 11))];
+    for (let row = 1; row < 11; row++) park.push(put('bush-cube', 0, row));
+    expect(plazaDoors({ size, anchors: park })).toEqual([null, { x: 1.5, y: 0 }, null, null]);
+    expect(plazaRoutes({ size, anchors: park })).toEqual([]);
+  });
+
+  it('works out a bounded number of ways, whatever the arrivals', () => {
+    // Two arrivals per side on a crowded square, then four more that are not taken.
+    const anchors = [put('fountain', 16, 8), put('fountain', 6, 4), put('bush-cube', 11, 6), put('well', 25, 12)],
+      arrivals = [0, 1, 2, 3].flatMap((side) => [
+        { side, offset: -1 },
+        { side, offset: 1 },
+      ]),
+      routes = plazaRoutes(recipe(LONG, ...anchors), [...arrivals, ...arrivals.slice(0, 4)]);
+    expect(arrivals).toHaveLength(PLAZA_ARRIVALS_MOST);
+    // None along a side; one line per turn, two per crossing at most: 16 turns and 8 crossings here.
+    expect(routes.length).toBeGreaterThanOrEqual(24);
+    expect(routes.length).toBeLessThanOrEqual(32);
+    const seen = new Set<string>();
+    for (const { from, to, points } of routes) {
+      expect(Math.max(from, to)).toBeLessThan(PLAZA_ARRIVALS_MOST);
+      expect(arrivals[from]!.side).not.toBe(arrivals[to]!.side);
+      expect(seen.has(`${from}>${to}`)).toBe(false);
+      seen.add(`${from}>${to}`);
+      // A way back is only given apart across the square.
+      if (seen.has(`${to}>${from}`)) expect((arrivals[from]!.side + 2) % 4).toBe(arrivals[to]!.side);
+      expect(points.length).toBeGreaterThan(1);
+    }
   });
 
   it('counts the seats one can reach, and what else the square offers', () => {
@@ -184,43 +286,62 @@ describe('squares', () => {
 
   it('crosses straight, bends around what is in the way, and runs into what closes it', () => {
     expect(plazaRoutes(recipe(SQUARE, put('bush-cube', 0, 0)))).toEqual([
-      [
-        { x: -1.5, y: 0 },
-        { x: 1.5, y: 0 },
-      ],
-      [
-        { x: 0, y: -1.5 },
-        { x: 0, y: 1.5 },
-      ],
-      [
-        { x: 1.5, y: 0 },
-        { x: -1.5, y: 0 },
-      ],
-      [
-        { x: 0, y: 1.5 },
-        { x: 0, y: -1.5 },
-      ],
-      // Then each turn to the right, straight to the next entrance.
-      [
-        { x: -1.5, y: 0 },
-        { x: 0, y: -1.5 },
-      ],
-      [
-        { x: 0, y: -1.5 },
-        { x: 1.5, y: 0 },
-      ],
-      [
-        { x: 1.5, y: 0 },
-        { x: 0, y: 1.5 },
-      ],
-      [
-        { x: 0, y: 1.5 },
-        { x: -1.5, y: 0 },
-      ],
+      // Each turn to the right, straight to the next side; a crossing once: the way back is the same line.
+      {
+        from: NORTH,
+        to: EAST,
+        points: [
+          { x: 0, y: -1.5 },
+          { x: 1.5, y: 0 },
+        ],
+      },
+      {
+        from: NORTH,
+        to: SOUTH,
+        points: [
+          { x: 0, y: -1.5 },
+          { x: 0, y: 1.5 },
+        ],
+      },
+      {
+        from: WEST,
+        to: NORTH,
+        points: [
+          { x: -1.5, y: 0 },
+          { x: 0, y: -1.5 },
+        ],
+      },
+      {
+        from: EAST,
+        to: SOUTH,
+        points: [
+          { x: 1.5, y: 0 },
+          { x: 0, y: 1.5 },
+        ],
+      },
+      {
+        from: EAST,
+        to: WEST,
+        points: [
+          { x: 1.5, y: 0 },
+          { x: -1.5, y: 0 },
+        ],
+      },
+      {
+        from: SOUTH,
+        to: WEST,
+        points: [
+          { x: 0, y: 1.5 },
+          { x: -1.5, y: 0 },
+        ],
+      },
     ]);
     const fountain = put('fountain', 4, 4),
       covered = new Set(plazaAnchorTiles(SQUARE, fountain)),
-      routes = plazaRoutes(recipe(SQUARE, fountain)).slice(0, 4);
+      all = plazaRoutes(recipe(SQUARE, fountain)),
+      // Both ways across, each on its own side of the fountain.
+      routes = [way(all, WEST, EAST), way(all, NORTH, SOUTH), way(all, EAST, WEST), way(all, SOUTH, NORTH)];
+    expect(all).toHaveLength(8);
     for (const [route, end] of [
       [routes[0], { x: 1.5, y: 0 }],
       [routes[1], { x: 0, y: 1.5 }],
@@ -262,20 +383,51 @@ describe('squares', () => {
         expect(toLine(mirrored)).toBeLessThan(0.028);
     // An obstacle on the right sends both ways past the same side.
     const aside = plazaRoutes(recipe(SQUARE, put('fountain', 4, 3)));
-    for (const route of [aside[0]!, aside[2]!]) expect(route[Math.floor(route.length / 2)]!.y).toBeGreaterThan(0.2);
+    for (const route of [way(aside, WEST, EAST), way(aside, EAST, WEST)])
+      expect(route[Math.floor(route.length / 2)]!.y).toBeGreaterThan(0.2);
     // A wall across the square: the way is drawn through the bush that closed it.
-    const wall = Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 5)).filter(
-      (anchor) => anchor.column !== 0 && anchor.column !== 11,
-    );
-    const closed = recipe(SQUARE, ...wall, put('bush-cube', 0, 3), put('bush-cube', 1, 4), put('bush-cube', 11, 3));
-    expect(plazaRoutes(closed)[1]!.at(-1)).toEqual({ x: 0, y: 1.5 });
+    const wall = Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 5)),
+      through = way(plazaRoutes(recipe(SQUARE, ...wall)), NORTH, SOUTH),
+      last = new Set(plazaAnchorTiles(SQUARE, wall[11]!));
+    expect(through.at(-1)).toEqual({ x: 0, y: 1.5 });
+    expect(through.some((point) => plazaClearance(SQUARE, point, last) === 0)).toBe(true);
   });
 
-  it('turns from an entrance to the next one around what stands in the corner', () => {
+  it('keeps the ways symmetrical between arrivals put down symmetrically, off the middle of the sides', () => {
+    const fountain = put('fountain', 4, 4),
+      arrivals: PlazaArrival[] = [
+        { side: WEST, offset: -0.75 },
+        { side: WEST, offset: 0.75 },
+        { side: EAST, offset: -0.75 },
+        { side: EAST, offset: 0.75 },
+      ],
+      routes = plazaRoutes(recipe(SQUARE, fountain), arrivals).map(({ points }) => points);
+    // Two straight lines along the fountain, and two ways around it, each with its way back.
+    expect(routes.map((route) => route.length > 2)).toEqual([false, true, true, true, true, false]);
+    const toLine = (p: PlazaPoint) =>
+      Math.min(
+        ...routes.flatMap((route) =>
+          route.slice(1).map((b, i) => {
+            const a = route[i]!,
+              [dx, dy] = [b.x - a.x, b.y - a.y],
+              t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+            return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+          }),
+        ),
+      );
+    for (const { x, y } of routes.flat())
+      for (const mirrored of [
+        { x: -x, y },
+        { x, y: -y },
+      ])
+        expect(toLine(mirrored)).toBeLessThan(0.028);
+  });
+
+  it('turns from a side to the next one around what stands in the corner', () => {
     const brazier = put('brazier', 2, 2),
       fountain = put('fountain', 4, 4),
       covered = new Set([brazier, fountain].flatMap((anchor) => plazaAnchorTiles(SQUARE, anchor))),
-      turn = plazaRoutes(recipe(SQUARE, brazier, fountain))[4]!;
+      turn = way(plazaRoutes(recipe(SQUARE, brazier, fountain)), WEST, NORTH);
     expect([turn[0], turn.at(-1)]).toEqual([
       { x: -1.5, y: 0 },
       { x: 0, y: -1.5 },
@@ -285,11 +437,10 @@ describe('squares', () => {
       expect(plazaClearance(SQUARE, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
       expect(Math.max(Math.abs(point.x), Math.abs(point.y))).toBeLessThanOrEqual(1.5);
     }
-    const length = turn.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - turn[i]!.x, p.y - turn[i]!.y), 0);
-    expect(length).toBeLessThan(1.5 * Math.SQRT2 * 1.25);
+    expect(lengthOf(turn)).toBeLessThan(1.5 * Math.SQRT2 * 1.25);
   });
 
-  it('crosses and turns in a long square too, from each entrance to the right one', () => {
+  it('crosses and turns in a long square too, from each side to the right one', () => {
     const anchors = [put('fountain', 16, 8), put('fountain', 6, 4), put('bush-cube', 11, 6), put('well', 25, 12)],
       covered = new Set(anchors.flatMap((anchor) => plazaAnchorTiles(LONG, anchor))),
       [north, east, south, west] = [
@@ -299,21 +450,20 @@ describe('squares', () => {
         { x: -4.5, y: 0 },
       ] as const,
       routes = plazaRoutes(recipe(LONG, ...anchors));
-    expect(routes.map((route) => [route[0], route.at(-1)])).toEqual([
-      [west, east],
+    expect(routes.map(({ points }) => [points[0], points.at(-1)])).toEqual([
+      [north, east],
       [north, south],
-      [east, west],
       [south, north],
       [west, north],
-      [north, east],
       [east, south],
+      [east, west],
+      [west, east],
       [south, west],
     ]);
-    for (const route of routes) {
-      for (const point of route) expect(plazaClearance(LONG, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
-      const length = route.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - route[i]!.x, p.y - route[i]!.y), 0),
-        straight = Math.hypot(route.at(-1)!.x - route[0]!.x, route.at(-1)!.y - route[0]!.y);
-      expect(length).toBeLessThan(straight * 1.25);
+    for (const { points } of routes) {
+      for (const point of points) expect(plazaClearance(LONG, point, covered)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+      const straight = Math.hypot(points.at(-1)!.x - points[0]!.x, points.at(-1)!.y - points[0]!.y);
+      expect(lengthOf(points)).toBeLessThan(straight * 1.25);
     }
   });
 

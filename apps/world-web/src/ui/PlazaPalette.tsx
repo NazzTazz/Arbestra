@@ -24,7 +24,9 @@ export type PlazaTool =
   | { kind: 'floor'; surface: PlazaSurface }
   | { kind: 'tint'; tint: PlazaTint }
   | { kind: 'element'; element: PlazaElementKind }
-  | { kind: 'erase' };
+  | { kind: 'erase' }
+  /** Puts down, moves and takes away the arrivals of the trial: where roads would reach the square. */
+  | { kind: 'arrival' };
 export type PlazaMode = 'floor' | 'elements' | 'models';
 export interface PlazaView {
   night: boolean;
@@ -175,7 +177,7 @@ export function PlazaPalette({
   /** The square on screen. */
   recipe: PlazaRecipe;
   status: string;
-  /** Something closes the way between two entrances. */
+  /** Something cuts a piece of the border off, or closes its last free tile. */
   closed: boolean;
   canUndo: boolean;
   swatch: (surface: PlazaSurface, tint: PlazaTint) => string;
@@ -282,6 +284,17 @@ export function PlazaPalette({
             onClick={() => onTool({ kind: 'erase' })}
           >
             Détruire
+          </button>
+        )}
+        {mode === 'elements' && (
+          <button
+            type="button"
+            className="plaza-action"
+            title="Où les routes arrivent, pour essayer les trajets"
+            aria-pressed={tool.kind === 'arrival'}
+            onClick={() => onTool({ kind: 'arrival' })}
+          >
+            Arrivées
           </button>
         )}
         <button type="button" className="plaza-action" disabled={!canUndo} title="Ctrl+Z" onClick={onUndo}>

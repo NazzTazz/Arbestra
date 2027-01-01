@@ -9,12 +9,12 @@ import { ROAD_CELL_SURFACES } from './road-cells.js';
  * them from the lowest x and y; both grow like the world's cells. Quarter turns
  * go from +x towards +y.
  *
- * The author puts anchors anywhere. The middle cell of each side is an entrance,
- * closed by what stands in it; one at least stays open, and villagers must be
- * able to walk between all those that do. An anchor counts as full even when empty: whoever takes a shared square may fill it
+ * The author puts anchors anywhere. No entrance is set: one comes in by any tile of the border left free, and
+ * what stands there closes it. One free tile at least stays on the border, and villagers must be able to walk
+ * between all of them. An anchor counts as full even when empty: whoever takes a shared square may fill it
  * without ever closing it. */
-/** Cells along x and y. Odd sides only, so that each one has a middle cell for its entrance; the long side
- * lies along x, and the square is turned when it is put down. */
+/** Cells along x and y. Odd sides only; the long side lies along x, and the square is turned when it is put
+ * down. */
 export const PLAZA_SIZES = [
   { width: 3, depth: 3 },
   { width: 5, depth: 3 },
@@ -126,17 +126,17 @@ export function plazaAnchorTiles(size: PlazaSize, anchor: PlazaAnchor): number[]
     for (let column = anchor.column; column < anchor.column + anchor.span; column++) tiles.push(row * columns + column);
   return tiles;
 }
-/** The four entrances, open or not, in the order −y, +x, +y, −x: the border tiles of the middle cell of each side. */
-export function plazaEntrances(size: Extent): number[][] {
+/** The tiles along each side, in the order −y, +x, +y, −x, each from its low columns or rows. A corner is on
+ * two sides. */
+export function plazaBorder(size: Extent): number[][] {
   const columns = plazaColumns(size),
     rows = plazaRows(size),
-    middle = (tiles: number) =>
-      Array.from({ length: PLAZA_TILES_PER_CELL }, (_, i) => (tiles - PLAZA_TILES_PER_CELL) / 2 + i);
+    along = (count: number, tile: (index: number) => number) => Array.from({ length: count }, (_, i) => tile(i));
   return [
-    middle(columns),
-    middle(rows).map((row) => row * columns + columns - 1),
-    middle(columns).map((column) => (rows - 1) * columns + column),
-    middle(rows).map((row) => row * columns),
+    along(columns, (column) => column),
+    along(rows, (row) => row * columns + columns - 1),
+    along(columns, (column) => (rows - 1) * columns + column),
+    along(rows, (row) => row * columns),
   ];
 }
 const STEPS = [
@@ -169,10 +169,9 @@ function freeNeighbours({ columns, rows, tiles }: Cover, index: number): number[
   }
   return free;
 }
-/** Every tile one can walk to from a free one. */
-function reachedFrom(cover: Cover, start: number): Uint8Array {
-  const seen = new Uint8Array(cover.tiles.length),
-    queue = [start];
+/** Every tile one can walk to from a free one, added to those already seen. */
+function reachedFrom(cover: Cover, start: number, seen = new Uint8Array(cover.tiles.length)): Uint8Array {
+  const queue = [start];
   seen[start] = 1;
   for (let next = queue.pop(); next !== undefined; next = queue.pop())
     for (const neighbour of freeNeighbours(cover, next))
@@ -182,40 +181,39 @@ function reachedFrom(cover: Cover, start: number): Uint8Array {
       }
   return seen;
 }
-/** The two tiles in the middle of an entrance: one goes in between them. */
-const doorway = (entrance: readonly number[]) => entrance.slice(1, 3);
-const openIn = (cover: Cover) =>
-  plazaEntrances(cover.size).map((entrance) => doorway(entrance).every((each) => !cover.tiles[each]));
-/** Which entrances are left open, in the order of `plazaEntrances`. Covering the middle of one closes it: a park
- * may keep a single one. */
-export const plazaOpenEntrances = (recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): boolean[] =>
-  openIn(
-    coverOf(
-      recipe.size,
-      recipe.anchors.flatMap((anchor) => plazaAnchorTiles(recipe.size, anchor)),
-    ),
+const covering = ({ size, anchors }: Pick<PlazaRecipe, 'size' | 'anchors'>) =>
+  coverOf(
+    size,
+    anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor)),
   );
-/** One entrance at least, and a way between all those left open. */
-function entrancesJoined(cover: Cover): boolean {
-  const open = openIn(cover),
-    [start, ...others] = plazaEntrances(cover.size).filter((_, side) => open[side]);
-  if (!start) return false;
-  const seen = reachedFrom(cover, start[1]!);
-  return others.every((entrance) => seen[entrance[1]!]);
+/** The border tiles left free, side by side as `plazaBorder`: one comes in by any of them. */
+export function plazaFreeBorder(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): number[][] {
+  const { tiles } = covering(recipe);
+  return plazaBorder(recipe.size).map((side) => side.filter((each) => !tiles[each]));
 }
-/** Indices of the anchors that close the way between two open entrances, or the last entrance: put down in
+/** One free tile at least on the border, and a way between all of them. */
+function borderJoined(cover: Cover, border: readonly number[]): boolean {
+  let seen: Uint8Array | undefined;
+  for (const each of border) {
+    if (cover.tiles[each]) continue;
+    if (!seen) seen = reachedFrom(cover, each);
+    else if (!seen[each]) return false;
+  }
+  return !!seen;
+}
+/** Indices of the anchors that cut a piece of the border off the rest, or close its last free tile: put down in
  * order, each one that would is counted here and left out, so that taking them
  * all away opens the square again. An editor shows them in red.
  * Expects anchors that stand inside the square. */
 export function plazaBlockers(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): number[] {
-  const all = recipe.anchors.flatMap((anchor) => plazaAnchorTiles(recipe.size, anchor));
-  if (entrancesJoined(coverOf(recipe.size, all))) return [];
+  const border = plazaBorder(recipe.size).flat();
+  if (borderJoined(covering(recipe), border)) return [];
   const cover = coverOf(recipe.size),
     blockers: number[] = [];
   recipe.anchors.forEach((anchor, index) => {
     const tiles = plazaAnchorTiles(recipe.size, anchor);
     for (const each of tiles) cover.tiles[each] = 1;
-    if (entrancesJoined(cover)) return;
+    if (borderJoined(cover, border)) return;
     for (const each of tiles) cover.tiles[each] = 0;
     blockers.push(index);
   });
@@ -232,8 +230,14 @@ const ROUTE_CLEARANCE = 0.34,
   ROUTE_PASSES = 160,
   ROUTE_LAST_PASSES = 12;
 /** The way from the nearest covered tile to a point, and its length: 0 inside one, `Infinity` past two tiles,
- * further than anyone asks. Read thousands of times per route: only the tiles around the point are. */
-function awayFromTiles({ x, y }: PlazaPoint, { size, columns, rows, tiles }: Cover) {
+ * further than anyone asks. */
+interface Away {
+  distance: number;
+  x: number;
+  y: number;
+}
+/** Read thousands of times per route: only the tiles around the point are, and nothing is made. */
+function awayInto(away: Away, x: number, y: number, { size, columns, rows, tiles }: Cover): void {
   const width = 1 / PLAZA_TILES_PER_CELL,
     column = Math.floor((x + size.width / 2) * PLAZA_TILES_PER_CELL),
     row = Math.floor((y + size.depth / 2) * PLAZA_TILES_PER_CELL);
@@ -253,7 +257,14 @@ function awayFromTiles({ x, y }: PlazaPoint, { size, columns, rows, tiles }: Cov
       awayX = dx;
       awayY = dy;
     }
-  return { distance: Math.sqrt(nearest), x: awayX, y: awayY };
+  away.distance = Math.sqrt(nearest);
+  away.x = awayX;
+  away.y = awayY;
+}
+function awayFromTiles({ x, y }: PlazaPoint, cover: Cover): Away {
+  const away = { distance: 0, x: 0, y: 0 };
+  awayInto(away, x, y, cover);
+  return away;
 }
 /** Distance from a point to the nearest covered tile: 0 inside one, `Infinity` past two tiles. */
 export const plazaClearance = (size: PlazaSize, point: PlazaPoint, blocked: Iterable<number>): number =>
@@ -263,143 +274,297 @@ function turned({ x, y }: PlazaPoint, quarterTurns: number): PlazaPoint {
   for (let i = 0; i < quarterTurns % 4; i++) [x, y] = [-y || 0, x];
   return { x, y };
 }
-/** How villagers cross the square, in cells from its centre: towards +x, +y, −x, then −y;
- * then how they turn to the entrance on their right, in the same order. A turn is walked both ways.
- * A way from or to a closed entrance is empty.
- * Straight lines, bent only around the anchors in their way. Both sides of an obstacle
- * are often as short: everyone then keeps to their right. Each way is worked out as if it went
- * towards +x, so a symmetrical square gets symmetrical routes.
- * The anchors that close the way are left out: a route then runs into them. */
-export function plazaRoutes(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaPoint[][] {
-  const { size } = recipe,
-    blockers = new Set(plazaBlockers(recipe)),
-    covered = recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor)));
-  const centre = (index: number, { width, depth }: Extent): PlazaPoint => ({
-      x: ((index % (width * PLAZA_TILES_PER_CELL)) + 0.5) / PLAZA_TILES_PER_CELL - width / 2,
-      y: (Math.floor(index / (width * PLAZA_TILES_PER_CELL)) + 0.5) / PLAZA_TILES_PER_CELL - depth / 2,
-    }),
-    tileOf = ({ x, y }: PlazaPoint, { width, depth }: Extent) =>
-      Math.floor((y + depth / 2) * PLAZA_TILES_PER_CELL) * width * PLAZA_TILES_PER_CELL +
-      Math.floor((x + width / 2) * PLAZA_TILES_PER_CELL);
-  const across = (cover: Cover, way: 'across' | 'turn'): PlazaPoint[] => {
-    const { width, depth } = cover.size,
-      start = { x: -width / 2, y: 0 },
-      entrances = plazaEntrances(cover.size).map((entrance) => entrance.filter((each) => !cover.tiles[each])),
-      ends = new Set(entrances[way === 'turn' ? 0 : 1]),
-      end = way === 'turn' ? { x: 0, y: -depth / 2 } : { x: width / 2, y: 0 },
-      [dx, dy] = [end.x - start.x, end.y - start.y],
-      straight = Math.hypot(dx, dy),
-      /** How far a point stands to the left of the straight line, in cells. */
-      aside = ({ x, y }: PlazaPoint) => (dx * (y - start.y) - dy * (x - start.x)) / straight;
-    const clearance = (point: PlazaPoint) => awayFromTiles(point, cover).distance,
-      between = (a: PlazaPoint, b: PlazaPoint, t: number) => ({
-        x: a.x + (b.x - a.x) * t,
-        y: a.y + (b.y - a.y) * t,
-      }),
-      steps = (width + depth) * PLAZA_TILES_PER_CELL;
-    if (
-      Array.from({ length: steps }, (_, i) => between(start, end, i / steps)).every(
-        (p) => clearance(p) >= PLAZA_WALKER_RADIUS,
-      )
-    )
-      return [start, end];
-    // Cheapest way over the tiles, which would rather not brush against an obstacle.
-    // The left half costs a little more: too little for a detour, enough to choose between equals.
-    const price = (index: number) => {
-        const point = centre(index, cover.size);
-        return (
-          (clearance(point) < 0.2 ? 1.6 : 1) +
-          (aside(point) > 1e-9 ? 0.01 : 0) +
-          // Every staircase to a turn is as long: the one along the line is the short one.
-          (way === 'across' ? 0 : Math.abs(aside(point)) * 0.1)
-        );
-      },
-      cost = new Map(entrances[3]!.map((index) => [index, price(index)])),
-      before = new Map<number, number>(),
-      open = new Set(cost.keys());
-    let arrival = -1;
-    while (open.size) {
-      let next = -1;
-      for (const index of open) if (next < 0 || cost.get(index)! < cost.get(next)!) next = index;
-      open.delete(next);
-      if (ends.has(next)) {
-        arrival = next;
-        break;
-      }
-      for (const neighbour of freeNeighbours(cover, next)) {
-        const total = cost.get(next)! + price(neighbour);
-        if (total >= (cost.get(neighbour) ?? Infinity)) continue;
-        cost.set(neighbour, total);
-        before.set(neighbour, next);
-        open.add(neighbour);
-      }
-    }
-    const tiles: number[] = [];
-    for (let at: number | undefined = arrival; at !== undefined && at >= 0; at = before.get(at)) tiles.unshift(at);
-    const bends = [start, ...tiles.map((index) => centre(index, cover.size)), end];
-    let points = bends.flatMap((point, i) => (i ? [between(bends[i - 1]!, point, 0.5), point] : [point]));
-    // Then the staircase becomes a rubber band: pulled straight by its neighbours, pushed off by the obstacles.
-    for (let pass = 0; pass < ROUTE_PASSES; pass++)
-      points = points.map((point, i) => {
-        if (!i || i === points.length - 1) return point;
-        const eased = between(point, between(points[i - 1]!, points[i + 1]!, 0.5), 0.5),
-          { distance, x, y } = awayFromTiles(point, cover),
-          // The last passes only smooth: the push leaves small zigzags.
-          push =
-            pass < ROUTE_PASSES - ROUTE_LAST_PASSES && distance && distance < ROUTE_CLEARANCE
-              ? ((ROUTE_CLEARANCE - distance) * 0.12) / distance
-              : 0,
-          moved = { x: eased.x + x * push, y: eased.y + y * push };
-        return clearance(moved) >= Math.min(PLAZA_WALKER_RADIUS * 1.1, distance) ? moved : point;
-      });
-    return points;
-  };
-  const open = openIn(coverOf(size, covered)),
-    headed = (way: 'across' | 'turn', heading: number) => {
-      // The rectangle as seen by someone who goes towards +x.
-      const seen = heading % 2 ? { width: size.depth, depth: size.width } : size,
-        cover = coverOf(
-          seen,
-          covered.map((index) => tileOf(turned(centre(index, size), 4 - heading), seen)),
-        );
-      return across(cover, way).map((point) => turned(point, heading));
-    },
-    sides = [0, 1, 2, 3],
-    /** Where someone who goes that way comes from. */
-    from = (heading: number) => (heading + 3) % 4;
-  return [
-    ...sides.map((h) => (open[from(h)] && open[(h + 1) % 4] ? headed('across', h) : [])),
-    ...sides.map((h) => (open[from(h)] && open[h] ? headed('turn', h) : [])),
-  ];
+const tileCentre = (index: number, { width, depth }: Extent): PlazaPoint => ({
+    x: ((index % (width * PLAZA_TILES_PER_CELL)) + 0.5) / PLAZA_TILES_PER_CELL - width / 2,
+    y: (Math.floor(index / (width * PLAZA_TILES_PER_CELL)) + 0.5) / PLAZA_TILES_PER_CELL - depth / 2,
+  }),
+  tileUnder = ({ x, y }: PlazaPoint, { width, depth }: Extent) =>
+    Math.floor((y + depth / 2) * PLAZA_TILES_PER_CELL) * width * PLAZA_TILES_PER_CELL +
+    Math.floor((x + width / 2) * PLAZA_TILES_PER_CELL);
+
+/** Where a road would reach a square, to try its ways out. Never part of a recipe: in the game, the roads
+ * brought along the square say where one comes in. */
+export interface PlazaArrival {
+  /** In the order −y, +x, +y, −x. */
+  side: number;
+  /** Cells from the middle of that side, towards +x or +y. */
+  offset: number;
+}
+/** As many as a trial takes: every way between them is worked out again at each change. */
+export const PLAZA_ARRIVALS_MOST = 8;
+/** One in the middle of each side. */
+export const plazaDefaultArrivals = (): PlazaArrival[] => [0, 1, 2, 3].map((side) => ({ side, offset: 0 }));
+/** An arrival as a point of the outline, in cells from the centre. */
+export function plazaArrivalPoint({ width, depth }: Extent, { side, offset }: PlazaArrival): PlazaPoint {
+  const most = (side % 2 ? depth : width) / 2,
+    along = Math.min(most, Math.max(-most, offset));
+  return side % 2
+    ? { x: side === 1 ? width / 2 : -width / 2, y: along }
+    : { x: along, y: side ? depth / 2 : -depth / 2 };
+}
+/** Room a door keeps on either side: about half a tile. */
+const DOOR_ROOM = 0.12;
+/** Where one comes in from an arrival: there when the border is free, else by the nearest free tile of its side,
+ * the one to the right of whoever comes in when two are as near. Null along a side closed from end to end. */
+function doorIn(cover: Cover, arrival: PlazaArrival): PlazaPoint | null {
+  const point = plazaArrivalPoint(cover.size, arrival);
+  if (awayFromTiles(point, cover).distance >= DOOR_ROOM) return point;
+  const side = plazaBorder(cover.size)[arrival.side]!,
+    rightwards = arrival.side < 2 ? 1 : -1;
+  let best: number | null = null,
+    gap = Infinity;
+  side.forEach((tile, index) => {
+    if (cover.tiles[tile]) return;
+    const offset = (index + 0.5 - side.length / 2) / PLAZA_TILES_PER_CELL,
+      apart = Math.abs(offset - arrival.offset);
+    if (apart > gap + 1e-9 || (apart > gap - 1e-9 && (offset - best!) * rightwards < 0)) return;
+    best = offset;
+    gap = apart;
+  });
+  return best === null ? null : plazaArrivalPoint(cover.size, { side: arrival.side, offset: best });
+}
+/** Where one comes in from each arrival, or null by a closed side. Something put down on an arrival sends it to
+ * the next opening. */
+export function plazaDoors(
+  recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
+  arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
+): Array<PlazaPoint | null> {
+  const cover = covering(recipe);
+  return arrivals.map((arrival) => doorIn(cover, arrival));
 }
 
-/** Where villagers walk in a square: every tile within reach of an open entrance, all anchors counted as full. */
+/** A square as seen by someone who goes towards +x, with what every way that starts so shares. */
+interface Frame {
+  cover: Cover;
+  /** Per tile, the covered tiles within two of it, as the x and y of their low corners: all that `awayInto`
+   * would read from a point of that tile, in the same order. Listed when first asked. */
+  around: Array<Float64Array | undefined>;
+  /** Whether the centre of a tile brushes against an obstacle; −1 until asked. */
+  brushing: Int8Array;
+}
+function frameOf(size: Extent, covered: readonly number[], heading: number): Frame {
+  const seen = heading % 2 ? { width: size.depth, depth: size.width } : size,
+    cover = coverOf(
+      seen,
+      covered.map((index) => tileUnder(turned(tileCentre(index, size), 4 - heading), seen)),
+    ),
+    { tiles } = cover;
+  return { cover, around: [], brushing: new Int8Array(tiles.length).fill(-1) };
+}
+/** The free border tiles less than half a cell from a door, along its side: a way starts or ends on any of them. */
+function tilesBy({ x, y }: PlazaPoint, { size, columns, rows, tiles }: Cover): number[] {
+  const near = (value: number, cells: number, count: number) =>
+      Array.from({ length: count }, (_, index) => index).filter(
+        (index) => Math.abs((index + 0.5) / PLAZA_TILES_PER_CELL - cells / 2 - value) < 0.5 - 1e-9,
+      ),
+    found =
+      Math.abs(x) === size.width / 2
+        ? near(y, size.depth, rows).map((row) => row * columns + (x < 0 ? 0 : columns - 1))
+        : near(x, size.width, columns).map((column) => (y < 0 ? 0 : rows - 1) * columns + column);
+  return found.filter((each) => !tiles[each]);
+}
+/** One way, from a door of the side −x of a frame to a door of another side. A straight line, bent only around
+ * what is in its way. Both sides of an obstacle are often as short: one then keeps to the right. */
+function wayIn({ cover, around, brushing }: Frame, start: PlazaPoint, end: PlazaPoint): PlazaPoint[] {
+  const { columns, rows, tiles } = cover,
+    { width, depth } = cover.size,
+    [dx, dy] = [end.x - start.x, end.y - start.y],
+    straight = Math.hypot(dx, dy),
+    away: Away = { distance: 0, x: 0, y: 0 },
+    side = 1 / PLAZA_TILES_PER_CELL,
+    /** As `awayInto`, read into `away` thousands of times per way: only what stands near the tile is looked at. */
+    clearance = (x: number, y: number): number => {
+      const column = Math.floor((x + width / 2) * PLAZA_TILES_PER_CELL),
+        row = Math.floor((y + depth / 2) * PLAZA_TILES_PER_CELL);
+      // On the far edges, or pushed out of the square.
+      if (column < 0 || row < 0 || column >= columns || row >= rows) {
+        awayInto(away, x, y, cover);
+        return away.distance;
+      }
+      let near = around[row * columns + column];
+      if (!near) {
+        const corners: number[] = [];
+        for (let j = Math.max(0, row - 2); j <= Math.min(rows - 1, row + 2); j++)
+          for (let i = Math.max(0, column - 2); i <= Math.min(columns - 1, column + 2); i++)
+            if (tiles[j * columns + i]) corners.push(i * side - width / 2, j * side - depth / 2);
+        near = around[row * columns + column] = Float64Array.from(corners);
+      }
+      let nearest = Infinity,
+        awayX = 0,
+        awayY = 0;
+      for (let k = 0; k < near.length; k += 2) {
+        const left = near[k]!,
+          low = near[k + 1]!,
+          offX = x - Math.min(Math.max(x, left), left + side),
+          offY = y - Math.min(Math.max(y, low), low + side),
+          squared = offX * offX + offY * offY;
+        if (squared >= nearest) continue;
+        nearest = squared;
+        awayX = offX;
+        awayY = offY;
+      }
+      away.x = awayX;
+      away.y = awayY;
+      return (away.distance = Math.sqrt(nearest));
+    },
+    steps = (width + depth) * PLAZA_TILES_PER_CELL,
+    slanted = Math.abs(dx) > 1e-9 && Math.abs(dy) > 1e-9;
+  if (!straight) return [start, end];
+  let free = true;
+  for (let i = 0; i < steps && free; i++)
+    free = clearance(start.x + dx * (i / steps), start.y + dy * (i / steps)) >= PLAZA_WALKER_RADIUS;
+  if (free) return [start, end];
+  // Cheapest way over the tiles, which would rather not brush against an obstacle.
+  // The left half costs a little more: too little for a detour, enough to choose between equals.
+  const price = (index: number) => {
+      const x = ((index % columns) + 0.5) / PLAZA_TILES_PER_CELL - width / 2,
+        y = (Math.floor(index / columns) + 0.5) / PLAZA_TILES_PER_CELL - depth / 2,
+        /** How far the tile stands to the left of the straight line, in cells. */
+        aside = (dx * (y - start.y) - dy * (x - start.x)) / straight;
+      if (brushing[index]! < 0) brushing[index] = clearance(x, y) < 0.2 ? 1 : 0;
+      return (
+        (brushing[index] ? 1.6 : 1) +
+        (aside > 1e-9 ? 0.01 : 0) +
+        // Every staircase along a slanted line is as long: the one that follows it is the short one.
+        (slanted ? Math.abs(aside) * 0.1 : 0)
+      );
+    },
+    cost = new Float64Array(tiles.length).fill(Infinity),
+    before = new Int32Array(tiles.length).fill(-1),
+    open = new Set<number>(),
+    ends = new Set(tilesBy(end, cover));
+  for (const index of tilesBy(start, cover)) {
+    cost[index] = price(index);
+    open.add(index);
+  }
+  let arrival = -1;
+  while (open.size) {
+    let next = -1;
+    for (const index of open) if (next < 0 || cost[index]! < cost[next]!) next = index;
+    open.delete(next);
+    if (ends.has(next)) {
+      arrival = next;
+      break;
+    }
+    for (const neighbour of freeNeighbours(cover, next)) {
+      const total = cost[next]! + price(neighbour);
+      if (total >= cost[neighbour]!) continue;
+      cost[neighbour] = total;
+      before[neighbour] = next;
+      open.add(neighbour);
+    }
+  }
+  const bends = [end];
+  for (let at = arrival; at >= 0; at = before[at]!) bends.unshift(tileCentre(at, cover.size));
+  bends.unshift(start);
+  // One more point between two bends.
+  const count = bends.length * 2 - 1;
+  let xs = new Float64Array(count),
+    ys = new Float64Array(count),
+    nextXs = new Float64Array(count),
+    nextYs = new Float64Array(count);
+  bends.forEach((bend, i) => {
+    xs[i * 2] = bend.x;
+    ys[i * 2] = bend.y;
+    if (!i) return;
+    const last = bends[i - 1]!;
+    xs[i * 2 - 1] = last.x + (bend.x - last.x) * 0.5;
+    ys[i * 2 - 1] = last.y + (bend.y - last.y) * 0.5;
+  });
+  nextXs.set(xs);
+  nextYs.set(ys);
+  // Then the staircase becomes a rubber band: pulled straight by its neighbours, pushed off by the obstacles.
+  for (let pass = 0; pass < ROUTE_PASSES; pass++) {
+    for (let i = 1; i < count - 1; i++) {
+      const x = xs[i]!,
+        y = ys[i]!,
+        middleX = xs[i - 1]! + (xs[i + 1]! - xs[i - 1]!) * 0.5,
+        middleY = ys[i - 1]! + (ys[i + 1]! - ys[i - 1]!) * 0.5,
+        distance = clearance(x, y),
+        // The last passes only smooth: the push leaves small zigzags.
+        push =
+          pass < ROUTE_PASSES - ROUTE_LAST_PASSES && distance && distance < ROUTE_CLEARANCE
+            ? ((ROUTE_CLEARANCE - distance) * 0.12) / distance
+            : 0,
+        movedX = x + (middleX - x) * 0.5 + away.x * push,
+        movedY = y + (middleY - y) * 0.5 + away.y * push,
+        kept = clearance(movedX, movedY) >= Math.min(PLAZA_WALKER_RADIUS * 1.1, distance);
+      nextXs[i] = kept ? movedX : x;
+      nextYs[i] = kept ? movedY : y;
+    }
+    [xs, nextXs, ys, nextYs] = [nextXs, xs, nextYs, ys];
+  }
+  return Array.from(xs, (x, i) => ({ x, y: ys[i]! }));
+}
+
+/** A way across a square, between two arrivals named by their place in the list. It is walked both ways, unless
+ * the list holds the way back. */
+export interface PlazaRoute {
+  from: number;
+  to: number;
+  /** In cells from the centre of the square, from door to door. */
+  points: PlazaPoint[];
+}
+/** How villagers cross a square between the arrivals given, the first `PLAZA_ARRIVALS_MOST` of them: by default
+ * one in the middle of each side. None from an arrival whose side is closed, none between two arrivals of the
+ * same side, where one keeps to the road.
+ * Straight lines, bent only around the anchors in their way. Both sides of an obstacle are often as short:
+ * everyone then keeps to their right, so a way to the opposite side and the way back part there. A way to the
+ * next side is one line, walked both ways. Each way is worked out as if it went towards +x, so a symmetrical
+ * square gets symmetrical routes.
+ * The anchors that close the way are left out: a route then runs into them. */
+export function plazaRoutes(
+  recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
+  arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
+): PlazaRoute[] {
+  const { size } = recipe,
+    blockers = new Set(plazaBlockers(recipe)),
+    covered = recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
+    sides = arrivals.slice(0, PLAZA_ARRIVALS_MOST).map(({ side }) => side),
+    whole = coverOf(size, covered),
+    doors = sides.map((_, index) => doorIn(whole, arrivals[index]!)),
+    frames: Array<Frame | undefined> = [],
+    way = (from: number, to: number): PlazaRoute => {
+      // The square as seen by someone who comes in and goes towards +x.
+      const heading = (sides[from]! + 1) % 4,
+        frame = (frames[heading] ??= frameOf(size, covered, heading)),
+        seen = (door: number) => turned(doors[door]!, 4 - heading);
+      return { from, to, points: wayIn(frame, seen(from), seen(to)).map((point) => turned(point, heading)) };
+    },
+    routes: PlazaRoute[] = [];
+  for (let a = 0; a < sides.length; a++)
+    for (let b = a + 1; b < sides.length; b++) {
+      const quarters = (sides[b]! - sides[a]! + 4) % 4;
+      if (!quarters || !doors[a] || !doors[b]) continue;
+      if (quarters === 2) {
+        const there = way(a, b);
+        routes.push(there);
+        // Straight, the way back is the same line.
+        if (there.points.length > 2) routes.push(way(b, a));
+      }
+      // Worked out as the turn to the right.
+      else routes.push(quarters === 1 ? way(a, b) : way(b, a));
+    }
+  return routes;
+}
+
+/** Where villagers walk in a square: every tile within reach of its border, all anchors counted as full. */
 export interface PlazaGround {
   size: PlazaSize;
-  /** In the order of `plazaEntrances`. */
-  open: boolean[];
   /** 1 on each tile within reach. */
   reached: Uint8Array;
   tileAt(point: PlazaPoint): number;
   /** As `plazaClearance`. */
   clearance(point: PlazaPoint): number;
 }
-export function plazaGround({ size, anchors }: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaGround {
-  const cover = coverOf(
-      size,
-      anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor)),
-    ),
-    open = openIn(cover),
+export function plazaGround(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaGround {
+  const { size } = recipe,
+    cover = covering(recipe),
     reached = new Uint8Array(cover.tiles.length);
-  plazaEntrances(size).forEach((entrance, side) => {
-    if (open[side] && !reached[entrance[1]!])
-      reachedFrom(cover, entrance[1]!).forEach((each, index) => {
-        if (each) reached[index] = 1;
-      });
-  });
+  for (const each of plazaBorder(size).flat())
+    if (!cover.tiles[each] && !reached[each]) reachedFrom(cover, each, reached);
   return {
     size,
-    open,
     reached,
     tileAt: ({ x, y }) =>
       Math.floor((y + size.depth / 2) * PLAZA_TILES_PER_CELL) * cover.columns +

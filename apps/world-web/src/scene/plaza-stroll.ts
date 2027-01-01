@@ -3,11 +3,15 @@ import {
   PLAZA_WALKER_RADIUS,
   plazaAnchorPosition,
   plazaColumns,
+  plazaDefaultArrivals,
+  plazaDoors,
   plazaGround,
   plazaSeats,
+  type PlazaArrival,
   type PlazaGround,
   type PlazaPoint,
   type PlazaRecipe,
+  type PlazaRoute,
   type PlazaSeat,
 } from '@arbestra/contracts';
 import { ease, newPose, walkPose, type Pose } from './worker-gestures';
@@ -19,7 +23,7 @@ import { CELL_UNITS } from './world-space';
  * A path is searched when a villager sets off, never per frame.
  */
 
-/** A way from an entrance to another, in the order of `plazaEntrances`. */
+/** A way from a door to another, by their place among the arrivals. */
 export interface PlazaCrossing {
   from: number;
   to: number;
@@ -37,6 +41,8 @@ export interface PlazaPlace {
   /** Tiles to stop on, and those in front of water. */
   halts: readonly Halt[];
   views: readonly Halt[];
+  /** Where one comes in and leaves, per arrival: null by a closed side. */
+  doors: ReadonlyArray<PlazaPoint | null>;
   crossings: readonly PlazaCrossing[];
 }
 
@@ -49,9 +55,11 @@ const centreOf = ({ size }: PlazaGround, index: number): PlazaPoint => {
 };
 const apart = (a: PlazaPoint, b: PlazaPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** `routes` are those of `plazaRoutes` for the same arrivals: a way with no way back is walked both ways. */
 export function plazaPlace(
   recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
-  crossings: readonly PlazaCrossing[] = [],
+  arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
+  routes: readonly PlazaRoute[] = [],
 ): PlazaPlace {
   const ground = plazaGround(recipe),
     water = recipe.anchors.flatMap((anchor) =>
@@ -68,7 +76,13 @@ export function plazaPlace(
     const near = water.find(({ at, reach }) => apart(at, point) < reach);
     if (near) views.push({ point, sight: near.at });
   });
-  return { ground, seats: plazaSeats(recipe, ground), halts, views, crossings };
+  const crossings = routes.flatMap(({ from, to, points }) => [
+    { from, to, route: points },
+    ...(routes.some((back) => back.from === to && back.to === from)
+      ? []
+      : [{ from: to, to: from, route: points.toReversed() }]),
+  ]);
+  return { ground, seats: plazaSeats(recipe, ground), halts, views, doors: plazaDoors(recipe, arrivals), crossings };
 }
 
 /** Whether one can walk straight from a point to another. */
@@ -194,7 +208,7 @@ export class PlazaStroller {
       this.y = kept.stand.y;
     }
     this.seat = null;
-    // Caught inside what was put down on them: in again by an entrance.
+    // Caught inside what was put down on them: in again by a door.
     if (place.ground.clearance(this) === 0) this.#goAway(0.5);
     else this.#next();
   }
@@ -300,17 +314,12 @@ export class PlazaStroller {
     this.phase = 'walk';
   }
   #doors(): number[] {
-    return this.place.ground.open.flatMap((open, side) => (open ? [side] : []));
+    return this.place.doors.flatMap((door, index) => (door ? [index] : []));
   }
-  #door(side: number): PlazaPoint {
-    const { width, depth } = this.place.ground.size;
-    // Just inside the edge, so that it lies on a tile of the entrance.
-    return [
-      { x: 0, y: 1e-6 - depth / 2 },
-      { x: width / 2 - 1e-6, y: 0 },
-      { x: 0, y: depth / 2 - 1e-6 },
-      { x: 1e-6 - width / 2, y: 0 },
-    ][side]!;
+  #door(index: number): PlazaPoint {
+    const { x, y } = this.place.doors[index]!;
+    // Just inside the edge, so that it lies on a tile of the border.
+    return { x: x * (1 - 1e-6), y: y * (1 - 1e-6) };
   }
   #enter(): void {
     const doors = this.#doors(),
@@ -323,7 +332,7 @@ export class PlazaStroller {
     this.angle = Math.atan2(-this.x, -this.y);
     this.visible = true;
     this.#halts = 2 + Math.floor(this.#draw() * 3);
-    // A square with several entrances also has people who only walk through.
+    // A square with several doors also has people who only walk through.
     const through = this.#draw() < 0.35 && this.#pick(this.place.crossings.filter(({ from }) => from === side));
     if (through && through.route.every((p, i) => !i || clear(this.place.ground, through.route[i - 1]!, p))) {
       this.#leaving = true;

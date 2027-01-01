@@ -27,27 +27,31 @@ import { createRoot } from 'react-dom/client';
 import {
   plazaAnchorPosition,
   plazaAnchorTiles,
+  plazaArrivalPoint,
   plazaBlockers,
+  plazaBorder,
+  plazaDefaultArrivals,
   plazaElementSpan,
-  plazaEntrances,
   plazaFloor,
   plazaJoinedPieces,
-  plazaOpenEntrances,
   plazaRecipeRefusal,
   plazaRoutes,
   plazaColumns,
   plazaRows,
   plazaTints,
+  PLAZA_ARRIVALS_MOST,
   PLAZA_ELEMENT_WIDTHS,
   PLAZA_SIZES,
   PLAZA_SURFACES,
   PLAZA_TILES_PER_CELL,
   type PlazaAnchor,
   type PlazaAnchorSpan,
+  type PlazaArrival,
   type PlazaElementKind,
   type PlazaJoinedFamily,
   type PlazaPoint,
   type PlazaRecipe,
+  type PlazaRoute,
   type PlazaSize,
   type PlazaSurface,
   type PlazaTint,
@@ -115,7 +119,7 @@ ground.material = meadow;
 const marks = {
   anchor: mark('ancrage', '#7fc4ff', 0.45),
   closed: mark('ancrage-ferme', '#ff4a3a', 0.6),
-  entrance: mark('entree', '#f1d48a', 0.35),
+  border: mark('bord-libre', '#ffb52e', 0.75),
   route: mark('trajet', '#fff3c4', 0.85),
   broken: mark('trajet-coupe', '#ff5a48', 0.9),
 };
@@ -184,7 +188,7 @@ function corners(size: PlazaSize) {
     { turns: 3, column, row: 0, dx: -1, dy: 1 },
   ];
 }
-/** A hedge all around but for the entrances, a fire in each corner and fountains along the middle. */
+/** A hedge all around but for the middle cell of each side, a fire in each corner and fountains along the middle. */
 function trial(size: PlazaSize): PlazaRecipe {
   const result = blank(size),
     [columns, rows] = [plazaColumns(size), plazaRows(size)];
@@ -216,7 +220,7 @@ function flowered(size: PlazaSize): PlazaRecipe {
   return result;
 }
 
-/** Grass behind a hedge with a single entrance, an earth path to the well, and benches along it. */
+/** Grass behind a hedge with a single opening, an earth path to the well, and benches along it. */
 function park(size: PlazaSize): PlazaRecipe {
   const result = blank(size),
     [columns, rows] = [plazaColumns(size), plazaRows(size)],
@@ -291,22 +295,53 @@ function keptDrawing(): PlazaRecipe | null {
     return null;
   }
 }
+/** Where the roads of the trial arrive, kept beside the drawing: they are no part of the square. */
+const KEPT_ARRIVALS = `${KEPT}-arrivees`;
+function keptArrivals(size: PlazaSize): PlazaArrival[] | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT_ARRIVALS) ?? 'null') as {
+      width: number;
+      depth: number;
+      arrivals: PlazaArrival[];
+    } | null;
+    if (!kept || kept.width !== size.width || kept.depth !== size.depth || !Array.isArray(kept.arrivals)) return null;
+    const sound = kept.arrivals.every(
+      ({ side, offset }) =>
+        [0, 1, 2, 3].includes(side) &&
+        Number.isFinite(offset) &&
+        Math.abs(offset) <= (side % 2 ? size.depth : size.width) / 2,
+    );
+    return sound && kept.arrivals.length <= PLAZA_ARRIVALS_MOST
+      ? kept.arrivals.map(({ side, offset }) => ({ side, offset }))
+      : null;
+  } catch {
+    return null;
+  }
+}
 function keepDrawing(): void {
-  const text = JSON.stringify(plaza);
+  const text = JSON.stringify(plaza),
+    { width, depth } = plaza.size;
   canvas.dataset.recette = text;
+  canvas.dataset.arrivees = JSON.stringify(arrivals);
   try {
     localStorage.setItem(KEPT, text);
+    localStorage.setItem(KEPT_ARRIVALS, JSON.stringify({ width, depth, arrivals }));
   } catch {
     // No room, or not allowed: the drawing lasts as long as the page.
   }
 }
 let plaza = keptDrawing() ?? trial(PLAZA_SIZES[0]);
+let arrivals: readonly PlazaArrival[] = keptArrivals(plaza.size) ?? plazaDefaultArrivals();
 const renderer = new InfrastructureRenderer(scene),
   fires = new VillageBraziers(scene);
 const stage = new TransformNode('place', scene);
 let overlay = new TransformNode('calques', scene),
   blocked: ReadonlySet<number> = new Set(),
-  routes: PlazaPoint[][] = [];
+  /** The anchors in red. */
+  closing: ReadonlySet<number> = new Set(),
+  routes: PlazaRoute[] = [],
+  /** Where one comes in from each arrival; null by a closed side. */
+  doors: ReadonlyArray<PlazaPoint | null> = [];
 const reds = new Map<Material, StandardMaterial>();
 const reddened = (material: Material | null) => {
   if (!(material instanceof StandardMaterial)) return material;
@@ -422,7 +457,7 @@ const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
 };
 let drawnSize: PlazaSize | null = null;
 let paintedBraziers: Array<{ mesh: AbstractMesh; material: Material | null }> = [];
-function drawElements(closing: ReadonlySet<number>): void {
+function drawElements(): void {
   const resized = drawnSize !== plaza.size;
   drawnSize = plaza.size;
   if (resized) for (const old of standingNow.values()) old.dispose();
@@ -514,20 +549,68 @@ function drawRoute(route: readonly PlazaPoint[]): void {
   ribbon.material = cut ? marks.broken : marks.route;
   ribbon.parent = overlay;
 }
-function drawOverlay(closing: ReadonlySet<number>): void {
+/** Out of the square from a side, in the order of its border. */
+const OUTWARDS = [
+  { x: 0, y: -1 },
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+] as const;
+/** How far out of the square an arrival is shown, in cells. */
+const ARRIVAL_OUT = 0.16;
+/** A disc just outside the edge where a road of the trial arrives, and the step from there to its door: along
+ * the edge when something stands on the arrival. Red by a side closed from end to end. */
+function drawArrival(arrival: PlazaArrival, index: number): void {
+  const out = OUTWARDS[arrival.side]!,
+    outside = ({ x, y }: PlazaPoint) => ({ x: x + out.x * ARRIVAL_OUT, y: y + out.y * ARRIVAL_OUT }),
+    point = plazaArrivalPoint(plaza.size, arrival),
+    door = doors[index],
+    from = outside(point),
+    disc = MeshBuilder.CreateDisc('arrivee', { radius: (index === heldArrival ? 0.13 : 0.1) * CELL_UNITS }, scene);
+  disc.rotation.x = Math.PI / 2;
+  disc.position.set(from.x * CELL_UNITS, FLOOR + 0.03, from.y * CELL_UNITS);
+  disc.material = door ? marks.route : marks.broken;
+  disc.isPickable = false;
+  disc.parent = overlay;
+  if (door) drawRoute(door.x === point.x && door.y === point.y ? [from, door] : [from, outside(door), door]);
+}
+/** The free border, where one comes in: a band along each stretch of it. */
+function drawFreeBorder(): void {
+  const covered = new Set(plaza.anchors.flatMap((anchor) => plazaAnchorTiles(plaza.size, anchor)));
+  plazaBorder(plaza.size).forEach((tiles, side) => {
+    const out = OUTWARDS[side]!,
+      // A corner is on two sides: the long ones show it.
+      [first, last] = side % 2 ? [1, tiles.length - 1] : [0, tiles.length];
+    for (let from = first; from < last; from++) {
+      if (covered.has(tiles[from]!)) continue;
+      let to = from + 1;
+      while (to < last && !covered.has(tiles[to]!)) to++;
+      const long = (to - from) * TILE,
+        along = ((from + to) / 2 / PLAZA_TILES_PER_CELL - tiles.length / PLAZA_TILES_PER_CELL / 2) * CELL_UNITS,
+        edge = ((side % 2 ? plaza.size.width : plaza.size.depth) / 2) * CELL_UNITS - TILE / 4,
+        band = MeshBuilder.CreateGround(
+          'bord-libre',
+          side % 2 ? { width: TILE / 2, height: long } : { width: long, height: TILE / 2 },
+          scene,
+        );
+      band.position.set(out.x ? out.x * edge : along, FLOOR + 0.02, out.y ? out.y * edge : along);
+      band.material = marks.border;
+      band.isPickable = false;
+      band.parent = overlay;
+      from = to;
+    }
+  });
+}
+function drawOverlay(): void {
   overlay.dispose();
   overlay = new TransformNode('calques', scene);
-  if (view.routes) for (const route of routes) drawRoute(route);
+  if (view.routes) for (const { points } of routes) drawRoute(points);
+  if (view.routes || tool.kind === 'arrival') arrivals.forEach(drawArrival);
   if (!view.anchors) return;
   plaza.anchors.forEach((anchor, index) =>
     square(anchor, closing.has(index) ? marks.closed : marks.anchor, 0.08, FLOOR + 0.02),
   );
-  const columns = plazaColumns(plaza.size);
-  const open = plazaOpenEntrances(plaza);
-  for (const index of plazaEntrances(plaza.size)
-    .filter((_, side) => open[side])
-    .flat())
-    square({ column: index % columns, row: Math.floor(index / columns), span: 1 }, marks.entrance, 0.02, FLOOR + 0.02);
+  drawFreeBorder();
 }
 
 /** The tile under a point given in cells from the centre, or null outside. */
@@ -578,37 +661,32 @@ const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>
   ANCHOR_OVERLAP: 'La place est déjà prise ici.',
   ELEMENT_TOO_LARGE: 'Cet ancrage est trop petit.',
 };
-/** What closes the way, when the routes are to be drawn again: once per image, however many pieces a stroke puts down. */
-let waysStale: ReadonlySet<number> | null = null;
-function drawWays(closing: ReadonlySet<number>): void {
+/** Whether the routes are to be drawn again: once per image, however many pieces a stroke puts down. */
+let waysStale = false;
+function drawWays(): void {
   const started = performance.now();
-  waysStale = null;
-  routes = plazaRoutes(plaza);
-  const sides = [0, 1, 2, 3];
-  const place = plazaPlace(
-    plaza,
-    [
-      ...sides.map((h) => ({ from: (h + 3) % 4, to: (h + 1) % 4, route: routes[h]! })),
-      ...sides.map((h) => ({ from: (h + 3) % 4, to: h, route: routes[h + 4]! })),
-      ...sides.map((h) => ({ from: h, to: (h + 3) % 4, route: routes[h + 4]!.toReversed() })),
-    ].filter(({ route }) => route.length),
-  );
+  waysStale = false;
+  routes = plazaRoutes(plaza, arrivals);
+  const place = plazaPlace(plaza, arrivals, routes);
+  ({ doors } = place);
   for (const stroller of strollers) stroller.settle(place);
-  drawOverlay(closing);
+  drawOverlay();
   canvas.dataset.trajetsMs = (performance.now() - started).toFixed(1);
+  canvas.dataset.trajets = String(routes.length);
+  canvas.dataset.portes = JSON.stringify(doors);
 }
 function show(refusal = ''): void {
-  const started = performance.now(),
-    closing = new Set(plazaBlockers(plaza));
+  const started = performance.now();
+  closing = new Set(plazaBlockers(plaza));
   blocked = new Set(
     plaza.anchors.flatMap((anchor, index) => (closing.has(index) ? plazaAnchorTiles(plaza.size, anchor) : [])),
   );
-  drawElements(closing);
-  waysStale = closing;
+  drawElements();
+  waysStale = true;
   message =
     refusal ||
     (closing.size
-      ? 'Il faut une entrée, et un passage entre celles qui restent ouvertes : retirez ce qui est en rouge.'
+      ? 'Un morceau de la place est coupé du reste, ou plus rien n’y entre : retirez ce qui est en rouge.'
       : '');
   canvas.dataset.poseMs = (performance.now() - started).toFixed(1);
   canvas.dataset.fermes = String(closing.size);
@@ -662,7 +740,7 @@ function facing(kind: PlazaElementKind, { x, y }: PlazaPoint): number {
 }
 function use(point: PlazaPoint, first: boolean): void {
   const index = tileAt(point);
-  if (index === null || mode === 'models') return;
+  if (index === null || mode === 'models' || tool.kind === 'arrival') return;
   // Two brushes: one changes the surface and keeps the tint, the other does the reverse.
   if (tool.kind === 'floor' || tool.kind === 'tint') {
     if (tool.kind === 'floor' ? plaza.floor[index] === tool.surface : plaza.tints[index] === tool.tint) return;
@@ -787,12 +865,17 @@ function drawGhost(): void {
 let last: PlazaPoint | null = null,
   aim: PlazaPoint | null = null,
   pressed = false;
-/** One stroke is one step back. */
-let before = plaza;
+/** One stroke is one step back: the square, and the arrivals of its trial. */
+interface Drawing {
+  plaza: PlazaRecipe;
+  arrivals: readonly PlazaArrival[];
+}
+const drawing = (): Drawing => ({ plaza, arrivals });
+let before = drawing();
 const HISTORY = 100,
-  history: PlazaRecipe[] = [];
-function remember(previous: PlazaRecipe): void {
-  if (previous === plaza) return;
+  history: Drawing[] = [];
+function remember(previous: Drawing): void {
+  if (previous.plaza === plaza && previous.arrivals === arrivals) return;
   history.push(previous);
   if (history.length > HISTORY) history.shift();
   drawHud();
@@ -800,23 +883,102 @@ function remember(previous: PlazaRecipe): void {
 function undo(): void {
   const previous = pressed ? undefined : history.pop();
   if (!previous) return;
-  const resized = plaza.size !== previous.size;
-  plaza = previous;
+  const resized = plaza.size !== previous.plaza.size;
+  ({ plaza, arrivals } = previous);
   if (resized) frame();
   drawFloor();
   show();
   drawGhost();
 }
+
+/** The arrival under the pointer or in hand, by its place in the list; −1 for none. */
+let heldArrival = -1,
+  /** Whether the arrival in hand was just put down or has moved: a plain click on one takes it away. */
+  carried = false;
+/** The place on the outline nearest to a point, by eighths of a cell; null too far from the edge. */
+function arrivalAt(point: PlazaPoint): PlazaArrival | null {
+  const [halfWidth, halfDepth] = [plaza.size.width / 2, plaza.size.depth / 2],
+    x = Math.min(halfWidth, Math.max(-halfWidth, point.x)),
+    y = Math.min(halfDepth, Math.max(-halfDepth, point.y)),
+    away = [y + halfDepth, halfWidth - x, halfDepth - y, x + halfWidth],
+    side = away.indexOf(Math.min(...away));
+  if (Math.hypot(point.x - x, point.y - y) + away[side]! > 0.6) return null;
+  // Never on a corner: it belongs to two sides.
+  const most = (side % 2 ? halfDepth : halfWidth) - 0.125;
+  return { side, offset: Math.min(most, Math.max(-most, Math.round((side % 2 ? y : x) * 8) / 8)) };
+}
+/** The arrival a spot of the outline falls on. */
+function arrivalNear(spot: PlazaArrival): number {
+  const at = plazaArrivalPoint(plaza.size, spot);
+  return arrivals.findIndex((each) => {
+    const point = plazaArrivalPoint(plaza.size, each);
+    return Math.hypot(point.x - at.x, point.y - at.y) < 0.2;
+  });
+}
+function setArrivals(next: readonly PlazaArrival[]): void {
+  arrivals = next;
+  waysStale = true;
+  keepDrawing();
+}
+/** The arrivals tool: a click on the edge puts one down, a drag moves it, a click on one takes it away. */
+function pressArrival(point: PlazaPoint): void {
+  const spot = arrivalAt(point);
+  if (!spot) return;
+  pressed = true;
+  before = drawing();
+  heldArrival = arrivalNear(spot);
+  carried = heldArrival < 0;
+  if (heldArrival >= 0) return;
+  if (arrivals.length >= PLAZA_ARRIVALS_MOST) {
+    pressed = false;
+    message = `Pas plus de ${PLAZA_ARRIVALS_MOST} arrivées : retirez-en une d’abord.`;
+    return drawHud();
+  }
+  heldArrival = arrivals.length;
+  setArrivals([...arrivals, spot]);
+}
+function aimArrival(point: PlazaPoint | null): void {
+  const spot = point && arrivalAt(point);
+  aim = null;
+  drawGhost();
+  cursor.setEnabled(!!spot);
+  if (spot) {
+    const { x, y } = plazaArrivalPoint(plaza.size, spot),
+      out = OUTWARDS[spot.side]!;
+    cursor.scaling.set(TILE, 1, TILE);
+    cursor.position.set((x + out.x * ARRIVAL_OUT) * CELL_UNITS, FLOOR + 0.04, (y + out.y * ARRIVAL_OUT) * CELL_UNITS);
+  }
+  if (!pressed) {
+    const over = spot ? arrivalNear(spot) : -1;
+    if (over === heldArrival) return;
+    heldArrival = over;
+    return drawOverlay();
+  }
+  const now = arrivals[heldArrival];
+  if (!spot || !now || (spot.side === now.side && spot.offset === now.offset)) return;
+  // Never two on the same spot.
+  if (arrivals.some((each, index) => index !== heldArrival && each.side === spot.side && each.offset === spot.offset))
+    return;
+  carried = true;
+  setArrivals(arrivals.map((each, index) => (index === heldArrival ? spot : each)));
+}
+function dropArrival(index: number): void {
+  if (!arrivals[index]) return;
+  heldArrival = -1;
+  setArrivals(arrivals.filter((_, i) => i !== index));
+}
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || mode === 'models') return;
   const point = pointed(event);
   if (!point) return;
+  if (tool.kind === 'arrival') return pressArrival(point);
   pressed = true;
-  before = plaza;
+  before = drawing();
   last = point;
   use(point, true);
 });
 canvas.addEventListener('pointermove', (event) => {
+  if (tool.kind === 'arrival' && mode !== 'models') return aimArrival(pointed(event));
   const point = pointed(event),
     index = point && tileAt(point);
   aim = index === null ? null : point;
@@ -849,6 +1011,7 @@ canvas.addEventListener('pointerleave', () => {
 const release = () => {
   if (!pressed) return;
   pressed = false;
+  if (tool.kind === 'arrival' && !carried) dropArrival(heldArrival);
   remember(before);
   drawGhost();
 };
@@ -861,11 +1024,17 @@ window.addEventListener('keydown', (event) => {
     undo();
   }
   if (event.ctrlKey || event.metaKey || event.repeat || pressed || mode !== 'elements') return;
+  if (tool.kind === 'arrival') {
+    if (key !== 'delete' || heldArrival < 0) return;
+    before = drawing();
+    dropArrival(heldArrival);
+    return remember(before);
+  }
   const tile = aim && tileAt(aim);
   if (key === 'delete' && tile !== null) {
     const there = covering(tile);
     if (there < 0) return;
-    before = plaza;
+    before = drawing();
     plaza = { ...plaza, anchors: plaza.anchors.filter((_, i) => i !== there) };
     show();
     remember(before);
@@ -879,13 +1048,15 @@ window.addEventListener('keydown', (event) => {
   }
   if (tile === null) return;
   const index = covering(tile),
-    held = plaza.anchors[index]?.element;
-  if (!held || !turnable(held.kind)) return;
-  before = plaza;
+    standingThere = plaza.anchors[index]?.element;
+  if (!standingThere || !turnable(standingThere.kind)) return;
+  before = drawing();
   plaza = {
     ...plaza,
     anchors: plaza.anchors.map((anchor, i) =>
-      i === index ? { ...anchor, element: { ...held, quarterTurns: (held.quarterTurns + 1) % 4 } } : anchor,
+      i === index
+        ? { ...anchor, element: { ...standingThere, quarterTurns: (standingThere.quarterTurns + 1) % 4 } }
+        : anchor,
     ),
   };
   show();
@@ -927,7 +1098,9 @@ const swatch = (surface: PlazaSurface, tint: PlazaTint) => tintedSurface(floorCo
     elements: () =>
       tool.kind === 'erase'
         ? 'Cliquez ou glissez sur ce qui part'
-        : 'Cliquez pour poser · R : tourner · Suppr : retirer · clic droit : tourner la vue',
+        : tool.kind === 'arrival'
+          ? 'Arrivées d’essai : cliquez sur le bord pour en poser une · glissez pour la déplacer · cliquez dessus pour la retirer'
+          : 'Cliquez pour poser · R : tourner · Suppr : retirer · clic droit : tourner la vue',
   };
 /** The bar of the game under the catalogue, with sample figures: this page has no village. */
 const sample = {
@@ -982,9 +1155,13 @@ function drawHud(): void {
       show();
     },
     onModel: (recipe) => {
-      const previous = plaza;
+      const previous = drawing();
       plaza = recipe;
-      if (previous.size !== recipe.size) frame();
+      if (previous.plaza.size !== recipe.size) {
+        // Another size: the arrivals go back to the middle of its sides.
+        arrivals = plazaDefaultArrivals();
+        frame();
+      }
       drawFloor();
       show();
       remember(previous);
@@ -1025,7 +1202,7 @@ show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();
   if (floorStale) drawFloor();
-  if (waysStale) drawWays(waysStale);
+  if (waysStale) drawWays();
   fires.animate(now, view.night, 1);
   for (const walker of walkers) walk(walker, Math.min(0.1, engine.getDeltaTime() / 1000));
 });

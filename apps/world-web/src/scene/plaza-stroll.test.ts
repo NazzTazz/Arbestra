@@ -1,12 +1,22 @@
 import {
   PLAZA_SIZES,
   PLAZA_WALKER_RADIUS,
+  plazaAnchorTiles,
+  plazaClearance,
+  plazaDoors,
+  plazaElementSpan,
+  plazaFloor,
+  plazaFreeBorder,
+  plazaRecipeRefusal,
   plazaRoutes,
+  plazaTints,
   type PlazaAnchor,
   type PlazaElementKind,
+  type PlazaPoint,
   type PlazaRecipe,
 } from '@arbestra/contracts';
 import { describe, expect, it } from 'vitest';
+import { PARVIS } from '../../bench/parvis';
 import { plazaPath, plazaPlace, PlazaStroller, type PlazaPlace } from './plaza-stroll';
 
 const SQUARE = PLAZA_SIZES[0];
@@ -28,7 +38,7 @@ const crowd = (place: PlazaPlace, count = 6) => {
 };
 
 describe('villagers in a square', () => {
-  it('stroll, sit down and leave by the only entrance, and never walk through anything', () => {
+  it('stroll, sit down and leave by the only open side, and never walk through anything', () => {
     const place = plazaPlace(park),
       all = crowd(place),
       seen = new Set<string>(),
@@ -39,6 +49,7 @@ describe('villagers in a square', () => {
       lowest = 1,
       shared = false;
     expect(place.seats).toHaveLength(4);
+    expect(place.doors).toEqual([{ x: 0, y: -1.5 }, null, null, null]);
     for (let t = 0; t < 600; t += 1 / 30) {
       all.forEach((each, i) => {
         const was = each.visible;
@@ -104,7 +115,26 @@ describe('villagers in a square', () => {
     expect(most).toBeLessThan(6000);
   });
 
-  it('get up when their bench goes, and wait when the last entrance closes', () => {
+  it('come in and leave by the next opening when something stands on their arrival', () => {
+    const narrowed = plazaPlace({
+        size: SQUARE,
+        anchors: [...park.anchors, put('bush-cube', 5, 0), put('bush-cube', 6, 0)],
+      }),
+      all = crowd(narrowed);
+    let gone = 0;
+    expect(narrowed.doors[0]).toEqual({ x: 0.375, y: -1.5 });
+    for (let i = 0; i < 9000; i++)
+      for (const each of all) {
+        const was = each.visible;
+        each.update(1 / 30);
+        if (was === each.visible) continue;
+        gone += was ? 1 : 0;
+        expect([each.x, each.y].map((value) => Math.round(value * 1000) / 1000)).toEqual([0.375, -1.5]);
+      }
+    expect(gone).toBeGreaterThan(6);
+  });
+
+  it('get up when their bench goes, and wait when the last free tile of the border closes', () => {
     const all = crowd(plazaPlace(park));
     const sitting = () => all.find((each) => each.phase === 'sit');
     for (let i = 0; i < 20_000 && !sitting(); i++) for (const each of all) each.update(1 / 30);
@@ -114,24 +144,107 @@ describe('villagers in a square', () => {
     expect([one.phase, one.seat]).toEqual(['walk', null]);
     const shut = plazaPlace({
       size: SQUARE,
-      anchors: [...park.anchors, put('bush-cube', 5, 0), put('bush-cube', 6, 0)],
+      anchors: [...park.anchors, ...Array.from({ length: 10 }, (_, i) => put('bush-cube', i + 1, 0))],
     });
+    expect(shut.doors).toEqual([null, null, null, null]);
     for (const each of all) each.settle(shut);
     for (let i = 0; i < 300; i++) for (const each of all) each.update(1 / 30);
     expect(all.filter(({ visible }) => visible).every(({ phase }) => phase === 'look')).toBe(true);
   });
 
-  it('also cross a square with several entrances by its routes', () => {
+  it('also cross a square with several doors by its routes, both ways', () => {
     const bare = { size: SQUARE, anchors: [] },
-      route = plazaRoutes(bare)[0]!,
-      all = crowd(plazaPlace(bare, [{ from: 3, to: 1, route }]));
-    let crossed = 0;
+      place = plazaPlace(bare, undefined, plazaRoutes(bare)),
+      all = crowd(place),
+      crossed = new Set<number>();
+    // Six straight lines between four doors, each walked both ways.
+    expect(place.crossings).toHaveLength(12);
     for (let i = 0; i < 18_000; i++)
       for (const each of all) {
         const was = each.visible;
         each.update(1 / 30);
-        if (was && !each.visible && each.x === route.at(-1)!.x && each.y === route.at(-1)!.y) crossed++;
+        if (!was || each.visible) continue;
+        // Whoever strolled leaves just inside a door; whoever crossed, at the very end of a route.
+        const door = place.doors.findIndex((point) => point!.x === each.x && point!.y === each.y);
+        if (door >= 0) crossed.add(door);
       }
-    expect(crossed).toBeGreaterThan(0);
+    expect([...crossed].sort()).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('the square drawn for the university', () => {
+  const size = PLAZA_SIZES[6],
+    anchors: PlazaAnchor[] = PARVIS.flatMap(([kind, spots]) =>
+      spots.map(([column, row, quarterTurns]) => ({
+        column,
+        row,
+        span: plazaElementSpan(kind),
+        element: { kind, quarterTurns },
+      })),
+    ),
+    parvis: PlazaRecipe = { size, floor: plazaFloor(size, 'stone-1'), tints: plazaTints(size), anchors };
+  /** The one-tile gaps in the row of planters along each long side, by their column. */
+  const GAPS = [3, 6, 9, 12, 15, 20, 23, 26, 29, 32];
+  /** The columns where a way goes through the row of planters of the side −y. */
+  const through = (route: readonly PlazaPoint[]) => [
+    ...new Set(route.filter(({ y }) => y > -2.25 && y < -2).map(({ x }) => Math.floor((x + 4.5) * 4))),
+  ];
+  const clearOf = (recipe: PlazaRecipe) => {
+    const covered = new Set(recipe.anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor)));
+    return (point: PlazaPoint) => plazaClearance(size, point, covered);
+  };
+
+  it('stands as it is: its whole border lets one in, and its ways go through its one-tile openings', () => {
+    expect(plazaRecipeRefusal(parvis)).toBeNull();
+    expect(plazaFreeBorder(parvis).map((side) => side.length)).toEqual([36, 20, 36, 20]);
+    expect(plazaDoors(parvis)).toEqual([
+      { x: 0, y: -2.5 },
+      { x: 4.5, y: 0 },
+      { x: 0, y: 2.5 },
+      { x: -4.5, y: 0 },
+    ]);
+    const routes = plazaRoutes(parvis),
+      clearance = clearOf(parvis);
+    // Nothing is straight here: two ways across each pair of sides, and a line for each turn.
+    expect(routes.map(({ from, to }) => `${from}>${to}`)).toEqual([
+      '0>1',
+      '0>2',
+      '2>0',
+      '3>0',
+      '1>2',
+      '1>3',
+      '3>1',
+      '2>3',
+    ]);
+    for (const { from, to, points } of routes) {
+      for (const point of points) expect(clearance(point)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+      if (from !== 0 && to !== 0) continue;
+      // In or out by the side −y: through one gap of its planters, never over them.
+      const gaps = through(points);
+      expect(gaps).toHaveLength(1);
+      expect(GAPS).toContain(gaps[0]);
+    }
+  });
+
+  it('sends a way through the next opening when something is put down on it', () => {
+    const across = (recipe: PlazaRecipe) => plazaRoutes(recipe).find(({ from, to }) => from === 0 && to === 2)!.points,
+      [gap] = through(across(parvis)),
+      planter: PlazaAnchor = { column: gap!, row: 1, span: 1, element: { kind: 'planter-low', quarterTurns: 0 } },
+      filled = { ...parvis, anchors: [...anchors, planter] },
+      moved = across(filled),
+      clearance = clearOf(filled);
+    expect(plazaRecipeRefusal(filled)).toBeNull();
+    expect(moved.at(-1)).toEqual({ x: 0, y: 2.5 });
+    for (const point of moved) expect(clearance(point)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+    const [next] = through(moved);
+    expect(next).not.toBe(gap);
+    expect(GAPS).toContain(next);
+    // Two planters on the arrival itself: the way starts from the free tile beside them.
+    const onArrival = [17, 18].map(
+        (column): PlazaAnchor => ({ column, row: 0, span: 1, element: { kind: 'planter-low', quarterTurns: 0 } }),
+      ),
+      shifted = { ...parvis, anchors: [...anchors, ...onArrival] };
+    expect(plazaRecipeRefusal(shifted)).toBeNull();
+    expect(across(shifted)[0]).toEqual({ x: 0.375, y: -2.5 });
   });
 });
