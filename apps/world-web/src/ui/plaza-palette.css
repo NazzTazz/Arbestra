@@ -1,13 +1,11 @@
 /* The workshop of the squares keeps the catalogue of « Constructions »; only what it adds is here. */
-.construction-families.plaza-domains {
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-}
 .construction-showroom.plaza-showroom {
   gap: 10px;
   scrollbar-width: thin;
   scrollbar-color: #91b8e8b8 transparent;
 }
-.construction-showroom.plaza-models {
+/* Without a block between the modes and the cards. */
+.construction-showroom.is-wide {
   left: 158px;
 }
 .plaza-showroom .showroom-model {
@@ -23,44 +21,33 @@
   font-size: 0.74rem;
 }
 .plaza-tints {
-  flex: 0 0 190px;
   display: grid;
-  grid-template-rows: 24px auto;
-  gap: 8px;
-  align-content: start;
-  color: #f5f8ff;
-  text-shadow: 0 1px 3px #071528;
-  font-size: 0.88rem;
+  grid-template: repeat(4, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  min-height: 0;
+  padding: 2px;
 }
-.plaza-tints strong {
-  align-self: center;
-}
-.plaza-tints > div {
-  display: grid;
-  grid-template-columns: repeat(4, 40px);
-  grid-auto-rows: 40px;
-  gap: 6px;
-}
-.plaza-tints button {
+.command-palette .plaza-tints button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
   border: 1px solid var(--hud-border);
-  border-radius: 6px;
+  border-radius: 5px;
   cursor: pointer;
 }
-.plaza-tints button[aria-pressed='true'] {
-  outline: 3px solid #fff;
-  outline-offset: -1px;
+.command-palette .plaza-tints button[aria-pressed='true'] {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
 }
-.plaza-tints button:focus-visible {
-  outline: 3px solid #b7d6ff;
+.plaza-grass {
+  width: 110px;
+  fill: #5f7f49;
+  filter: drop-shadow(0 7px 5px #26344750);
 }
-.plaza-anchor {
-  display: grid;
-  place-items: center;
-}
-.plaza-anchor i {
-  border: 2px solid #b7d6ff;
-  border-radius: 6px;
-  background: #7fc4ff73;
+.plaza-grass .is-blade {
+  fill: none;
+  stroke: #87a866;
+  stroke-width: 1.5;
 }
 .plaza-plan {
   height: 98px;
@@ -126,4 +113,9 @@
 .plaza-row .plaza-action[aria-pressed='true'] {
   border-color: #b7d6ff;
   background: #4c78b2;
+}
+@media (max-width: 580px) {
+  .construction-showroom.is-wide {
+    left: 110px;
+  }
 }

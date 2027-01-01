@@ -1,6 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { RoadCellSurfaceSchema, type RoadCellSurface } from './road-cells.js';
+import { ROAD_CELL_SURFACES } from './road-cells.js';
 
 /** Recipe of a square (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §6): a size,
  * a painted floor, anchors and what stands on them. Never a 3D file.
@@ -19,6 +19,10 @@ export const PLAZA_TILES_PER_CELL = 4;
 /** Side of an anchor, in tiles: small, medium, large. */
 export const PLAZA_ANCHOR_SPANS = [1, 2, 4] as const;
 export type PlazaAnchorSpan = (typeof PLAZA_ANCHOR_SPANS)[number];
+
+/** What a tile is made of: the surfaces of the roads, or the grass left as it is. */
+export const PLAZA_SURFACES = ['grass', ...ROAD_CELL_SURFACES] as const;
+export type PlazaSurface = (typeof PLAZA_SURFACES)[number];
 
 /** Shades of a floor tile, whatever its surface. Light ones: the client mixes them into the surface. */
 export const PLAZA_TINTS = ['natural', 'light', 'dark', 'ochre', 'brick', 'moss', 'slate', 'plum'] as const;
@@ -70,7 +74,10 @@ export const PlazaRecipeSchema = Type.Object(
   {
     size: Type.Union(PLAZA_SIZES.map((value) => Type.Literal(value))),
     /** One surface per tile, row after row. */
-    floor: Type.Array(RoadCellSurfaceSchema, { minItems: SMALLEST ** 2, maxItems: LARGEST ** 2 }),
+    floor: Type.Array(Type.Union(PLAZA_SURFACES.map((value) => Type.Literal(value))), {
+      minItems: SMALLEST ** 2,
+      maxItems: LARGEST ** 2,
+    }),
     /** One tint per tile, in the same order. */
     tints: Type.Array(Type.Union(PLAZA_TINTS.map((value) => Type.Literal(value))), {
       minItems: SMALLEST ** 2,
@@ -83,7 +90,7 @@ export const PlazaRecipeSchema = Type.Object(
 );
 export type PlazaRecipe = Static<typeof PlazaRecipeSchema>;
 
-export const plazaFloor = (size: PlazaSize, surface: RoadCellSurface): RoadCellSurface[] =>
+export const plazaFloor = (size: PlazaSize, surface: PlazaSurface): PlazaSurface[] =>
   Array.from({ length: plazaSide(size) ** 2 }, () => surface);
 
 export const plazaTints = (size: PlazaSize, tint: PlazaTint = 'natural'): PlazaTint[] =>

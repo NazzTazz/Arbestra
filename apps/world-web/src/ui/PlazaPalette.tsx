@@ -2,27 +2,24 @@ import { useState, type ReactNode } from 'react';
 import {
   plazaSide,
   PLAZA_TINTS,
-  ROAD_ACCESSORY_PRICES,
-  type PlazaAnchorSpan,
+  PLAZA_ELEMENT_PRICES,
   type PlazaElementKind,
   type PlazaRecipe,
+  type PlazaSurface,
   type PlazaTint,
-  type RoadAccessoryKind,
-  type RoadCellSurface,
 } from '@arbestra/contracts';
-import { ROAD_ACCESSORY_CATALOG, accessoryAmounts } from './accessory-catalog';
-import { BuildingThumbnail } from './BuildingThumbnail';
+import { AccessoryCosts } from './AccessoryCosts';
+import { ROAD_ACCESSORY_CATALOG } from './accessory-catalog';
 import { InfrastructureThumbnail } from './InfrastructureThumbnail';
 import './plaza-palette.css';
 
 /** What the left button does on the square. */
 export type PlazaTool =
-  | { kind: 'floor'; surface: RoadCellSurface }
+  | { kind: 'floor'; surface: PlazaSurface }
   | { kind: 'tint'; tint: PlazaTint }
   | { kind: 'element'; element: PlazaElementKind }
-  | { kind: 'anchor'; span: PlazaAnchorSpan }
   | { kind: 'erase' };
-export type PlazaMode = 'models' | 'draw' | 'look';
+export type PlazaMode = 'floor' | 'elements' | 'models';
 export interface PlazaView {
   night: boolean;
   routes: boolean;
@@ -39,23 +36,19 @@ export const PLAZA_TINT_NAMES: Record<PlazaTint, string> = {
   plum: 'Prune',
 };
 const MODES = [
-  { id: 'look', label: 'Vue libre', icon: '⌖' },
-  { id: 'draw', label: 'Dessiner', icon: '✎' },
+  { id: 'floor', label: 'Sol', icon: '✎' },
+  { id: 'elements', label: 'Éléments', icon: '❀' },
   { id: 'models', label: 'Modèles', icon: '▦' },
 ] as const;
 const FLOORS = [
+  ['grass', 'Herbe'],
   ['earth', 'Terre'],
   ['rubble', 'Gravats'],
   ['stone-1', 'Petite Pierre'],
   ['stone-2', 'Grands Pavés'],
 ] as const;
-const ANCHORS = [
-  [1, 'Petit emplacement', '¼ de case'],
-  [2, 'Emplacement moyen', '½ case'],
-  [4, 'Grand emplacement', '1 case'],
-] as const;
 const GREEN = /^(bush|planter)/;
-const FAMILIES = ['Sols', 'Végétation', 'Mobilier'] as const;
+const FAMILIES = ['Végétation', 'Mobilier'] as const;
 type Family = (typeof FAMILIES)[number];
 /** The accessories of the roads under their own names, then what stands on squares only. */
 const ELEMENTS: ReadonlyArray<[PlazaElementKind, string]> = [
@@ -65,13 +58,23 @@ const ELEMENTS: ReadonlyArray<[PlazaElementKind, string]> = [
 ];
 const sameTool = (a: PlazaTool, b: PlazaTool) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A patch of the meadow, cut like the samples of the other floors. */
+const GrassSample = () => (
+  <span className="building-thumbnail" aria-hidden="true">
+    <svg className="plaza-grass" viewBox="0 0 110 50">
+      <path d="M0 25 27 5 57 22 82 0 109 10 69 49Z" />
+      <path className="is-blade" d="M24 20l2-6 2 6M44 29l2-6 2 6M68 24l2-6 2 6M84 12l2-6 2 6M64 40l2-6 2 6" />
+    </svg>
+  </span>
+);
+
 /** A square seen from above: its tinted floor, and what stands on it. */
 export function PlazaPlan({
   recipe,
   swatch,
 }: {
   recipe: PlazaRecipe;
-  swatch: (surface: RoadCellSurface, tint: PlazaTint) => string;
+  swatch: (surface: PlazaSurface, tint: PlazaTint) => string;
 }) {
   const side = plazaSide(recipe.size);
   return (
@@ -126,18 +129,17 @@ export function PlazaPalette({
   /** Something closes the way between two entrances. */
   closed: boolean;
   canUndo: boolean;
-  swatch: (surface: RoadCellSurface, tint: PlazaTint) => string;
+  swatch: (surface: PlazaSurface, tint: PlazaTint) => string;
   onMode: (mode: PlazaMode) => void;
   onTool: (tool: PlazaTool) => void;
   onView: (view: PlazaView) => void;
   onModel: (recipe: PlazaRecipe) => void;
   onUndo: () => void;
 }) {
-  const [domain, setDomain] = useState<'compose' | 'tools'>('compose'),
-    [family, setFamily] = useState<Family>('Sols'),
+  const [family, setFamily] = useState<Family>('Végétation'),
     // The tints are shown on the surface last taken: what the brush will really give there.
-    [surface, setSurface] = useState<RoadCellSurface>('stone-1');
-  const card = (next: PlazaTool, name: string, picture: ReactNode, detail: string) => (
+    [surface, setSurface] = useState<PlazaSurface>('stone-1');
+  const card = (next: PlazaTool, name: string, picture: ReactNode, detail?: ReactNode) => (
     <button
       type="button"
       className="showroom-model"
@@ -163,32 +165,26 @@ export function PlazaPalette({
           </button>
         ))}
       </nav>
-      {mode === 'draw' && (
-        <section className="command-palette construction-palette" aria-label="Palette de l’atelier">
-          <div className="construction-families plaza-domains" role="group" aria-label="Domaines de l’atelier">
-            {(
-              [
-                ['compose', 'Composer', 'infrastructure-symbol'],
-                ['tools', 'Outils', 'tools-symbol'],
-              ] as const
-            ).map(([id, label, icon]) => (
+      {mode === 'floor' && (
+        <section className="command-palette construction-palette" aria-label="Teinte du sol">
+          <div className="plaza-tints" role="group" aria-label="Teintes">
+            {PLAZA_TINTS.map((tint) => (
               <button
-                key={id}
+                key={tint}
                 type="button"
-                aria-label={label}
-                title={label}
-                aria-pressed={domain === id}
-                onClick={() => setDomain(id)}
-              >
-                <BuildingThumbnail code={icon} />
-              </button>
+                title={PLAZA_TINT_NAMES[tint]}
+                aria-label={PLAZA_TINT_NAMES[tint]}
+                aria-pressed={tool.kind === 'tint' && tool.tint === tint}
+                style={{ background: swatch(surface, tint) }}
+                onClick={() => onTool({ kind: 'tint', tint })}
+              />
             ))}
           </div>
         </section>
       )}
       {/* Always there: it carries the tabs when there are some, and closes the panel when there are none. */}
       <div className="construction-categories plaza-row">
-        {mode === 'draw' && domain === 'compose' && (
+        {mode === 'elements' && (
           <nav aria-label="Familles de l’atelier">
             {FAMILIES.map((name) => (
               <button key={name} type="button" aria-pressed={family === name} onClick={() => setFamily(name)}>
@@ -200,6 +196,17 @@ export function PlazaPalette({
         <span role="status" title={status} className={closed ? 'is-closed' : undefined}>
           {status}
         </span>
+        {mode === 'elements' && (
+          <button
+            type="button"
+            className="plaza-action"
+            title="Suppr"
+            aria-pressed={tool.kind === 'erase'}
+            onClick={() => onTool({ kind: 'erase' })}
+          >
+            Détruire
+          </button>
+        )}
         <button type="button" className="plaza-action" disabled={!canUndo} title="Ctrl+Z" onClick={onUndo}>
           Annuler
         </button>
@@ -221,61 +228,31 @@ export function PlazaPalette({
           </button>
         ))}
       </div>
-      {mode === 'draw' && domain === 'compose' && (
-        <>
-          <section className="construction-showroom plaza-showroom" aria-label={`Atelier · ${family}`}>
-            {family === 'Sols' && (
-              <div className="plaza-tints" role="group" aria-label="Teinte du sol">
-                <strong>Teinte{tool.kind === 'tint' ? ` · ${PLAZA_TINT_NAMES[tool.tint]}` : ''}</strong>
-                <div>
-                  {PLAZA_TINTS.map((tint) => (
-                    <button
-                      key={tint}
-                      type="button"
-                      title={PLAZA_TINT_NAMES[tint]}
-                      aria-label={PLAZA_TINT_NAMES[tint]}
-                      aria-pressed={tool.kind === 'tint' && tool.tint === tint}
-                      style={{ background: swatch(surface, tint) }}
-                      onClick={() => onTool({ kind: 'tint', tint })}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-            {family === 'Sols'
-              ? FLOORS.map(([code, name]) =>
-                  card({ kind: 'floor', surface: code }, name, <InfrastructureThumbnail code={code} />, ''),
-                )
-              : ELEMENTS.filter(([kind]) => GREEN.test(kind) === (family === 'Végétation')).map(([kind, name]) =>
-                  card(
-                    { kind: 'element', element: kind },
-                    name,
-                    <InfrastructureThumbnail code={kind} />,
-                    kind in ROAD_ACCESSORY_PRICES
-                      ? accessoryAmounts(ROAD_ACCESSORY_PRICES[kind as RoadAccessoryKind])
-                      : 'Prix à fixer',
-                  ),
-                )}
-          </section>
-        </>
-      )}
-      {mode === 'draw' && domain === 'tools' && (
-        <section className="construction-showroom plaza-showroom" aria-label="Outils">
-          {card({ kind: 'erase' }, 'Détruire', <BuildingThumbnail code="tool:demolish" />, '')}
-          {ANCHORS.map(([span, name, detail]) =>
+      {mode === 'floor' && (
+        <section className="construction-showroom plaza-showroom" aria-label="Sols">
+          {FLOORS.map(([code, name]) =>
             card(
-              { kind: 'anchor', span },
+              { kind: 'floor', surface: code },
               name,
-              <span className="building-thumbnail plaza-anchor" aria-hidden="true">
-                <i style={{ width: 20 + span * 14, height: 20 + span * 14 }} />
-              </span>,
-              detail,
+              code === 'grass' ? <GrassSample /> : <InfrastructureThumbnail code={code} />,
+            ),
+          )}
+        </section>
+      )}
+      {mode === 'elements' && (
+        <section className="construction-showroom plaza-showroom is-wide" aria-label={family}>
+          {ELEMENTS.filter(([kind]) => GREEN.test(kind) === (family === 'Végétation')).map(([kind, name]) =>
+            card(
+              { kind: 'element', element: kind },
+              name,
+              <InfrastructureThumbnail code={kind} />,
+              <AccessoryCosts costs={PLAZA_ELEMENT_PRICES[kind]} />,
             ),
           )}
         </section>
       )}
       {mode === 'models' && (
-        <section className="construction-showroom plaza-showroom plaza-models" aria-label="Modèles de places">
+        <section className="construction-showroom plaza-showroom is-wide" aria-label="Modèles de places">
           {models.map(({ name, recipe }) => (
             <button type="button" className="showroom-model" key={name} onClick={() => onModel(recipe)}>
               <strong>{name}</strong>

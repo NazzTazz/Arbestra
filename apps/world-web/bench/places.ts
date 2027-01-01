@@ -38,6 +38,7 @@ import {
   plazaSide,
   plazaTints,
   PLAZA_ELEMENT_WIDTHS,
+  PLAZA_SURFACES,
   PLAZA_TILES_PER_CELL,
   type PlazaAnchor,
   type PlazaAnchorSpan,
@@ -46,8 +47,8 @@ import {
   type PlazaPoint,
   type PlazaRecipe,
   type PlazaSize,
+  type PlazaSurface,
   type PlazaTint,
-  type RoadCellSurface,
   type VillageState,
 } from '@arbestra/contracts';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
@@ -59,7 +60,7 @@ import { newPose, walkPose } from '../src/scene/worker-gestures';
 import { CELL_UNITS, WorldSpace } from '../src/scene/world-space';
 import '../src/styles.css';
 import { Hud } from '../src/ui/Hud';
-import { PlazaPalette, type PlazaMode, type PlazaTool, type PlazaView } from '../src/ui/PlazaPalette';
+import { PLAZA_TINT_NAMES, PlazaPalette, type PlazaMode, type PlazaTool, type PlazaView } from '../src/ui/PlazaPalette';
 import { accessoryKit } from './kit-accessoires';
 
 const FILES = import.meta.glob<string>('./assets/accessoires/*.glb', { query: '?url', import: 'default', eager: true });
@@ -67,7 +68,7 @@ const element = <T extends HTMLElement>(id: string) => document.getElementById(i
 const canvas = element<HTMLCanvasElement>('vue'),
   hud = createRoot(element('atelier'));
 let view: PlazaView = { night: false, routes: true, anchors: false },
-  mode: PlazaMode = 'draw',
+  mode: PlazaMode = 'floor',
   tool: PlazaTool = { kind: 'floor', surface: 'stone-1' },
   message = 'Chargement…';
 const TILE = CELL_UNITS / PLAZA_TILES_PER_CELL,
@@ -106,8 +107,8 @@ const mark = (name: string, colour: string, alpha: number) => {
   return material;
 };
 const ground = MeshBuilder.CreateGround('sol', { width: 200, height: 200 }, scene);
-ground.material = plain('herbe', '#526d40');
-ground.position.y = -0.03;
+const meadow = plain('herbe', '#526d40');
+ground.material = meadow;
 const marks = {
   anchor: mark('ancrage', '#7fc4ff', 0.45),
   closed: mark('ancrage-ferme', '#ff4a3a', 0.6),
@@ -251,11 +252,11 @@ const reddened = (material: Material | null) => {
 /** The floor is the roads' own, in its tints. */
 const space = new WorldSpace(32, 32, { cellX: 16, cellY: 16 }),
   floorMaterials = Object.fromEntries(
-    (['earth', 'rubble', 'stone-1', 'stone-2'] as const).map((surface) => [surface, renderer.materials[surface]!]),
-  ) as Record<RoadCellSurface, StandardMaterial>,
+    PLAZA_SURFACES.map((surface) => [surface, surface === 'grass' ? meadow : renderer.materials[surface]!]),
+  ) as Record<PlazaSurface, StandardMaterial>,
   floorColours = Object.fromEntries(
     Object.entries(floorMaterials).map(([surface, material]) => [surface, material.diffuseColor]),
-  ) as Record<RoadCellSurface, Color3>;
+  ) as Record<PlazaSurface, Color3>;
 let floorMeshes: Mesh[] = [];
 let floorStale = false;
 function drawFloor(): void {
@@ -561,7 +562,7 @@ function facing(kind: PlazaElementKind, { x, y }: PlazaPoint): number {
 }
 function use(point: PlazaPoint, first: boolean): void {
   const index = tileAt(point);
-  if (index === null || mode !== 'draw') return;
+  if (index === null || mode === 'models') return;
   // Two brushes: one changes the surface and keeps the tint, the other does the reverse.
   if (tool.kind === 'floor' || tool.kind === 'tint') {
     if (tool.kind === 'floor' ? plaza.floor[index] === tool.surface : plaza.tints[index] === tool.tint) return;
@@ -580,7 +581,6 @@ function use(point: PlazaPoint, first: boolean): void {
     plaza = { ...plaza, anchors: plaza.anchors.filter((_, i) => i !== there) };
     return show();
   }
-  if (tool.kind === 'anchor') return show(tryAnchor(anchorAt(point, tool.span)));
   const kind = tool.element,
     held = plaza.anchors[there],
     quarters = facing(kind, point);
@@ -648,7 +648,7 @@ function drawGhost(): void {
     kind = tool.kind === 'element' ? tool.element : null;
   let anchor: PlazaAnchor | null = null,
     red = false;
-  if (aim && index !== null && kind && mode === 'draw' && !pressed) {
+  if (aim && index !== null && kind && mode === 'elements' && !pressed) {
     const held = plaza.anchors[covering(index)],
       fits = !held || PLAZA_ELEMENT_WIDTHS[kind] <= held.span / PLAZA_TILES_PER_CELL;
     if (held?.element?.kind !== kind) anchor = held && fits ? held : anchorAt(aim, plazaElementSpan(kind));
@@ -702,7 +702,7 @@ function undo(): void {
   drawGhost();
 }
 canvas.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || mode !== 'draw') return;
+  if (event.button !== 0 || mode === 'models') return;
   const point = pointed(event);
   if (!point) return;
   pressed = true;
@@ -715,9 +715,9 @@ canvas.addEventListener('pointermove', (event) => {
     index = point && tileAt(point);
   aim = index === null ? null : point;
   drawGhost();
-  cursor.setEnabled(index !== null && mode === 'draw');
+  cursor.setEnabled(index !== null && mode !== 'models');
   if (!point || index === null) return;
-  const span = tool.kind === 'anchor' ? tool.span : tool.kind === 'element' ? plazaElementSpan(tool.element) : 1,
+  const span = tool.kind === 'element' ? plazaElementSpan(tool.element) : 1,
     { x, y } = plazaAnchorPosition(plaza.size, anchorAt(point, span));
   cursor.scaling.set(span * TILE, 1, span * TILE);
   cursor.position.set(x * CELL_UNITS, FLOOR + 0.04, y * CELL_UNITS);
@@ -754,8 +754,18 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     undo();
   }
-  if (key !== 'r' || event.ctrlKey || event.metaKey || event.repeat || pressed || mode !== 'draw') return;
+  if (event.ctrlKey || event.metaKey || event.repeat || pressed || mode !== 'elements') return;
   const tile = aim && tileAt(aim);
+  if (key === 'delete' && tile !== null) {
+    const there = covering(tile);
+    if (there < 0) return;
+    before = plaza;
+    plaza = { ...plaza, anchors: plaza.anchors.filter((_, i) => i !== there) };
+    show();
+    remember(before);
+    return drawGhost();
+  }
+  if (key !== 'r') return;
   // What is about to be put down turns first, then what already stands there.
   if (ghost && tool.kind === 'element' && turnable(tool.element)) {
     spin = (spin + 1) % 4;
@@ -776,17 +786,24 @@ window.addEventListener('keydown', (event) => {
   remember(before);
 });
 
-/** In free view the left button turns around the square too. */
+/** Each page takes back its last tool. */
+const lastTool: Record<PlazaMode, PlazaTool> = {
+  floor: tool,
+  elements: { kind: 'element', element: 'bush-cube' },
+  models: tool,
+};
+/** Among the models there is nothing to draw: the left button turns around the square too. */
 function chooseMode(next: PlazaMode): void {
   mode = next;
+  tool = lastTool[next];
   const pointers = camera.inputs.attached.pointers!;
   pointers.detachControl();
-  (pointers as unknown as { buttons: number[] }).buttons = next === 'look' ? [0, 1, 2] : [1, 2];
+  (pointers as unknown as { buttons: number[] }).buttons = next === 'models' ? [0, 1, 2] : [1, 2];
   camera.inputs.attachInput(pointers);
   drawGhost();
   drawHud();
 }
-const swatch = (surface: RoadCellSurface, tint: PlazaTint) => tintedSurface(floorColours[surface], tint).toHexString(),
+const swatch = (surface: PlazaSurface, tint: PlazaTint) => tintedSurface(floorColours[surface], tint).toHexString(),
   models = [
     { name: 'Grande place', recipe: trial(3) },
     { name: 'Place fleurie', recipe: flowered() },
@@ -796,14 +813,15 @@ const swatch = (surface: RoadCellSurface, tint: PlazaTint) => tintedSurface(floo
     { name: 'Vide, petite', recipe: blank(2) },
   ],
   HINTS: Record<PlazaMode, () => string> = {
-    look: () => 'Glissez pour tourner · molette : zoomer',
     models: () => 'Choisissez un point de départ · « Annuler » rend votre place',
-    draw: () =>
-      tool.kind === 'floor' || tool.kind === 'tint'
-        ? 'Glissez pour peindre · clic droit : tourner la vue'
-        : tool.kind === 'erase'
-          ? 'Cliquez ou glissez sur ce qui part'
-          : 'Cliquez pour poser · R : tourner · clic droit : tourner la vue',
+    floor: () =>
+      tool.kind === 'tint'
+        ? `Teinte ${PLAZA_TINT_NAMES[tool.tint].toLowerCase()} · glissez pour peindre · clic droit : tourner la vue`
+        : 'Glissez pour peindre · clic droit : tourner la vue',
+    elements: () =>
+      tool.kind === 'erase'
+        ? 'Cliquez ou glissez sur ce qui part'
+        : 'Cliquez pour poser · R : tourner · Suppr : retirer · clic droit : tourner la vue',
   };
 /** The bar of the game under the catalogue, with sample figures: this page has no village. */
 const sample = {
@@ -848,9 +866,7 @@ function drawHud(): void {
     onMode: chooseMode,
     onTool: (next) => {
       if (next.kind === 'element' && turnable(next.element)) spin = 0;
-      tool = next;
-      // The empty places only show on their layer.
-      if (next.kind === 'anchor') view = { ...view, anchors: true };
+      lastTool[mode] = tool = next;
       show();
     },
     onView: (next) => {

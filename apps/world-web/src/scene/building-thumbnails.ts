@@ -25,7 +25,7 @@ const ACCESSORIES =
   /^infra:(bush-cube|bush-quarter|bush-round|planter-low|planter-low-quarter|planter-high|planter-high-quarter|bench|fountain|well)$/;
 const accessoryThumbnail = (code: string) => {
   const name = ACCESSORIES.exec(code)?.[1];
-  return name && `/thumbnails/${name}.png?v=1`;
+  return name && `/thumbnails/${name}.png?v=${name === 'fountain' || name === 'well' ? 2 : 1}`;
 };
 
 export function peekBuildingThumbnail(code: string, level = 1): string | undefined {

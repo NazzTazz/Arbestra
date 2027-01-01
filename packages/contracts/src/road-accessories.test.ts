@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PLAZA_ELEMENT_PRICES,
   ROAD_ACCESSORY_PRICES,
+  roadAccessoriesPrice,
   RoadAccessorySlots,
   quarterKey,
   roadAccessoriesRequestIsValid,
@@ -101,6 +103,11 @@ describe('road accessories', () => {
       expect(ROAD_ACCESSORY_PRICES[`${kind}-quarter`]).toEqual(ROAD_ACCESSORY_PRICES[kind]);
     expect(ROAD_ACCESSORY_PRICES['bush-quarter']).toEqual(ROAD_ACCESSORY_PRICES['bush-cube']);
   });
+  it('charges benches, wells and fountains in worked materials', () => {
+    expect(roadAccessoriesPrice('bench', 3)).toEqual({ stone: 0, wood: 0, timber: 6, 'cut-stone': 3 });
+    expect(PLAZA_ELEMENT_PRICES.well).toMatchObject({ timber: 4, 'cut-stone': 10 });
+    expect(PLAZA_ELEMENT_PRICES.fountain).toEqual({ stone: 0, wood: 0, 'cut-stone': 50 });
+  });
   it('accepts bounded, closed requests only', () => {
     const commandId = '5b7e5b3c-3f0a-4a61-9f0e-0d3c1c1a2b3d',
       place = {
@@ -108,10 +115,11 @@ describe('road accessories', () => {
         action: 'place',
         accessory: 'bench',
         places: [{ quarterX: 1, quarterY: 2, quarterTurns: 3 }],
-        expectedQuote: { stone: 0, wood: 3 },
+        expectedQuote: { stone: 0, wood: 0, timber: 2, 'cut-stone': 1 },
       };
     expect(roadAccessoriesRequestIsValid(place)).toBe(true);
     expect(roadAccessoriesRequestIsValid({ ...place, accessory: 'fountain' })).toBe(false);
+    expect(roadAccessoriesRequestIsValid({ ...place, expectedQuote: { stone: 0, wood: 0, carrot: 1 } })).toBe(false);
     expect(roadAccessoriesRequestIsValid({ ...place, places: Array(257).fill(place.places[0]) })).toBe(false);
     expect(roadAccessoriesRequestIsValid({ ...place, villageId: commandId })).toBe(false);
     expect(roadAccessoriesRequestIsValid({ commandId, action: 'remove', quarters: [] })).toBe(false);

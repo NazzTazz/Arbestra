@@ -194,7 +194,7 @@ const roads = async (villageId: string, accountId: string, action: 'place' | 're
       : { commandId: randomUUID(), action, cells: cells as Array<{ cellX: number; cellY: number }> },
     4,
   );
-const resource = async (code: 'stone' | 'wood', villageId = ids.village) =>
+const resource = async (code: 'stone' | 'wood' | 'timber' | 'cut-stone', villageId = ids.village) =>
   Number(
     (
       await db
@@ -226,6 +226,8 @@ const state = async () => ({
   accessories: await accessories(),
   stone: await resource('stone'),
   wood: await resource('wood'),
+  timber: await resource('timber'),
+  cutStone: await resource('cut-stone'),
   receipts: (
     await db.selectFrom('roadAccessoryReceipts').select('commandId').where('worldId', '=', ids.world).execute()
   ).length,
@@ -386,7 +388,29 @@ it('places, replays, moves for free and removes, with V2 effects, snapshot and n
 }, 60000);
 
 it('lays a bench on two quarters, facing the road or its back to it, never across', async () => {
-  await command(place('bench', [at(245, 320, 1), at(247, 320, 3)], 0, 6));
+  const benches = place('bench', [at(245, 320, 1), at(247, 320, 3)], 0, 0),
+    price = { stone: 0, wood: 0, timber: 4, 'cut-stone': 2 };
+  // The worked materials count in what the player agreed to.
+  await refused(benches, 'QUOTE_CHANGED');
+  await refused({ ...benches, expectedQuote: { ...price, timber: 3 } }, 'QUOTE_CHANGED');
+  const before = await state(),
+    gesture = { ...benches, expectedQuote: price },
+    confirmation = await command(gesture);
+  expect(confirmation.result).toEqual({ placed: 2, moved: 0, removed: 0, unchanged: 0, ...price });
+  const paid = await state();
+  expect([paid.stone, paid.wood, paid.timber, paid.cutStone]).toEqual([
+    before.stone,
+    before.wood,
+    before.timber - 4,
+    before.cutStone - 2,
+  ]);
+  const touched = confirmation
+    .effects!.groups.flatMap((g) => g.changes)
+    .flatMap((c) => (c.component === 'resources' ? c.upsert : []));
+  expect(JSON.stringify(touched)).toContain('cut-stone');
+  // Replayed, it is not paid again.
+  await command(gesture);
+  expect(await state()).toEqual(paid);
   expect((await navigationEquipment()).slice(0, 3)).toEqual([
     ['accessory:245:320', 487, 637],
     ['accessory:245:320:1', 488, 637],

@@ -26,7 +26,7 @@ for code, nom in {'bush-cube': 'hedge-cube-seul', 'bush-quarter': 'hedge-quart-s
     sc.render.filepath=str(racine/'thumbnails'/f'{code}.png'); bpy.ops.render.render(write_still=True)
 # La fontaine et le puits ne vont que sur une place : leurs modeles sont encore ceux du banc.
 banc = pathlib.Path(__file__).resolve().parents[2] / "apps/world-web/bench/assets/accessoires"
-for code, fichier, echelle in (('fountain', 'fontaine', 3.5), ('well', 'puits', 2.3)):
+for code, fichier in (('fountain', 'fontaine'), ('well', 'puits')):
     for o in bpy.data.objects:
         if o.type=='MESH': o.hide_render=True
     avant=set(bpy.data.objects); connus=set(bpy.data.materials)
@@ -34,6 +34,8 @@ for code, fichier, echelle in (('fountain', 'fontaine', 3.5), ('well', 'puits', 
     for m in set(bpy.data.materials)-connus:
         b=next(n for n in m.node_tree.nodes if n.type=='BSDF_PRINCIPLED'); b.inputs['Specular IOR Level'].default_value=0; b.inputs['Roughness'].default_value=1
     pieces=[o for o in set(bpy.data.objects)-avant if o.type=='MESH']; print('PIECES', code, [o.name for o in pieces])
-    zs=[(o.matrix_world@Vector(v)).z for o in pieces for v in o.bound_box]; milieu=Vector((0,0,(min(zs)+max(zs))/2))
-    d=Vector((1,-1.25,.85)).normalized(); c.location=milieu+d*9; c.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); c.data.ortho_scale=echelle
+    # Cadre calculé sur les sommets vus par la caméra : rien ne dépasse, même en hauteur.
+    d=Vector((1,-1.25,.85)).normalized(); q=(-d).to_track_quat('-Z','Y'); points=[q.inverted()@(o.matrix_world@v.co) for o in pieces for v in o.data.vertices]
+    (x0,x1),(y0,y1)=[(min(p[a] for p in points),max(p[a] for p in points)) for a in (0,1)]
+    c.location=q@Vector(((x0+x1)/2,(y0+y1)/2,0))+d*9; c.rotation_euler=q.to_euler(); c.data.ortho_scale=max(x1-x0,(y1-y0)*384/240)*1.06
     sc.render.filepath=str(racine/'thumbnails'/f'{code}.png'); bpy.ops.render.render(write_still=True)

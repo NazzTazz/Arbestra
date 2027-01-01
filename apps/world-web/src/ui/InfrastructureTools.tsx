@@ -25,7 +25,8 @@ import { subPointCell } from './demolition-selection';
 import { inRoadCellCore } from './road-cell-line';
 import { RoadCellGesture, skippedLabel } from './road-cell-gesture';
 import { RoadAccessoryTool } from './road-accessory-tool';
-import { ROAD_ACCESSORY_CATALOG, accessoryAmounts } from './accessory-catalog';
+import { AccessoryCosts } from './AccessoryCosts';
+import { ROAD_ACCESSORY_CATALOG } from './accessory-catalog';
 import './harvest-feedback.css';
 /** Road cells commands of the V2 village session; null while V2 is not ready. */
 export interface RoadCellsApi {
@@ -335,7 +336,9 @@ export function InfrastructureTools({
               >
                 <strong>{name}</strong>
                 <InfrastructureThumbnail code={kind} />
-                <span className="resource-costs">{accessoryAmounts(ROAD_ACCESSORY_PRICES[kind])}</span>
+                <span className="resource-costs">
+                  <AccessoryCosts costs={ROAD_ACCESSORY_PRICES[kind]} />
+                </span>
               </button>
             ))}
         {import.meta.env.DEV && state.factoryEnabled && (
@@ -393,9 +396,7 @@ export function InfrastructureTools({
             ? roadQuote
               ? '−' + roadQuote.stone.toLocaleString('fr-FR')
               : ''
-            : accessoryQuote
-              ? accessoryAmounts(accessoryQuote, '−')
-              : ''}
+            : accessoryQuote && <AccessoryCosts costs={accessoryQuote} sign="−" />}
         </span>
       </div>
       {active && family === 'Voirie' && (

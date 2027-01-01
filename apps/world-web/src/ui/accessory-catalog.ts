@@ -12,5 +12,3 @@ export const ROAD_ACCESSORY_CATALOG: ReadonlyArray<[RoadAccessoryKind, string]> 
   ['planter-high-quarter', 'Bac haut arrondi'],
   ['bench', 'Banc'],
 ];
-export const accessoryAmounts = ({ stone, wood }: { stone: number; wood: number }, sign = '') =>
-  [stone && `${sign}◆ ${stone}`, wood && `${sign}▰ ${wood}`].filter(Boolean).join(' · ');

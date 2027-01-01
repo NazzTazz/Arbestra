@@ -32,19 +32,20 @@ const show = (mode: PlazaMode, canUndo = false) =>
     }),
   );
 
-it('draws in the catalogue of the constructions, and leaves the view alone otherwise', () => {
-  const drawing = show('draw');
-  for (const part of ['construction-families', 'construction-categories', 'construction-showroom'])
-    expect(drawing).toContain(part);
-  expect(drawing).toContain('Teinte · Mousse');
-  expect(drawing.match(/stone-1\/\w+/g)).toHaveLength(8);
-  expect(show('look')).not.toContain('construction-showroom');
+it('keeps the tints beside the floors, the tabs for what stands, and the plans apart', () => {
+  const floor = show('floor');
+  expect(floor).toContain('Herbe');
+  expect(floor.match(/stone-1\/\w+/g)).toHaveLength(8);
+  expect(floor).not.toContain('Végétation');
+  const elements = show('elements');
+  for (const part of ['Végétation', 'Mobilier', 'Haie arrondie', 'Détruire']) expect(elements).toContain(part);
+  expect(elements).not.toContain('Petite Pierre');
   expect(show('models')).toContain('Placette');
 });
 
 it('offers to undo only what was done', () => {
-  expect(show('draw')).toMatch(/disabled=""[^>]*>Annuler/);
-  expect(show('draw', true)).not.toMatch(/disabled=""[^>]*>Annuler/);
+  expect(show('floor')).toMatch(/disabled=""[^>]*>Annuler/);
+  expect(show('floor', true)).not.toMatch(/disabled=""[^>]*>Annuler/);
 });
 
 it('shows a square from above, its first row at the bottom', () => {

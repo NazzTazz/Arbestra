@@ -34,9 +34,15 @@ export const ROAD_ACCESSORIES_PER_COMMAND = 256;
 const HEDGE = { stone: 0, wood: 1 },
   LOW = { stone: 2, wood: 0 },
   HIGH = { stone: 4, wood: 0 };
-/** Set by Tristan on 31 December: a round corner costs what the straight piece does. Moving is free;
- * removing refunds nothing (default rule of the game). */
-export const ROAD_ACCESSORY_PRICES: Record<RoadAccessoryKind, { stone: number; wood: number }> = {
+/** What an accessory may cost. The worked materials are named only where they are needed. */
+export const ACCESSORY_RESOURCES = ['stone', 'wood', 'timber', 'cut-stone'] as const;
+const amount = Type.Integer({ minimum: 0 }),
+  costs = { stone: amount, wood: amount, timber: Type.Optional(amount), 'cut-stone': Type.Optional(amount) };
+export const RoadAccessoriesQuoteSchema = Type.Object(costs, { additionalProperties: false });
+export type RoadAccessoriesQuote = Static<typeof RoadAccessoriesQuoteSchema>;
+/** Set by Tristan on 31 December, the bench on 1 January: a round corner costs what the straight
+ * piece does. Moving is free; removing refunds nothing (default rule of the game). */
+export const ROAD_ACCESSORY_PRICES: Record<RoadAccessoryKind, RoadAccessoriesQuote> = {
   brazier: { stone: 2, wood: 1 },
   'bush-cube': HEDGE,
   'bush-quarter': HEDGE,
@@ -45,8 +51,19 @@ export const ROAD_ACCESSORY_PRICES: Record<RoadAccessoryKind, { stone: number; w
   'planter-low-quarter': LOW,
   'planter-high': HIGH,
   'planter-high-quarter': HIGH,
-  bench: { stone: 0, wood: 3 },
+  bench: { stone: 0, wood: 0, timber: 2, 'cut-stone': 1 },
 };
+/** The same on a square, with what stands on squares only (Tristan, 1 January). */
+export const PLAZA_ELEMENT_PRICES: Record<PlazaElementKind, RoadAccessoriesQuote> = {
+  ...ROAD_ACCESSORY_PRICES,
+  well: { stone: 0, wood: 0, timber: 4, 'cut-stone': 10 },
+  fountain: { stone: 0, wood: 0, 'cut-stone': 50 },
+};
+/** Price of `count` accessories of one kind. */
+export const roadAccessoriesPrice = (kind: RoadAccessoryKind, count: number): RoadAccessoriesQuote =>
+  Object.fromEntries(
+    Object.entries(ROAD_ACCESSORY_PRICES[kind]).map(([code, each]) => [code, each * count]),
+  ) as RoadAccessoriesQuote;
 /** Two quarters long: it has a front, and lies along the road. */
 export const isRoadBench = (kind: RoadAccessoryKind) => PLAZA_ELEMENT_WIDTHS[kind] > 1 / 4;
 export const isQuarterRound = (kind: RoadAccessoryKind) => kind.endsWith('-quarter');
@@ -64,11 +81,6 @@ export type RoadAccessoryQuarter = Static<typeof RoadAccessoryQuarterSchema>;
 /** Where an accessory stands, and its front, from +x towards +y (0 +x, 1 +y, 2 −x, 3 −y). */
 export const RoadAccessoryPlaceSchema = Type.Object({ ...quarter, quarterTurns }, { additionalProperties: false });
 export type RoadAccessoryPlace = Static<typeof RoadAccessoryPlaceSchema>;
-export const RoadAccessoriesQuoteSchema = Type.Object(
-  { stone: Type.Integer({ minimum: 0 }), wood: Type.Integer({ minimum: 0 }) },
-  { additionalProperties: false },
-);
-export type RoadAccessoriesQuote = Static<typeof RoadAccessoriesQuoteSchema>;
 /** One gesture:
  * - `place`: the accessory on each free place, at its price. `expectedQuote` is the most the player
  *   agreed to pay; a skipped place is not paid;
@@ -125,8 +137,7 @@ export const RoadAccessoriesResultSchema = Type.Object(
     moved: Type.Integer({ minimum: 0 }),
     removed: Type.Integer({ minimum: 0 }),
     unchanged: Type.Integer({ minimum: 0 }),
-    stone: Type.Integer({ minimum: 0 }),
-    wood: Type.Integer({ minimum: 0 }),
+    ...costs,
     skipped: Type.Optional(Type.Array(RoadAccessorySkipSchema, { maxItems: ROAD_ACCESSORIES_PER_COMMAND })),
   },
   { additionalProperties: false },

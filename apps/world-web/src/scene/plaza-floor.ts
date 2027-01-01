@@ -2,8 +2,8 @@ import {
   plazaSide,
   PLAZA_TILES_PER_CELL,
   type PlazaRecipe,
+  type PlazaSurface,
   type PlazaTint,
-  type RoadCellSurface,
 } from '@arbestra/contracts';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
@@ -38,21 +38,22 @@ const PER_TILE = 16 / PLAZA_TILES_PER_CELL,
   PAVEMENT = 0.04;
 /** The floor of a square whose lowest corner is the cell `corner`: one geometry per surface, whatever its tints,
  * which are vertex colours. A stone never spans two tints, so a drawing keeps its edges. `colours` are those of
- * the materials the geometries will wear. */
+ * the materials the geometries will wear. Natural grass is the village's own ground: nothing is laid on it. */
 export function plazaFloorGeometry(
   recipe: Pick<PlazaRecipe, 'size' | 'floor' | 'tints'>,
   corner: { cellX: number; cellY: number },
   space: WorldSpace,
   ground: (x: number, y: number) => number | null,
   followTerrain: boolean,
-  colours: Record<RoadCellSurface, Color3>,
-): Map<RoadCellSurface, VertexData> {
+  colours: Record<PlazaSurface, Color3>,
+): Map<PlazaSurface, VertexData> {
   const side = plazaSide(recipe.size),
     width = space.width * 16,
     height = space.height * 16,
-    surfaces = new Map<RoadCellSurface, Map<PlazaTint, Map<string, { x: number; y: number }>>>();
+    surfaces = new Map<PlazaSurface, Map<PlazaTint, Map<string, { x: number; y: number }>>>();
   recipe.floor.forEach((surface, index) => {
     const tint = recipe.tints[index]!;
+    if (surface === 'grass' && tint === 'natural') return;
     let tints = surfaces.get(surface);
     if (!tints) surfaces.set(surface, (tints = new Map()));
     let pixels = tints.get(tint);
@@ -64,7 +65,7 @@ export function plazaFloorGeometry(
         pixels.set(`${x}:${y}`, { x, y });
       }
   });
-  const result = new Map<RoadCellSurface, VertexData>();
+  const result = new Map<PlazaSurface, VertexData>();
   for (const [surface, tints] of surfaces) {
     const own = new Map([...tints.values()].flatMap((pixels) => [...pixels])),
       parts: VertexData[] = [];

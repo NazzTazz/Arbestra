@@ -1,17 +1,18 @@
-import { plazaFloor, plazaTints, PLAZA_TINTS, type PlazaTint, type RoadCellSurface } from '@arbestra/contracts';
+import { plazaFloor, plazaTints, PLAZA_TINTS, type PlazaTint, type PlazaSurface } from '@arbestra/contracts';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { describe, expect, it } from 'vitest';
 import { plazaFloorGeometry, tintedSurface } from './plaza-floor';
 import { CELL_UNITS, WorldSpace } from './world-space';
 
-const colours: Record<RoadCellSurface, Color3> = {
+const colours: Record<PlazaSurface, Color3> = {
+  grass: Color3.FromHexString('#526d40'),
   earth: Color3.FromHexString('#795b3d'),
   rubble: Color3.FromHexString('#b7b8b2'),
   'stone-1': Color3.FromHexString('#c5c6b8'),
   'stone-2': Color3.FromHexString('#d4d3c4'),
 };
-const SURFACES = Object.keys(colours) as RoadCellSurface[];
-const build = (floor: RoadCellSurface[], tints: PlazaTint[]) =>
+const SURFACES = Object.keys(colours) as PlazaSurface[];
+const build = (floor: PlazaSurface[], tints: PlazaTint[]) =>
   plazaFloorGeometry(
     { size: 3, floor, tints },
     { cellX: 8, cellY: 8 },
@@ -24,11 +25,18 @@ const build = (floor: RoadCellSurface[], tints: PlazaTint[]) =>
 describe('floor of a square', () => {
   it('gives one geometry per surface, however many tints it holds', () => {
     const geometry = build(
-      plazaFloor(3, 'earth').map((_, i) => SURFACES[i % 4]!),
+      plazaFloor(3, 'earth').map((_, i) => SURFACES[i % 5]!),
       plazaTints(3).map((_, i) => PLAZA_TINTS[Math.floor(i / 4) % PLAZA_TINTS.length]!),
     );
     expect([...geometry.keys()].sort()).toEqual([...SURFACES].sort());
     for (const data of geometry.values()) expect(data.colors!.length / 4).toBe(data.positions!.length / 3);
+  });
+
+  it('leaves the ground of the village bare under natural grass, and lays tinted grass', () => {
+    const tints = plazaTints(3);
+    expect(build(plazaFloor(3, 'grass'), tints).size).toBe(0);
+    tints[0] = 'plum';
+    expect([...build(plazaFloor(3, 'grass'), tints).keys()]).toEqual(['grass']);
   });
 
   it.each(SURFACES)('keeps the edge of a drawing on %s: no triangle spans two tints or leaves its tile', (surface) => {

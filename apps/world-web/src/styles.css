@@ -3322,3 +3322,12 @@ button {
     transition: none;
   }
 }
+.accessory-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  white-space: nowrap;
+}
+.accessory-cost + .accessory-cost {
+  margin-left: 0.6em;
+}
