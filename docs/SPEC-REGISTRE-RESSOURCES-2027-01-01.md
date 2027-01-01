@@ -15,7 +15,8 @@ Pour chaque ressource d'un village, on sait dire d'où elle vient et où elle es
 | **Validé** | Un point d'écriture unique, un journal, un détenteur typé (village ou Oracle), un contrôle de l'écart (ticket 18, feuille de route). |
 | **Validé** | Fini quand l'écart est nul sur l'alpha pendant deux semaines. Les nᵒ 17, 19 et 20 se développent pendant ce temps et se livrent ensuite (Tristan, 26 décembre). |
 | **Proposé** | Tout le reste de cette page : conception, lots, conservation de 35 jours, mesures. Ce sont des choix techniques, appliqués sauf avis contraire. |
-| **Ouvert** | Deux questions, au §9. La règle du §5.5 est une règle de travail : l'accord de Tristan sur cette page la valide. |
+| **Validé** | Les deux règles du §9, en cas d'écart (Tristan, 1er janvier 2027). |
+| **Ouvert** | La règle du §5.5 est une règle de travail : l'accord de Tristan pour fusionner cette page la valide. |
 | **Hors scope** | §10. |
 
 Aucune règle de jeu ne change : ni coût, ni production, ni remboursement.
@@ -288,11 +289,11 @@ Avec environ 230 octets par ligne, index compris : 2 Mo par jour pour huit villa
 
 **Ce que les suivants y trouvent** : le nᵒ 17 son motif de migration ; le nᵒ 19 un mouvement de repas par jour et par village, avec son propre motif si les repas manuels restent ; le nᵒ 20 le détenteur `oracle`, avec deux mouvements de même source (village, puis réserve, dans l'ordre des verrous) ; le nᵒ 117 une seule fonction où plafonner les crédits.
 
-## 9. À trancher par Tristan
+## 9. En cas d'écart : décidé par Tristan le 1er janvier 2027
 
-**1. Si un écart apparaît pendant les deux semaines, repartent-elles de zéro ?** Recommandation : **oui**, dès que le correctif est livré, même pour un petit écart. Sinon « nul pendant deux semaines » ne veut plus rien dire, et l'équilibrage s'appuierait sur des comptes douteux. Une alpha livrée entre-temps sans écart ne relance rien.
+**1. Si un écart apparaît pendant les deux semaines, repartent-elles de zéro ?** **Oui**, dès que le correctif est livré, même pour un petit écart. Sinon « nul pendant deux semaines » ne veut plus rien dire, et l'équilibrage s'appuierait sur des comptes douteux. Une alpha livrée entre-temps sans écart ne relance rien.
 
-**2. Si cet écart a changé le stock d'un joueur, que fait-on ?** Recommandation : **rendre ce qui a été perdu, laisser ce qui a été reçu en trop.** Le joueur n'y est pour rien. La restitution est une réparation (`ops-repair`), faite avec l'accord de Tristan. Sans réponse, le stock reste tel quel.
+**2. Si cet écart a changé le stock d'un joueur, que fait-on ?** **On rend ce qui a été perdu, on laisse ce qui a été reçu en trop.** Le joueur n'y est pour rien. La restitution est une réparation (`ops-repair`), faite avec l'accord de Tristan.
 
 ## 10. Hors scope
 
