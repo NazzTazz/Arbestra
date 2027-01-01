@@ -1,13 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import {
-  ROAD_ACCESSORY_PRICES,
+  ACCESSORY_RESOURCES,
   RoadAccessorySlots,
   allBuildingAccesses,
   joinedFamily,
   pathPassageIntersectsBox,
   quarterCell,
   quarterKey,
+  roadAccessoriesPrice,
   roadAccessoryCentre,
   roadAccessoryQuarters,
   roadAccessoryReach,
@@ -325,15 +326,14 @@ async function prepare(
   if (skipped.length) result.skipped = skipped;
   if (from) return { result: { ...result, moved: 1 }, remove: [from], insert };
   result.placed = insert.length;
-  for (const item of insert) {
-    result.stone += ROAD_ACCESSORY_PRICES[item.accessory].stone;
-    result.wood += ROAD_ACCESSORY_PRICES[item.accessory].wood;
+  // One gesture places one kind.
+  Object.assign(result, roadAccessoriesPrice(insert[0]!.accessory, insert.length));
+  for (const code of ACCESSORY_RESOURCES) {
+    const due = result[code] ?? 0;
+    if (!due) continue;
+    const stock = await projectVillageResource(tx, worldId, villageId, code, economy.through);
+    if (stock.amount < due) throw new HttpError(409, 'INSUFFICIENT_RESOURCES', 'Ressources insuffisantes.');
   }
-  for (const code of ['stone', 'wood'] as const)
-    if (result[code]) {
-      const stock = await projectVillageResource(tx, worldId, villageId, code, economy.through);
-      if (stock.amount < result[code]) throw new HttpError(409, 'INSUFFICIENT_RESOURCES', 'Ressources insuffisantes.');
-    }
   return { result, remove: [], insert };
 }
 
@@ -411,8 +411,11 @@ function canonical(request: RoadAccessoriesRequest) {
   if (request.action === 'remove') return { action: request.action, quarters: request.quarters.map(quarter) };
   const { action, accessory }: { action: string; accessory: RoadAccessoryKind } = request;
   if (request.action === 'move') return { action, accessory, from: quarter(request.from), to: place(request.to) };
-  const { stone, wood } = request.expectedQuote;
-  return { action, accessory, places: request.places.map(place), expectedQuote: { stone, wood } };
+  const quote = request.expectedQuote,
+    expectedQuote = Object.fromEntries(
+      ACCESSORY_RESOURCES.flatMap((code) => (quote[code] === undefined ? [] : [[code, quote[code]]])),
+    );
+  return { action, accessory, places: request.places.map(place), expectedQuote };
 }
 
 /** Test seams: `afterWrites` runs after the accessories and the debit are written, before the
@@ -482,12 +485,12 @@ export async function roadAccessoriesCommandV2(
     // Never more than what the player saw; less when places are skipped.
     if (
       request.action === 'place' &&
-      (result.stone > request.expectedQuote.stone || result.wood > request.expectedQuote.wood)
+      ACCESSORY_RESOURCES.some((code) => (result[code] ?? 0) > (request.expectedQuote[code] ?? 0))
     )
       throw new HttpError(409, 'QUOTE_CHANGED', 'Le prix a changé. Aucun accessoire posé.');
-    const costs = (['stone', 'wood'] as const)
-      .filter((code) => result[code] > 0)
-      .map((code) => ({ resourceCode: code, amount: result[code] }));
+    const costs = ACCESSORY_RESOURCES.map((code) => ({ resourceCode: code, amount: result[code] ?? 0 })).filter(
+      (cost) => cost.amount > 0,
+    );
     if (costs.length) await debit(tx, worldId, villageId, costs, economy.through);
     await write(tx, village, prepared, economy.through);
     await roadAccessoriesTestHooks.afterWrites?.(tx);

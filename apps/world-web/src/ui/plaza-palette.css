@@ -1,0 +1,196 @@
+/* The workshop of the squares keeps the catalogue of « Constructions »; only what it adds is here. */
+.construction-showroom.plaza-showroom {
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #91b8e8b8 transparent;
+}
+/* Without a block between the modes and the cards. */
+.construction-showroom.is-wide {
+  left: 158px;
+}
+.plaza-showroom .showroom-model {
+  flex-basis: 136px;
+  grid-template-columns: 96px 36px;
+}
+.plaza-showroom .showroom-model strong {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.plaza-showroom .showroom-model .resource-costs {
+  font-size: 0.74rem;
+}
+.plaza-sizes {
+  display: grid;
+  grid-template: repeat(4, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  min-height: 0;
+}
+.command-palette .plaza-sizes button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--hud-border);
+  border-radius: 5px;
+  background: #284469;
+  color: #edf4ff;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.command-palette .plaza-sizes button[aria-pressed='true'] {
+  border-color: #b7d6ff;
+  background: #4c78b2;
+}
+.plaza-tints {
+  display: grid;
+  grid-template: repeat(4, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  min-height: 0;
+  padding: 2px;
+}
+.command-palette .plaza-tints button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--hud-border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.command-palette .plaza-tints button[aria-pressed='true'] {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.plaza-grass {
+  width: 110px;
+  fill: #5f7f49;
+  filter: drop-shadow(0 7px 5px #26344750);
+}
+.plaza-grass .is-blade {
+  fill: none;
+  stroke: #87a866;
+  stroke-width: 1.5;
+}
+.plaza-plan {
+  max-width: 168px;
+  height: 98px;
+  border-radius: 4px;
+  filter: drop-shadow(0 5px 4px #26344750);
+}
+.plaza-plan .is-green {
+  fill: #426b2c;
+}
+.plaza-plan .is-bench {
+  fill: #6b4526;
+}
+.plaza-plan .is-brazier {
+  fill: #f08a2c;
+}
+.plaza-plan .is-well,
+.plaza-plan .is-fountain {
+  fill: #3f7f9f;
+}
+.plaza-plan .is-oracle_statue {
+  fill: #b9b5aa;
+}
+.plaza-plan .is-empty {
+  fill: #7fc4ff;
+}
+.plaza-showroom .showroom-model:not(:has(.resource-costs)) {
+  flex-basis: 130px;
+  grid-template-columns: 130px;
+}
+.plaza-models.plaza-showroom .showroom-model {
+  flex-basis: 172px;
+  grid-template-columns: 172px;
+}
+/* The row of the tabs stays without them: it holds what to do and what to show. */
+.plaza-row {
+  align-items: center;
+  gap: 8px;
+  color: #edf4ff;
+  font-size: 0.82rem;
+}
+.plaza-row > nav {
+  align-self: stretch;
+  display: flex;
+  gap: 22px;
+  margin-right: 14px;
+}
+.plaza-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plaza-row .is-closed {
+  color: #ffb3a8;
+}
+.plaza-row .plaza-action {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid var(--hud-border);
+  border-radius: 4px;
+  background: #284469;
+  color: #edf4ff;
+}
+.plaza-row .plaza-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.plaza-row .plaza-action[aria-pressed='true'] {
+  border-color: #b7d6ff;
+  background: #4c78b2;
+}
+.plaza-bill {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  box-sizing: border-box;
+  min-width: 232px;
+  max-width: calc(100% - 24px);
+  border: 1px solid var(--hud-border);
+  border-radius: 8px;
+  background: #14243af0;
+  color: #edf4ff;
+  font-size: 0.8rem;
+}
+.plaza-bill > button,
+.plaza-bill li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.plaza-bill > button {
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.plaza-bill ul {
+  margin: 0;
+  padding: 7px 12px 9px;
+  border-top: 1px solid var(--hud-border);
+  list-style: none;
+}
+.plaza-bill li {
+  padding: 2px 0;
+}
+.plaza-bill .resource-costs {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  white-space: nowrap;
+}
+@media (max-width: 580px) {
+  .construction-showroom.is-wide {
+    left: 110px;
+  }
+}

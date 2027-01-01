@@ -4,8 +4,9 @@ interface Gltf {
   materials: Array<{
     name?: string;
     pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: { index: number } };
+    normalTexture?: { index: number };
   }>;
-  textures?: Array<{ source: number }>;
+  textures?: Array<{ source?: number; extensions?: { EXT_texture_webp?: { source: number } } }>;
   images?: Array<{ bufferView: number; mimeType: string }>;
   accessors: Array<{ bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }>;
   bufferViews: Array<{ byteOffset?: number; byteLength: number; byteStride?: number }>;
@@ -25,8 +26,12 @@ const displayed = (value: number) => (value <= 0.0031308 ? value * 12.92 : 1.055
 
 /** Enough of glTF for the models of `blender-elements` (nodes at the identity, vertex colours),
  * without the general loader: the primitives of each node, in the scene's frame (X mirrored), and
- * the image of each material that has one. */
-export function readGlb(file: ArrayBuffer): { nodes: Map<string, GlbPrimitive[]>; images: Map<string, Blob> } {
+ * the image and the normal map of each material that has one. */
+export function readGlb(file: ArrayBuffer): {
+  nodes: Map<string, GlbPrimitive[]>;
+  images: Map<string, Blob>;
+  normalMaps: Map<string, Blob>;
+} {
   const view = new DataView(file);
   if (view.getUint32(0, true) !== 0x46546c67) throw new Error('Not a GLB file');
   const length = view.getUint32(12, true),
@@ -62,7 +67,15 @@ export function readGlb(file: ArrayBuffer): { nodes: Map<string, GlbPrimitive[]>
     nodes.set(
       node.name ?? String(index),
       gltf.meshes[node.mesh]!.primitives.map((primitive) => {
-        const { values: colour, size } = read(primitive.attributes.COLOR_0!),
+        const painted = primitive.attributes.COLOR_0,
+          // A model without vertex colours has those of its material alone.
+          { values: colour, size } =
+            painted === undefined
+              ? {
+                  values: new Array<number>(gltf.accessors[primitive.attributes.POSITION!]!.count * 3).fill(1),
+                  size: 3,
+                }
+              : read(painted),
           material = gltf.materials[primitive.material]!,
           tint = material.pbrMetallicRoughness?.baseColorFactor ?? [1, 1, 1],
           mirrored = (values: number[]) => values.map((value, i) => (i % 3 ? value : -value)),
@@ -82,16 +95,21 @@ export function readGlb(file: ArrayBuffer): { nodes: Map<string, GlbPrimitive[]>
       }),
     );
   }
-  const images = new Map<string, Blob>();
-  for (const material of gltf.materials) {
-    const texture = material.pbrMetallicRoughness?.baseColorTexture;
-    if (!texture) continue;
-    const image = gltf.images![gltf.textures![texture.index]!.source]!,
+  const images = new Map<string, Blob>(),
+    normalMaps = new Map<string, Blob>();
+  const keep = (into: Map<string, Blob>, name = '', texture?: { index: number }) => {
+    if (!texture) return;
+    const { source, extensions } = gltf.textures![texture.index]!,
+      image = gltf.images![(extensions?.EXT_texture_webp?.source ?? source)!]!,
       buffer = gltf.bufferViews[image.bufferView]!;
-    images.set(
-      material.name ?? '',
+    into.set(
+      name,
       new Blob([new Uint8Array(file, binary + (buffer.byteOffset ?? 0), buffer.byteLength)], { type: image.mimeType }),
     );
+  };
+  for (const { name, pbrMetallicRoughness, normalTexture } of gltf.materials) {
+    keep(images, name, pbrMetallicRoughness?.baseColorTexture);
+    keep(normalMaps, name, normalTexture);
   }
-  return { nodes, images };
+  return { nodes, images, normalMaps };
 }

@@ -15,7 +15,7 @@ L'infrastructure est aujourd'hui globalement inutilisable en jeu. La subdivision
 3. **La largeur reste nécessaire** : les routes commerciales (attelages) font **deux cases** de large. Trottoirs oui/non, et plusieurs revêtements décoratifs.
 4. **Les routes manuelles existantes en alpha sont converties** en routes centrées.
 5. **Braseros et accessoires** : soit un placement fin conservé au 1/64, soit des **points d'ancrage d'accessoires** (comme dans les Sims), des emplacements prévus pour recevoir braseros, buissons, etc. Voir §5.
-6. **Embellissements** conçus en interne avec la factory infrastructure : buisson carré, buisson sphérique, petit tonneau. Ils s'assemblent en **placettes (2 × 2)** et **places (3 × 3)**, achetables dans le HUD Infrastructure.
+6. **Embellissements** conçus en interne avec la factory infrastructure : buisson carré, buisson sphérique, petit tonneau. Ils s'assemblent en **places aux côtés impairs, de 3 × 3 à 5 × 9** (Tristan, 1er janvier 2027 ; remplace les placettes 2 × 2), achetables dans le HUD Infrastructure.
 7. **À terme**, les joueurs assembleront leurs places : taille, revêtement, points d'ancrage, accessoires posés sur ces points.
 8. **Effet** : décoratif dans l'immédiat, puis bonheur.
 9. **Prix** : fixe et abordable.
@@ -23,7 +23,7 @@ L'infrastructure est aujourd'hui globalement inutilisable en jeu. La subdivision
 11. **Éléments modulaires** (28 décembre) : fontaine, statue, buissons, braseros restent des éléments séparés. Aucun n'en contient un autre : la fontaine n'apporte pas ses braseros.
 12. **Partage** (30 octobre, précisé le 28 décembre) : un joueur propose sa place aux autres. Chacun peut la poser **telle quelle** ou en **dériver une nouvelle**.
 13. **Passage garanti par les ancrages** (28 décembre) : un ancrage **central** reçoit un grand élément (fontaine, statue), des ancrages **périphériques** ne reçoivent que des petits (buisson, brasero). Chaque ancrage a une emprise maximale. Voir §6.2.
-14. **Bande de plantation** (29 décembre) : le pourtour d'une place 3 × 3 est découpé en quarts de case, pour composer des haies continues. La case du milieu de chaque côté reste toujours libre. Voir §6.2.
+14. **Bande de plantation** (29 décembre) : le pourtour d'une place est découpé en quarts de case, pour composer des haies continues. La case du milieu de chaque côté est une entrée, que l'auteur peut fermer depuis le 1er janvier 2027. Voir §6.2.
 
 ## 3. Existant (lecture du code, 30 octobre)
 
@@ -140,7 +140,7 @@ Le refus `OUTSIDE_INFRASTRUCTURE_REACH` (« Hors du périmètre historique du vi
 
 - **Livré, à valider** : haie, buisson rond, bac bas, bac haut, banc et brasero, dans la famille « Accessoires ». Emplacements, commande et limites : §5.3.
 - **Banc, validé le 31 décembre** : face à la route ou dos à elle (jardin, place), **jamais perpendiculaire**.
-- **Prix, validés le 31 décembre** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, banc 3 bois, brasero 2 pierres et 1 bois. Retrait par l'outil Détruire ou la touche Suppr, sans remboursement.
+- **Prix, validés le 31 décembre** : haie 1 bois, buisson rond 1 bois, bac bas 2 pierres, bac haut 4 pierres, brasero 2 pierres et 1 bois. **Fixés le 1er janvier 2027** : banc 1 pierre taillée et 2 bois d’œuvre (au lieu de 3 bois), puits 10 pierres taillées et 4 bois d’œuvre, fontaine 50 pierres taillées. Retrait par l'outil Détruire ou la touche Suppr, sans remboursement.
 - **Ouvert** : où poser puits (0,48 case) et fontaine (0,98 case) hors d'une place ; ils dépassent un emplacement.
 
 ### 5.1 Livré en S4a, serveur et contrats (30 octobre) — remplacé par le §5.3
@@ -201,8 +201,13 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 ### 6.1 Une place est une recette
 
 - **Validé** : une place est un assemblage d'éléments de base, partageable (décisions 7, 11 et 12).
-- **Validé le 31 décembre** : elle est décrite par une **taille** (2 × 2 ou 3 × 3), un **sol peint** carreau par carreau (un quart de case ; terre, cailloux, pavés ou dalles) et la liste de ses **ancrages** : place, taille, et l'accessoire posé dessus, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
+- **Validé le 31 décembre** : elle est décrite par une **taille** (`width` × `depth`, en cases), un **sol peint** carreau par carreau (un quart de case ; terre, cailloux, pavés ou dalles) et la liste de ses **ancrages** : place, taille, et l'accessoire posé dessus, tourné de combien de quarts de tour. Jamais de fichier 3D : tous les modèles viennent du jeu.
 - **Demandé par Tristan le 1er janvier 2027** : chaque carreau reçoit aussi une **teinte légère**, pour dessiner sur le sol presque en pixel art. Peu de teintes, jamais de couleur franche : la matière reste reconnaissable. **Proposé, à l'essai** : huit teintes (naturel, clair, sombre, ocre, brique, mousse, ardoise, prune), les mêmes sur les quatre sols ; un pinceau « Teinte » séparé du pinceau « Sol » ; aucune pierre à cheval sur deux teintes, pour des dessins nets ; une teinte ne coûte rien. La recette porte le nom de la teinte (`tints`), le client choisit sa couleur (`plaza-floor.ts`).
+- **Tailles, décidées par Tristan le 1er janvier 2027** : côtés **impairs uniquement**, **5 × 9 au maximum**. Sept formats : 3 × 3, 3 × 5, 3 × 7, 3 × 9, 5 × 5, 5 × 7 et 5 × 9. Un côté impair a toujours une case au milieu, celle de l'entrée. **Proposé** : 3 cases au minimum ; le grand côté est toujours dessiné dans le même sens, la place se tourne à la pose ; une seule entrée par côté, même sur 9 cases.
+- **Demandé par Tristan le 1er janvier 2027** : l'atelier reprend le catalogue du mode « Constructions », avec son rail, ses onglets et ses fiches, au lieu d'une interface à part (`ui/PlazaPalette.tsx`, monté pour l'instant par l'essai). Trois pages, à sa demande : **Sol** (les huit teintes à gauche des fiches, et l'herbe parmi les sols), **Éléments** (Végétation et Mobilier seulement), **Modèles**. **Proposé, à l'essai** : Détruire est un bouton de la rangée, ou la touche Suppr ; les emplacements vides ne se posent plus à la main (le format les garde) ; l'herbe naturelle ne dessine rien et laisse voir le terrain ; « Annuler » revient d'un trait entier. La rangée des onglets reste affichée partout et porte l'aide et les bascules ; sous elle, la barre du jeu (ressources, habitants, grimoire).
+- **Demandé par Tristan le 1er janvier 2027** : avant la pose, l'accessoire se voit en transparence, tourné comme il sera posé (R le tourne), rouge là où il ne tient pas ou ferme le passage ; le banc passe à 65 % de sa taille, pour deux villageois assis (assise à 0,2 unité, dossier à 0,44). Il occupe toujours une demi-case.
+- **Statue de l'Oracle, décidé par Tristan le 1er janvier 2027** : l'**hôtel de ville 2** permet de la poser. Un village en a **deux au maximum** : une dans la « **place de l'Oracle** », modèle de place à part, **un seul exemplaire par village**, que Tristan dessinera ; et **une statue supplémentaire**, ailleurs. Prix : 1 000 pierres taillées. Modèle livré (`oracle_statue`, 2 unités de haut, une demi-case au sol), posable dans l'atelier. **Proposé** : la règle se lit sur le niveau actuel de l'hôtel de ville, donc un village déjà au niveau 2 y a droit aussitôt ; retirer une statue libère sa place, sans remboursement ; la statue de la place de l'Oracle est comptée dans la facture de la place, au même prix. Le serveur vérifie le niveau et les deux limites.
+- **Idée de Tristan, 1er janvier 2027, à spécifier** : Astronomie 1 offrirait une autre statue, gagnée au lieu d'être achetée. **Ouvert** : laquelle, combien par village, et ce que reçoivent les villages qui ont déjà franchi cette étape.
 - **Proposé** : les places du catalogue interne (S5) utilisent ce même format dès le départ. L'éditeur des joueurs n'aura alors aucune donnée à convertir.
 - **Éléments** (conception interne, factory) : fontaine, buisson carré, buisson sphérique, petit tonneau, puis le brasero existant. **Ajoutés le 31 décembre à la demande de Tristan, à valider** : petit banc, puits, bacs à fleurs bas (pierre) et hauts (hors-sol, bois). Les bacs se raccordent entre eux comme les haies : carré seul, rectangle à la suite, angle droit déduit, pièce d'angle arrondie au choix. Ils sont décoratifs, rendus par instances, sans entité persistante individuelle hors de leur ancrage.
 
@@ -212,15 +217,15 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 
 - Un ancrage couvre 1, 2 ou 4 carreaux de côté (un quart de case, une demi-case, une case). Il n'en chevauche pas un autre et reste dans la place.
 - La taille de l'accessoire décide des ancrages qui l'acceptent : la fontaine (0,98 case) demande un grand ancrage, une haie ou un brasero un petit.
-- Les quatre carreaux du milieu de chaque côté (une case de large) sont les **quatre entrées** ; aucun ancrage ne s'y pose.
+- Les quatre carreaux du milieu de chaque côté (une case de large) sont les **quatre entrées**. **Modifié le 1er janvier 2027 à la demande de Tristan** : l'auteur peut en fermer, pour faire un **parc à une seule entrée**. Un ancrage au milieu d'une entrée la ferme ; sur son bord, il la rétrécit seulement.
 - Une route se raccorde aux entrées : l'aperçu de pose doit les montrer.
 - **Proposé** : poser un accessoire dans le vide crée son ancrage.
 
 **Le passage est vérifié, puis montré.** Les ancrages étant libres, une place peut se fermer :
 
-- les quatre entrées doivent rester reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
+- il reste **au moins une entrée**, et toutes celles qui restent ouvertes sont reliées entre elles. Un ancrage vide compte comme plein : le remplir plus tard ne ferme donc jamais une place ;
 - **validé** : l'accessoire qui ferme le passage devient **rouge**, comme une démolition. C'est le premier, dans l'ordre de pose, qui coupe les entrées ;
-- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place, courbées dès qu'un ancrage est sur leur chemin. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
+- **validé** : des villageois se promènent dans l'atelier, et leurs **trajets sont dessinés en direct** : deux lignes droites qui traversent la place et, **depuis le 1er janvier 2027 à sa demande**, quatre virages entre entrées voisines, courbées dès qu'un ancrage est sur leur chemin. Une entrée fermée n'a pas de trajet. Quand les deux côtés d'un obstacle se valent, chacun passe **à sa droite** : une place symétrique a des trajets symétriques ;
 - **proposé** : l'atelier laisse dessiner une place fermée, avec ses accessoires en rouge, mais le serveur refuse de l'enregistrer ou de la poser.
 
 ### 6.2 bis Atelier des places
@@ -252,9 +257,12 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 
 ### 6.4 Achat et effet
 
-- **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable (montants **ouverts**, O5), au moins égal à celui de la surface de route équivalente.
-- **Proposé** : le prix est la somme du sol et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
-- **Effet** : aucun dans cette tranche. Le bonheur viendra plus tard.
+- **Achat** : HUD Infrastructure, famille Places ; placement à la case avec rotation R ; prix abordable, au moins égal à celui de la surface de route équivalente.
+- **Validé** : le prix est la somme du sol et des éléments. Il est fixe pour une recette donnée (décision 9) et le même pour tous, auteur compris.
+- **Facture** (demande de Tristan, 1er janvier 2027) : l'atelier affiche le prix ligne par ligne et le total (`plazaBill`). **Prix du sol, validé par Tristan le 1er janvier 2027** : le barème des routes, 4 pierres par case pavée, compté au carreau et arrondi une fois pour toute la place ; herbe, terre et gravats gratuits.
+- **Effet** : aucun dans cette tranche. La bonne humeur viendra plus tard ([ticket 101](https://github.com/NazzTazz/Arbestra/issues/101)).
+- **Vie de la place** (demande de Tristan, 1er janvier 2027) : les villageois y flânent, s'arrêtent devant l'eau et s'assoient sur les bancs, deux par banc. Certains ne font que traverser. Un banc dont l'avant est bouché ne sert à personne.
+- **Lien prévu avec la bonne humeur** : `plazaAmenities(recette)` donne les assises accessibles, la surface où marcher et le nombre de chaque élément. Le serveur la lira depuis la recette. Ce qu'une place rapporte reste **ouvert**, et ne dépendra jamais des villageois vus à l'écran : ils sont de l'affichage.
 
 ### 6.5 Ce qui se fait maintenant, ce qui vient après
 

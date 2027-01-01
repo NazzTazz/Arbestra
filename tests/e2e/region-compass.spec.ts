@@ -16,12 +16,17 @@ test('la boussole suit la caméra et se retourne au grand équateur', async ({ p
   const canvas = await openVillage(page),
     compass = page.getByTestId('region-compass');
   await expect(compass).toBeHidden();
+  const distance = () => canvas.evaluate((element) => (JSON.parse(element.dataset.camera ?? '[]') as number[])[2] ?? 0),
+    near = await distance();
   await showView(canvas, 'region');
   await expect(compass).toBeVisible();
   await expect(compass).not.toContainText('équateur');
   await page.screenshot({ path: info.outputPath('arrivee.png') });
 
-  const radius = await canvas.evaluate((element) => (JSON.parse(element.dataset.camera ?? '[]') as number[])[2]!);
+  // The page says where its camera is a little after it changes view: sent back too early, the distance
+  // of the village would lead to the village again (#205).
+  await expect.poll(distance).toBeGreaterThan(near);
+  const radius = await distance();
   const look = (cellY: number, alpha: number) =>
     canvas.evaluate((element, detail) => element.dispatchEvent(new CustomEvent('terrain-camera', { detail })), {
       cellX: 1024,

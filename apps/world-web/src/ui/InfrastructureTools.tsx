@@ -25,6 +25,8 @@ import { subPointCell } from './demolition-selection';
 import { inRoadCellCore } from './road-cell-line';
 import { RoadCellGesture, skippedLabel } from './road-cell-gesture';
 import { RoadAccessoryTool } from './road-accessory-tool';
+import { AccessoryCosts } from './AccessoryCosts';
+import { ROAD_ACCESSORY_CATALOG } from './accessory-catalog';
 import './harvest-feedback.css';
 /** Road cells commands of the V2 village session; null while V2 is not ready. */
 export interface RoadCellsApi {
@@ -48,19 +50,6 @@ const costLabel = (surface: Surface, sidewalks: boolean) => {
   const stone = surfaceCost(surface) + (sidewalks ? 2 : 0);
   return stone ? `◆ ${stone} / case` : 'Gratuit';
 };
-const accessories: ReadonlyArray<[RoadAccessoryKind, string]> = [
-  ['brazier', 'Brasero'],
-  ['bush-cube', 'Haie'],
-  ['bush-quarter', 'Haie arrondie'],
-  ['bush-round', 'Buisson rond'],
-  ['planter-low', 'Bac bas'],
-  ['planter-low-quarter', 'Bac bas arrondi'],
-  ['planter-high', 'Bac haut'],
-  ['planter-high-quarter', 'Bac haut arrondi'],
-  ['bench', 'Banc'],
-];
-const amounts = ({ stone, wood }: { stone: number; wood: number }, sign = '') =>
-  [stone && `${sign}◆ ${stone}`, wood && `${sign}▰ ${wood}`].filter(Boolean).join(' · ');
 export function InfrastructureTools({
   state,
   scene,
@@ -334,7 +323,7 @@ export function InfrastructureTools({
               </button>
             ))
           : // Accessories are removed with the Détruire tool (Tristan, 31 October).
-            accessories.map(([kind, name]) => (
+            ROAD_ACCESSORY_CATALOG.map(([kind, name]) => (
               <button
                 type="button"
                 className="showroom-model"
@@ -347,7 +336,9 @@ export function InfrastructureTools({
               >
                 <strong>{name}</strong>
                 <InfrastructureThumbnail code={kind} />
-                <span className="resource-costs">{amounts(ROAD_ACCESSORY_PRICES[kind])}</span>
+                <span className="resource-costs">
+                  <AccessoryCosts costs={ROAD_ACCESSORY_PRICES[kind]} />
+                </span>
               </button>
             ))}
         {import.meta.env.DEV && state.factoryEnabled && (
@@ -405,9 +396,7 @@ export function InfrastructureTools({
             ? roadQuote
               ? '−' + roadQuote.stone.toLocaleString('fr-FR')
               : ''
-            : accessoryQuote
-              ? amounts(accessoryQuote, '−')
-              : ''}
+            : accessoryQuote && <AccessoryCosts costs={accessoryQuote} sign="−" />}
         </span>
       </div>
       {active && family === 'Voirie' && (

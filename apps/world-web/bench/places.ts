@@ -20,9 +20,10 @@ import {
   type AbstractMesh,
   type AssetContainer,
   type Material,
-  type ParticleSystem,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
+import { createElement, Fragment } from 'react';
+import { createRoot } from 'react-dom/client';
 import {
   plazaAnchorPosition,
   plazaAnchorTiles,
@@ -31,13 +32,16 @@ import {
   plazaEntrances,
   plazaFloor,
   plazaJoinedPieces,
+  plazaOpenEntrances,
   plazaRecipeRefusal,
   plazaRoutes,
-  plazaSide,
+  plazaColumns,
+  plazaRows,
   plazaTints,
   PLAZA_ELEMENT_WIDTHS,
+  PLAZA_SIZES,
+  PLAZA_SURFACES,
   PLAZA_TILES_PER_CELL,
-  PLAZA_TINTS,
   type PlazaAnchor,
   type PlazaAnchorSpan,
   type PlazaElementKind,
@@ -45,25 +49,33 @@ import {
   type PlazaPoint,
   type PlazaRecipe,
   type PlazaSize,
+  type PlazaSurface,
   type PlazaTint,
-  type RoadCellSurface,
+  type VillageState,
 } from '@arbestra/contracts';
+import { PARVIS, PARVIS_FLOOR } from './parvis';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
+import { OracleStatues } from '../src/scene/oracle-statue';
 import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
-import { VillageBraziers } from '../src/scene/village-braziers';
+import { PlazaStroller, plazaPlace } from '../src/scene/plaza-stroll';
+import { skyLight } from '../src/scene/sky-light';
+import { brazierMasonry, VillageBraziers } from '../src/scene/village-braziers';
 import { buildWorkerPresentation } from '../src/scene/worker-figure';
-import { newPose, walkPose } from '../src/scene/worker-gestures';
 import { CELL_UNITS, WorldSpace } from '../src/scene/world-space';
+import '../src/styles.css';
+import { Hud } from '../src/ui/Hud';
+import { PLAZA_TINT_NAMES, PlazaPalette, type PlazaMode, type PlazaTool, type PlazaView } from '../src/ui/PlazaPalette';
 import { accessoryKit } from './kit-accessoires';
 
 const FILES = import.meta.glob<string>('./assets/accessoires/*.glb', { query: '?url', import: 'default', eager: true });
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = element<HTMLCanvasElement>('vue'),
-  status = element<HTMLParagraphElement>('etat'),
-  layer = element<HTMLInputElement>('calque'),
-  routesShown = element<HTMLInputElement>('trajets'),
-  night = element<HTMLInputElement>('nuit');
+  hud = createRoot(element('atelier'));
+let view: PlazaView = { night: false, routes: true, anchors: false },
+  mode: PlazaMode = 'floor',
+  tool: PlazaTool = { kind: 'floor', surface: 'stone-1' },
+  message = 'Chargement…';
 const TILE = CELL_UNITS / PLAZA_TILES_PER_CELL,
   FLOOR = 0.03;
 
@@ -72,8 +84,8 @@ const engine = new Engine(canvas, true),
 const camera = new ArcRotateCamera('atelier', -Math.PI / 2 + 0.6, 0.75, 14, new Vector3(0, 0, 0), scene);
 // The left button belongs to the tools; the right one turns around the square.
 camera.attachControl(true, true, -1);
-// The panel covers the left of the view.
-camera.targetScreenOffset.x = window.innerWidth > 700 ? 1.6 : 0;
+// The catalogue covers the bottom of the view.
+camera.targetScreenOffset.y = camera.radius * 0.13;
 camera.lowerRadiusLimit = 4;
 camera.upperRadiusLimit = 40;
 camera.upperBetaLimit = 1.45;
@@ -82,8 +94,6 @@ camera.wheelDeltaPercentage = 0.02;
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 const daylight = new HemisphericLight('jour', new Vector3(-0.35, 1, -0.25), scene),
   sun = new DirectionalLight('soleil', new Vector3(-0.62, -1, 0.42), scene);
-daylight.diffuse = new Color3(0.92, 0.94, 0.79);
-daylight.groundColor = new Color3(0.18, 0.22, 0.14);
 sun.diffuse = new Color3(1, 0.82, 0.58);
 const plain = (name: string, colour: string, alpha = 1) => {
   const material = new StandardMaterial(name, scene);
@@ -100,8 +110,8 @@ const mark = (name: string, colour: string, alpha: number) => {
   return material;
 };
 const ground = MeshBuilder.CreateGround('sol', { width: 200, height: 200 }, scene);
-ground.material = plain('herbe', '#526d40');
-ground.position.y = -0.03;
+const meadow = plain('herbe', '#526d40');
+ground.material = meadow;
 const marks = {
   anchor: mark('ancrage', '#7fc4ff', 0.45),
   closed: mark('ancrage-ferme', '#ff4a3a', 0.6),
@@ -111,6 +121,8 @@ const marks = {
 };
 
 const { asInGame, splash, jet } = accessoryKit(scene);
+/** The model of the game, loaded with the page here. */
+const statues = new OracleStatues(scene);
 const shapes = new Map<string, { node: string; parts: Mesh[] }>();
 let fountainMarks: TransformNode[] = [];
 /** A shape with two materials comes as one mesh per material (`_primitive0`, `_primitive1`);
@@ -161,47 +173,74 @@ const standing = (kind: PlazaElementKind, column: number, row: number, quarterTu
   span: plazaElementSpan(kind),
   element: { kind, quarterTurns },
 });
-/** A hedge in each corner, then what the size allows. */
+/** The four corners: quarter turns of a round piece there, and the way to the inside. */
+function corners(size: PlazaSize) {
+  const column = plazaColumns(size) - 1,
+    row = plazaRows(size) - 1;
+  return [
+    { turns: 0, column, row, dx: -1, dy: -1 },
+    { turns: 1, column: 0, row, dx: 1, dy: -1 },
+    { turns: 2, column: 0, row: 0, dx: 1, dy: 1 },
+    { turns: 3, column, row: 0, dx: -1, dy: 1 },
+  ];
+}
+/** A hedge all around but for the entrances, a fire in each corner and fountains along the middle. */
 function trial(size: PlazaSize): PlazaRecipe {
-  const last = plazaSide(size) - 1,
-    result = blank(size);
-  for (const [turns, column, row] of [
-    [0, last, last],
-    [1, 0, last],
-    [2, 0, 0],
-    [3, last, 0],
-  ] as const) {
+  const result = blank(size),
+    [columns, rows] = [plazaColumns(size), plazaRows(size)];
+  for (const { turns, column, row, dx, dy } of corners(size)) {
     result.anchors.push(standing('bush-quarter', column, row, turns));
-    const dx = column ? -1 : 1,
-      dy = row ? -1 : 1;
-    for (let i = 1; i <= (size === 3 ? 3 : 1); i++)
-      result.anchors.push(standing('bush-cube', column + dx * i, row), standing('bush-cube', column, row + dy * i));
-    if (size === 3) result.anchors.push(standing('brazier', column + dx * 2, row + dy * 2));
+    for (let i = 1; i < columns / 2 - 2; i++) result.anchors.push(standing('bush-cube', column + dx * i, row));
+    for (let i = 1; i < rows / 2 - 2; i++) result.anchors.push(standing('bush-cube', column, row + dy * i));
+    result.anchors.push(standing('brazier', column + dx * 2, row + dy * 2));
   }
-  if (size === 3) result.anchors.push(standing('fountain', 4, 4));
-  else result.anchors.push({ column: 3, row: 3, span: 2, element: { kind: 'brazier', quarterTurns: 0 } });
+  for (const cells of size.width > 5 ? [-2, 0, 2] : [0])
+    result.anchors.push(standing('fountain', columns / 2 - 2 + cells * PLAZA_TILES_PER_CELL, rows / 2 - 2));
   return result;
 }
 
-/** Benches facing a well, planters of both profiles with their square and round corners. */
-function flowered(): PlazaRecipe {
-  const result = blank(3);
-  for (const [turns, column, row, low] of [
-    [0, 11, 11, true],
-    [1, 0, 11, false],
-    [2, 0, 0, true],
-    [3, 11, 0, false],
-  ] as const) {
-    const dx = column ? -1 : 1,
-      dy = row ? -1 : 1,
-      kind = low ? 'planter-low' : 'planter-high';
+/** Benches around a well, planters of both profiles with their square and round corners. */
+function flowered(size: PlazaSize): PlazaRecipe {
+  const result = blank(size),
+    [columns, rows] = [plazaColumns(size), plazaRows(size)];
+  for (const { turns, column, row, dx, dy } of corners(size)) {
+    const kind = turns % 2 ? 'planter-high' : 'planter-low';
     result.anchors.push(standing(turns < 2 ? `${kind}-quarter` : kind, column, row, turns));
-    for (let i = 1; i <= 3; i++)
-      result.anchors.push(standing(kind, column + dx * i, row), standing(kind, column, row + dy * i));
+    for (let i = 1; i < columns / 2 - 2; i++) result.anchors.push(standing(kind, column + dx * i, row));
+    for (let i = 1; i < rows / 2 - 2; i++) result.anchors.push(standing(kind, column, row + dy * i));
     // Against the planter that runs along x, looking at the middle of the square.
-    result.anchors.push(standing('bench', column ? 9 : 1, row ? 9 : 1, row ? 3 : 1));
+    for (let i = 1; i < columns / 2 - 3; i += 4)
+      result.anchors.push(standing('bench', dx > 0 ? i : column - i - 1, row ? row - 2 : 1, row ? 3 : 1));
   }
-  result.anchors.push(standing('well', 5, 5));
+  result.anchors.push(standing('well', columns / 2 - 1, rows / 2 - 1));
+  return result;
+}
+
+/** Grass behind a hedge with a single entrance, an earth path to the well, and benches along it. */
+function park(size: PlazaSize): PlazaRecipe {
+  const result = blank(size),
+    [columns, rows] = [plazaColumns(size), plazaRows(size)],
+    middle = columns / 2;
+  result.floor = result.floor.map((_, index) => {
+    const column = index % columns,
+      row = Math.floor(index / columns),
+      path = Math.abs(column + 0.5 - middle) < 1 && row < rows / 2,
+      round = Math.hypot(column + 0.5 - middle, row + 0.5 - rows / 2) < 3;
+    return path || round ? 'earth' : 'grass';
+  });
+  for (const { turns, column, row } of corners(size)) result.anchors.push(standing('bush-quarter', column, row, turns));
+  for (let column = 1; column < columns - 1; column++) {
+    if (column < middle - 2 || column >= middle + 2) result.anchors.push(standing('bush-cube', column, 0));
+    result.anchors.push(standing('bush-cube', column, rows - 1));
+  }
+  for (let row = 1; row < rows - 1; row++)
+    result.anchors.push(standing('bush-cube', 0, row), standing('bush-cube', columns - 1, row));
+  result.anchors.push(standing('well', middle - 1, rows / 2 - 1));
+  for (const column of [middle - 5, middle + 3])
+    result.anchors.push(
+      standing('bench', column, rows / 2 - 1, column < middle ? 0 : 2),
+      standing('bush-round', column + (column < middle ? 0 : 1), 2),
+    );
   return result;
 }
 
@@ -222,15 +261,50 @@ const CARROT = [
   'dddddddddddd',
 ];
 function drawn(): PlazaRecipe {
-  return { ...blank(3), tints: CARROT.toReversed().flatMap((row) => [...row].map((letter) => LETTERS[letter]!)) };
+  return {
+    ...blank(PLAZA_SIZES[0]),
+    tints: CARROT.toReversed().flatMap((row) => [...row].map((letter) => LETTERS[letter]!)),
+  };
 }
 
-let plaza = trial(3);
+/** The square drawn for the university (parvis.ts). */
+function parvis(): PlazaRecipe {
+  const surfaces: Record<string, PlazaSurface> = { '1': 'stone-1', '2': 'stone-2', '.': 'grass' };
+  return {
+    ...blank(PLAZA_SIZES[6]),
+    floor: PARVIS_FLOOR.flatMap((row) => [...row].map((letter) => surfaces[letter]!)),
+    anchors: PARVIS.flatMap(([kind, spots]) => spots.map(([column, row, turns]) => standing(kind, column, row, turns))),
+  };
+}
+/** The drawing outlives the page: this browser keeps the last one. */
+const KEPT = 'arbestra-essai-place';
+function keptDrawing(): PlazaRecipe | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT) ?? 'null') as PlazaRecipe | null,
+      refusal = kept && plazaRecipeRefusal(kept);
+    // A way still closed is part of a drawing in progress.
+    if (!kept || (refusal && refusal !== 'PASSAGE_BLOCKED')) return null;
+    // The pages compare sizes by identity.
+    const size = PLAZA_SIZES.find(({ width, depth }) => width === kept.size.width && depth === kept.size.depth)!;
+    return { ...kept, size };
+  } catch {
+    return null;
+  }
+}
+function keepDrawing(): void {
+  const text = JSON.stringify(plaza);
+  canvas.dataset.recette = text;
+  try {
+    localStorage.setItem(KEPT, text);
+  } catch {
+    // No room, or not allowed: the drawing lasts as long as the page.
+  }
+}
+let plaza = keptDrawing() ?? trial(PLAZA_SIZES[0]);
 const renderer = new InfrastructureRenderer(scene),
   fires = new VillageBraziers(scene);
-let stage = new TransformNode('place', scene),
-  overlay = new TransformNode('calques', scene),
-  drops: ParticleSystem[] = [],
+const stage = new TransformNode('place', scene);
+let overlay = new TransformNode('calques', scene),
   blocked: ReadonlySet<number> = new Set(),
   routes: PlazaPoint[][] = [];
 const reds = new Map<Material, StandardMaterial>();
@@ -244,26 +318,50 @@ const reddened = (material: Material | null) => {
 /** The floor is the roads' own, in its tints. */
 const space = new WorldSpace(32, 32, { cellX: 16, cellY: 16 }),
   floorMaterials = Object.fromEntries(
-    (['earth', 'rubble', 'stone-1', 'stone-2'] as const).map((surface) => [surface, renderer.materials[surface]!]),
-  ) as Record<RoadCellSurface, StandardMaterial>,
+    PLAZA_SURFACES.map((surface) => [surface, surface === 'grass' ? meadow : renderer.materials[surface]!]),
+  ) as Record<PlazaSurface, StandardMaterial>,
   floorColours = Object.fromEntries(
     Object.entries(floorMaterials).map(([surface, material]) => [surface, material.diffuseColor]),
-  ) as Record<RoadCellSurface, Color3>;
-let floorMeshes: Mesh[] = [];
+  ) as Record<PlazaSurface, Color3>;
+/** One band of the floor per cell of depth: a stroke redraws those it touches. */
+let floorBands: Mesh[][] = [];
+let drawnFloor: PlazaRecipe | null = null;
 let floorStale = false;
 function drawFloor(): void {
   floorStale = false;
   const started = performance.now(),
-    corner = 16 - plaza.size / 2,
-    geometry = plazaFloorGeometry(plaza, { cellX: corner, cellY: corner }, space, () => 0, false, floorColours);
-  for (const mesh of floorMeshes) mesh.dispose();
-  floorMeshes = [...geometry].map(([surface, data]) => {
-    const mesh = new Mesh(`sol-${surface}`, scene);
-    data.applyToMesh(mesh);
-    mesh.material = floorMaterials[surface];
-    mesh.isPickable = false;
-    return mesh;
+    before = drawnFloor?.size === plaza.size ? drawnFloor : null,
+    corner = { cellX: 16 - plaza.size.width / 2, cellY: 16 - plaza.size.depth / 2 },
+    perBand = plazaColumns(plaza.size) * PLAZA_TILES_PER_CELL,
+    touched = new Set<number>();
+  plaza.floor.forEach((surface, index) => {
+    if (before && before.floor[index] === surface && before.tints[index] === plaza.tints[index]) return;
+    // The row next to a band counts in the edges of its earth and its grass.
+    const row = Math.floor(index / plazaColumns(plaza.size));
+    for (const near of [row - 1, row, row + 1]) touched.add(Math.floor(near / PLAZA_TILES_PER_CELL));
   });
+  if (!before) {
+    for (const mesh of floorBands.flat()) mesh.dispose();
+    floorBands = Array.from({ length: plaza.floor.length / perBand }, () => []);
+  }
+  for (const band of touched) {
+    const old = floorBands[band];
+    if (!old) continue;
+    const from = band * PLAZA_TILES_PER_CELL,
+      geometry = plazaFloorGeometry(plaza, corner, space, () => 0, false, floorColours, {
+        from,
+        to: from + PLAZA_TILES_PER_CELL,
+      });
+    for (const mesh of old) mesh.dispose();
+    floorBands[band] = [...geometry].map(([surface, data]) => {
+      const mesh = new Mesh(`sol-${surface}`, scene);
+      data.applyToMesh(mesh);
+      mesh.material = floorMaterials[surface];
+      mesh.isPickable = false;
+      return mesh;
+    });
+  }
+  drawnFloor = plaza;
   canvas.dataset.solMs = (performance.now() - started).toFixed(1);
 }
 
@@ -281,9 +379,22 @@ function holder(anchor: PlazaAnchor, quarterTurns: number): TransformNode {
   root.scaling.z = -1;
   return root;
 }
+/** What stands on the square, by shape and place: a change only makes and removes what differs. */
+let standingNow = new Map<string, { dispose: () => void }>(),
+  standingBefore = standingNow;
+function keep(key: string, make: () => { dispose: () => void }): void {
+  const known = standingBefore.get(key);
+  standingBefore.delete(key);
+  standingNow.set(key, known ?? make());
+}
 function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean): void {
   const source = shapes.get(shape);
   if (!source) return console.warn(`Forme absente du banc : ${shape}`);
+  keep([shape, anchor.column, anchor.row, anchor.span, quarterTurns, red].join(), () =>
+    made(source, shape, anchor, quarterTurns, red),
+  );
+}
+function made(source: { parts: Mesh[] }, shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean) {
   const root = holder(anchor, quarterTurns);
   for (const part of source.parts) {
     const copy = part.clone(shape, root);
@@ -294,6 +405,14 @@ function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: bo
     copy.setEnabled(true);
     if (red) copy.material = reddened(part.material);
   }
+  return root.parent!;
+}
+/** The statue, already in the frame of the game. */
+function statue(anchor: PlazaAnchor, quarterTurns: number, paint?: (material: Material | null) => Material | null) {
+  const { root } = statues.create(quarterTurns, paint),
+    { x, y } = plazaAnchorPosition(plaza.size, anchor);
+  root.position.set(x * CELL_UNITS, FLOOR, y * CELL_UNITS);
+  return root;
 }
 const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
   // The mirrored end of a hedge is not exported by the bench yet: close enough for a trial.
@@ -301,12 +420,14 @@ const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
   'planter-low': (shape) => `bac-bas-${shape}-pres`,
   'planter-high': (shape) => `bac-haut-${shape}-pres`,
 };
+let drawnSize: PlazaSize | null = null;
 let paintedBraziers: Array<{ mesh: AbstractMesh; material: Material | null }> = [];
 function drawElements(closing: ReadonlySet<number>): void {
-  stage.dispose();
-  stage = new TransformNode('place', scene);
-  for (const system of drops) system.dispose(false);
-  drops = [];
+  const resized = drawnSize !== plaza.size;
+  drawnSize = plaza.size;
+  if (resized) for (const old of standingNow.values()) old.dispose();
+  standingBefore = resized ? new Map() : standingNow;
+  standingNow = new Map();
   const at = new Map(plaza.anchors.map((anchor, index) => [`${anchor.column}:${anchor.row}`, { anchor, index }]));
   for (const { family, shape, column, row, quarterTurns } of plazaJoinedPieces(plaza)) {
     const { anchor, index } = at.get(`${column}:${row}`)!,
@@ -331,6 +452,10 @@ function drawElements(closing: ReadonlySet<number>): void {
     if (held?.kind === 'bush-round') stand('buisson-rond-pres', anchor, held.quarterTurns, red);
     if (held?.kind === 'bench') stand('banc', anchor, held.quarterTurns, red);
     if (held?.kind === 'well') stand('puits', anchor, held.quarterTurns, red);
+    if (held?.kind === 'oracle_statue')
+      keep(['statue', anchor.column, anchor.row, anchor.span, held.quarterTurns, red].join(), () =>
+        statue(anchor, held.quarterTurns, red ? reddened : undefined),
+      );
     if (held?.kind === 'brazier' && red)
       for (const mesh of fires.meshesOf(`${anchor.column}:${anchor.row}`)) {
         paintedBraziers.push({ mesh, material: mesh.material });
@@ -339,14 +464,24 @@ function drawElements(closing: ReadonlySet<number>): void {
     if (held?.kind !== 'fountain') return;
     for (const part of ['fontaine-pierre', 'fontaine-eau-bassin', 'fontaine-eau-chute'])
       stand(part, anchor, held.quarterTurns, red);
-    for (const point of fountainMarks) {
-      const node = new TransformNode(point.name, scene);
-      node.parent = holder(anchor, held.quarterTurns);
-      node.position.copyFrom(point.position);
-      node.computeWorldMatrix(true);
-      drops.push((point.name.startsWith('jet-') ? jet : splash)(node.getAbsolutePosition().clone()));
-    }
+    keep(['eau', anchor.column, anchor.row].join(), () => {
+      const root = holder(anchor, held.quarterTurns),
+        systems = fountainMarks.map((point) => {
+          const node = new TransformNode(point.name, scene);
+          node.parent = root;
+          node.position.copyFrom(point.position);
+          node.computeWorldMatrix(true);
+          return (point.name.startsWith('jet-') ? jet : splash)(node.getAbsolutePosition().clone());
+        });
+      return {
+        dispose: () => {
+          root.parent!.dispose();
+          for (const system of systems) system.dispose(false);
+        },
+      };
+    });
   });
+  for (const old of standingBefore.values()) old.dispose();
 }
 function square(anchor: PlazaAnchor, material: StandardMaterial, inset: number, height: number): Mesh {
   const mesh = MeshBuilder.CreateGround(
@@ -382,37 +517,35 @@ function drawRoute(route: readonly PlazaPoint[]): void {
 function drawOverlay(closing: ReadonlySet<number>): void {
   overlay.dispose();
   overlay = new TransformNode('calques', scene);
-  if (routesShown.checked) for (const route of routes) drawRoute(route);
-  if (!layer.checked) return;
+  if (view.routes) for (const route of routes) drawRoute(route);
+  if (!view.anchors) return;
   plaza.anchors.forEach((anchor, index) =>
     square(anchor, closing.has(index) ? marks.closed : marks.anchor, 0.08, FLOOR + 0.02),
   );
-  const side = plazaSide(plaza.size);
-  for (const index of plazaEntrances(plaza.size).flat())
-    square({ column: index % side, row: Math.floor(index / side), span: 1 }, marks.entrance, 0.02, FLOOR + 0.02);
+  const columns = plazaColumns(plaza.size);
+  const open = plazaOpenEntrances(plaza);
+  for (const index of plazaEntrances(plaza.size)
+    .filter((_, side) => open[side])
+    .flat())
+    square({ column: index % columns, row: Math.floor(index / columns), span: 1 }, marks.entrance, 0.02, FLOOR + 0.02);
 }
 
 /** The tile under a point given in cells from the centre, or null outside. */
 function tileAt(point: PlazaPoint): number | null {
-  const side = plazaSide(plaza.size),
-    column = Math.floor((point.x + plaza.size / 2) * PLAZA_TILES_PER_CELL),
-    row = Math.floor((point.y + plaza.size / 2) * PLAZA_TILES_PER_CELL);
-  return column < 0 || row < 0 || column >= side || row >= side ? null : row * side + column;
+  const columns = plazaColumns(plaza.size),
+    column = Math.floor((point.x + plaza.size.width / 2) * PLAZA_TILES_PER_CELL),
+    row = Math.floor((point.y + plaza.size.depth / 2) * PLAZA_TILES_PER_CELL);
+  return column < 0 || row < 0 || column >= columns || row >= plazaRows(plaza.size) ? null : row * columns + column;
 }
 
 interface Walker {
   body: Mesh;
   limbs: TransformNode[];
   waist: TransformNode;
-  /** Which of the four routes: towards +x, +y, −x or −y. */
-  route: number;
-  /** Distance along the route (cells), and the way it goes. */
-  along: number;
-  heading: 1 | -1;
-  stride: number;
-  speed: number;
+  stroll: PlazaStroller;
 }
-const pose = newPose();
+const strollers: PlazaStroller[] = [],
+  nowhere = plazaPlace(plaza);
 const walkers: Walker[] = [0, 1, 2, 3, 4, 5].map((i) => {
   const body = buildWorkerPresentation(scene, 1),
     named = (suffix: string) => body.getDescendants().filter((node) => node.name.endsWith(suffix)) as TransformNode[];
@@ -424,119 +557,112 @@ const walkers: Walker[] = [0, 1, 2, 3, 4, 5].map((i) => {
     body,
     limbs: [...named('-arm'), ...named('-leg')],
     waist: named('-waist')[0]!,
-    route: i % 4,
-    along: 0.4 * i,
-    heading: 1,
-    stride: i,
-    speed: 0.3 + 0.03 * i,
+    stroll: (strollers[i] = new PlazaStroller(nowhere, strollers, i, 0.3 + 0.02 * i)),
   };
 });
 const soles = walkers[0]!.body.getHierarchyBoundingVectors(true).min.y;
-function pointOn(route: readonly PlazaPoint[], along: number): { point: PlazaPoint; dx: number; dy: number } | null {
-  let left = along;
-  for (let i = 1; i < route.length; i++) {
-    const a = route[i - 1]!,
-      b = route[i]!,
-      length = Math.hypot(b.x - a.x, b.y - a.y);
-    if (left <= length && left >= 0) {
-      const t = length ? left / length : 0;
-      return {
-        point: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t },
-        dx: (b.x - a.x) / (length || 1),
-        dy: (b.y - a.y) / (length || 1),
-      };
-    }
-    left -= length;
-  }
-  return null;
-}
-/** Across the square, then back by the other way; whoever meets a closing accessory turns around. */
-function walk(walker: Walker, seconds: number): void {
-  const route = routes[walker.route];
-  if (!route) return;
-  const next = walker.along + walker.heading * walker.speed * seconds,
-    here = pointOn(route, next);
-  if (!here) {
-    // Out by the far entrance: back by the opposite route. Out by the near one: in again.
-    if (walker.heading === 1) walker.route = (walker.route + 2) % 4;
-    walker.along = 0;
-    walker.heading = 1;
-    return;
-  }
-  const ahead = pointOn(route, next + walker.heading * 0.14);
-  if (ahead && blocked.has(tileAt(ahead.point) ?? -1)) {
-    // Caught inside it, when it was put down on them: start again from the entrance.
-    if (blocked.has(tileAt(here.point) ?? -1)) walker.along = 0;
-    walker.heading = walker.heading === 1 ? -1 : 1;
-    return;
-  }
-  walker.along = next;
-  const { point, dx, dy } = here,
-    side = 0.045 * walker.heading;
-  walker.body.position.set((point.x + dy * side) * CELL_UNITS, FLOOR - soles, (point.y - dx * side) * CELL_UNITS);
+/** They stroll, sit down and leave (plaza-stroll.ts). Seated, their hips rest on the bench. */
+function walk({ body, limbs, waist, stroll }: Walker, seconds: number): void {
+  stroll.update(seconds);
+  body.setEnabled(stroll.visible);
+  if (!stroll.visible) return;
+  const { pose } = stroll;
+  body.position.set(stroll.x * CELL_UNITS, FLOOR - soles + 0.03 * stroll.seated, stroll.y * CELL_UNITS);
   // The portrait faces −z.
-  walker.body.rotation.y = Math.atan2(dx * walker.heading, dy * walker.heading) + Math.PI;
-  walker.stride += walker.speed * seconds * CELL_UNITS * 6.3;
-  walkPose(walker.stride, false, pose);
-  [pose.bL, pose.bR, pose.jL, pose.jR].forEach((angle, i) => (walker.limbs[i]!.rotation.x = angle));
-  walker.waist.rotation.x = pose.buste;
+  body.rotation.y = stroll.angle + pose.yaw + Math.PI;
+  [pose.bL, pose.bR, pose.jL, pose.jR].forEach((angle, i) => (limbs[i]!.rotation.x = angle));
+  waist.rotation.x = pose.buste;
 }
 const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>>, string>> = {
   ANCHOR_OUTSIDE: 'Cela dépasse de la place.',
-  ENTRANCE_BLOCKED: 'Les quatre entrées restent libres.',
   ANCHOR_OVERLAP: 'La place est déjà prise ici.',
   ELEMENT_TOO_LARGE: 'Cet ancrage est trop petit.',
 };
-function show(message = ''): void {
-  const closing = new Set(plazaBlockers(plaza));
+/** What closes the way, when the routes are to be drawn again: once per image, however many pieces a stroke puts down. */
+let waysStale: ReadonlySet<number> | null = null;
+function drawWays(closing: ReadonlySet<number>): void {
+  const started = performance.now();
+  waysStale = null;
+  routes = plazaRoutes(plaza);
+  const sides = [0, 1, 2, 3];
+  const place = plazaPlace(
+    plaza,
+    [
+      ...sides.map((h) => ({ from: (h + 3) % 4, to: (h + 1) % 4, route: routes[h]! })),
+      ...sides.map((h) => ({ from: (h + 3) % 4, to: h, route: routes[h + 4]! })),
+      ...sides.map((h) => ({ from: h, to: (h + 3) % 4, route: routes[h + 4]!.toReversed() })),
+    ].filter(({ route }) => route.length),
+  );
+  for (const stroller of strollers) stroller.settle(place);
+  drawOverlay(closing);
+  canvas.dataset.trajetsMs = (performance.now() - started).toFixed(1);
+}
+function show(refusal = ''): void {
+  const started = performance.now(),
+    closing = new Set(plazaBlockers(plaza));
   blocked = new Set(
     plaza.anchors.flatMap((anchor, index) => (closing.has(index) ? plazaAnchorTiles(plaza.size, anchor) : [])),
   );
-  routes = plazaRoutes(plaza);
   drawElements(closing);
-  drawOverlay(closing);
-  status.toggleAttribute('data-ferme', closing.size > 0);
-  status.textContent =
-    message ||
+  waysStale = closing;
+  message =
+    refusal ||
     (closing.size
-      ? 'On ne passe plus : retirez ce qui est en rouge.'
-      : 'Clic gauche : outil. Clic droit : tourner. Molette : zoomer.');
+      ? 'Il faut une entrée, et un passage entre celles qui restent ouvertes : retirez ce qui est en rouge.'
+      : '');
+  canvas.dataset.poseMs = (performance.now() - started).toFixed(1);
   canvas.dataset.fermes = String(closing.size);
-  canvas.dataset.recette = JSON.stringify(plaza);
+  keepDrawing();
+  drawHud();
 }
 
-type Tool =
-  | { kind: 'floor'; surface: RoadCellSurface }
-  | { kind: 'tint'; tint: PlazaTint }
-  | { kind: 'anchor'; span: PlazaAnchorSpan }
-  | { kind: 'element'; element: PlazaElementKind }
-  | { kind: 'erase' }
-  | { kind: 'look' };
-let tool: Tool = { kind: 'element', element: 'bush-cube' };
 const covering = (index: number) =>
   plaza.anchors.findIndex((anchor) => plazaAnchorTiles(plaza.size, anchor).includes(index));
 /** An anchor of this span under the pointer, whose exact place decides for the wide ones. */
 function anchorAt(point: PlazaPoint, span: PlazaAnchorSpan): PlazaAnchor {
-  const start = (v: number) => Math.round((v + plaza.size / 2) * PLAZA_TILES_PER_CELL - span / 2);
-  return { column: start(point.x), row: start(point.y), span };
+  const start = (v: number, cells: number) => Math.round((v + cells / 2) * PLAZA_TILES_PER_CELL - span / 2);
+  return { column: start(point.x, plaza.size.width), row: start(point.y, plaza.size.depth), span };
 }
+const refusalOf = (anchor: PlazaAnchor) =>
+  anchor.column < 0 ||
+  anchor.row < 0 ||
+  anchor.column >= plazaColumns(plaza.size) ||
+  anchor.row >= plazaRows(plaza.size)
+    ? 'ANCHOR_OUTSIDE'
+    : plazaRecipeRefusal({ ...plaza, anchors: [...plaza.anchors, anchor] });
 function tryAnchor(anchor: PlazaAnchor): string {
-  const candidate = { ...plaza, anchors: [...plaza.anchors, anchor] },
-    refusal =
-      anchor.column < 0 ||
-      anchor.row < 0 ||
-      anchor.column >= plazaSide(plaza.size) ||
-      anchor.row >= plazaSide(plaza.size)
-        ? 'ANCHOR_OUTSIDE'
-        : plazaRecipeRefusal(candidate);
+  const refusal = refusalOf(anchor);
   // A closed way is shown, not refused: the red says which accessory to move.
   if (refusal && refusal !== 'PASSAGE_BLOCKED') return REFUSALS[refusal] ?? refusal;
-  plaza = candidate;
+  plaza = { ...plaza, anchors: [...plaza.anchors, anchor] };
   return '';
+}
+const fronted = (kind: PlazaElementKind) => kind === 'bench' || kind === 'oracle_statue';
+const turnable = (kind: PlazaElementKind) => fronted(kind) || kind === 'well' || kind.endsWith('-quarter');
+/** Quarter turns given with R to what is about to be put down. */
+let spin = 0;
+/** A quarter turns its round side outwards, a bench or a statue looks at the middle; R then turns them. */
+function facing(kind: PlazaElementKind, { x, y }: PlazaPoint): number {
+  const alone = fronted(kind)
+    ? Math.abs(x) > Math.abs(y)
+      ? x > 0
+        ? 2
+        : 0
+      : y > 0
+        ? 3
+        : 1
+    : x > 0
+      ? y > 0
+        ? 0
+        : 3
+      : y > 0
+        ? 1
+        : 2;
+  return turnable(kind) ? (alone + spin) % 4 : alone;
 }
 function use(point: PlazaPoint, first: boolean): void {
   const index = tileAt(point);
-  if (index === null || tool.kind === 'look') return;
+  if (index === null || mode === 'models') return;
   // Two brushes: one changes the surface and keeps the tint, the other does the reverse.
   if (tool.kind === 'floor' || tool.kind === 'tint') {
     if (tool.kind === 'floor' ? plaza.floor[index] === tool.surface : plaza.tints[index] === tool.tint) return;
@@ -544,7 +670,7 @@ function use(point: PlazaPoint, first: boolean): void {
       tool.kind === 'floor'
         ? { ...plaza, floor: plaza.floor.with(index, tool.surface) }
         : { ...plaza, tints: plaza.tints.with(index, tool.tint) };
-    canvas.dataset.recette = JSON.stringify(plaza);
+    keepDrawing();
     // A fast stroke crosses several tiles between two images: one drawing for all.
     floorStale = true;
     return;
@@ -555,38 +681,15 @@ function use(point: PlazaPoint, first: boolean): void {
     plaza = { ...plaza, anchors: plaza.anchors.filter((_, i) => i !== there) };
     return show();
   }
-  if (tool.kind === 'anchor') return show(tryAnchor(anchorAt(point, tool.span)));
   const kind = tool.element,
-    centre = (plazaSide(plaza.size) - 1) / 2,
-    side = plazaSide(plaza.size),
-    right = index % side > centre,
-    far = Math.floor(index / side) > centre,
-    held = plaza.anchors[there];
-  // A quarter turns its round side outwards, a bench looks at the middle; clicking them again turns them.
-  const turns = kind === 'bench' || kind === 'well' || kind.endsWith('-quarter'),
-    { x, y } = point,
-    outwards =
-      kind === 'bench'
-        ? Math.abs(x) > Math.abs(y)
-          ? x > 0
-            ? 2
-            : 0
-          : y > 0
-            ? 3
-            : 1
-        : right
-          ? far
-            ? 0
-            : 3
-          : far
-            ? 1
-            : 2;
+    held = plaza.anchors[there],
+    quarters = facing(kind, point);
   if (!held)
-    return show(tryAnchor({ ...anchorAt(point, plazaElementSpan(kind)), element: { kind, quarterTurns: outwards } }));
+    return show(tryAnchor({ ...anchorAt(point, plazaElementSpan(kind)), element: { kind, quarterTurns: quarters } }));
   if (PLAZA_ELEMENT_WIDTHS[kind] > held.span / PLAZA_TILES_PER_CELL)
     return show(first ? REFUSALS.ELEMENT_TOO_LARGE : '');
-  if (held.element?.kind === kind && !(first && turns)) return;
-  const quarterTurns = held.element?.kind === kind ? (held.element.quarterTurns + 1) % 4 : outwards;
+  if (held.element?.kind === kind && !(first && turnable(kind))) return;
+  const quarterTurns = held.element?.kind === kind ? (held.element.quarterTurns + 1) % 4 : quarters;
   plaza = {
     ...plaza,
     anchors: plaza.anchors.map((anchor, i) => (i === there ? { ...anchor, element: { kind, quarterTurns } } : anchor)),
@@ -607,23 +710,120 @@ function pointed(event: PointerEvent): PlazaPoint | null {
     y: (ray.origin.z + ray.direction.z * distance) / CELL_UNITS,
   };
 }
+/** What a click would put down, seen through: its model, the way it looks, and red where it cannot stand. */
+const GHOSTS: Record<Exclude<PlazaElementKind, 'oracle_statue'>, string> = {
+  'bush-cube': 'buisson-cube-seul-pres',
+  'bush-quarter': 'buisson-quart-seul-pres',
+  'bush-round': 'buisson-rond-pres',
+  'planter-low': 'bac-bas-cube-seul-pres',
+  'planter-low-quarter': 'bac-bas-quart-seul-pres',
+  'planter-high': 'bac-haut-cube-seul-pres',
+  'planter-high-quarter': 'bac-haut-quart-seul-pres',
+  bench: 'banc',
+  well: 'puits',
+  fountain: 'fontaine-pierre',
+  brazier: 'brasero',
+};
+const veils = new Map<Material, StandardMaterial>();
+function veiled(material: Material | null, red: boolean): Material | null {
+  const source = red ? reddened(material) : material;
+  if (!(source instanceof StandardMaterial)) return source;
+  let veil = veils.get(source);
+  if (!veil) {
+    // Shares the textures: a plain clone would copy them.
+    veil = demolitionTintedMaterial(source);
+    veil.diffuseColor = source.diffuseColor;
+    veil.ambientColor = source.ambientColor;
+    veil.alpha = 0.6;
+    // Only the near faces show through, not the inside of the model.
+    veil.needDepthPrePass = true;
+    veils.set(source, veil);
+  }
+  return veil;
+}
+let ghost: TransformNode | null = null,
+  ghostOf: { plaza: PlazaRecipe; key: string } | null = null;
+function drawGhost(): void {
+  const index = aim && tileAt(aim),
+    kind = tool.kind === 'element' ? tool.element : null;
+  let anchor: PlazaAnchor | null = null,
+    red = false;
+  if (aim && index !== null && kind && mode === 'elements' && !pressed) {
+    const held = plaza.anchors[covering(index)],
+      fits = !held || PLAZA_ELEMENT_WIDTHS[kind] <= held.span / PLAZA_TILES_PER_CELL;
+    if (held?.element?.kind !== kind) anchor = held && fits ? held : anchorAt(aim, plazaElementSpan(kind));
+    red = !fits;
+  }
+  const quarterTurns = aim && kind ? facing(kind, aim) : 0,
+    key = anchor ? `${kind}:${anchor.column}:${anchor.row}:${anchor.span}:${quarterTurns}:${red}` : '';
+  canvas.dataset.fantome = key;
+  if (ghostOf?.plaza === plaza && ghostOf.key === key) return;
+  ghostOf = { plaza, key };
+  ghost?.dispose();
+  ghost = null;
+  if (!anchor || !kind) return;
+  if (!red && !plaza.anchors.includes(anchor)) red = !!refusalOf({ ...anchor, element: { kind, quarterTurns } });
+  if (kind === 'oracle_statue') {
+    ghost = statue(anchor, quarterTurns, (material) => veiled(material, red));
+    return;
+  }
+  const root = holder(anchor, quarterTurns);
+  ghost = root.parent as TransformNode;
+  ghost.parent = null;
+  for (const part of shapes.get(GHOSTS[kind])?.parts ?? []) {
+    // The twigs are cut out of flat cards: seen through, they turn pale and hide the leaves.
+    if (part.material?.name.includes('rameaux')) continue;
+    const copy = part.clone('fantome', root);
+    copy.position.setAll(0);
+    copy.rotationQuaternion = null;
+    copy.rotation.setAll(0);
+    copy.scaling.setAll(1);
+    copy.setEnabled(true);
+    copy.isPickable = false;
+    copy.material = veiled(part.material, red);
+  }
+}
 /** Where the stroke is, so that a fast one leaves no gap. */
 let last: PlazaPoint | null = null,
+  aim: PlazaPoint | null = null,
   pressed = false;
+/** One stroke is one step back. */
+let before = plaza;
+const HISTORY = 100,
+  history: PlazaRecipe[] = [];
+function remember(previous: PlazaRecipe): void {
+  if (previous === plaza) return;
+  history.push(previous);
+  if (history.length > HISTORY) history.shift();
+  drawHud();
+}
+function undo(): void {
+  const previous = pressed ? undefined : history.pop();
+  if (!previous) return;
+  const resized = plaza.size !== previous.size;
+  plaza = previous;
+  if (resized) frame();
+  drawFloor();
+  show();
+  drawGhost();
+}
 canvas.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || tool.kind === 'look') return;
+  if (event.button !== 0 || mode === 'models') return;
   const point = pointed(event);
   if (!point) return;
   pressed = true;
+  before = plaza;
   last = point;
   use(point, true);
 });
 canvas.addEventListener('pointermove', (event) => {
   const point = pointed(event),
     index = point && tileAt(point);
-  cursor.setEnabled(index !== null && tool.kind !== 'look');
+  aim = index === null ? null : point;
+  drawGhost();
+  cursor.setEnabled(index !== null && mode !== 'models');
   if (!point || index === null) return;
-  const span = tool.kind === 'anchor' ? tool.span : tool.kind === 'element' ? plazaElementSpan(tool.element) : 1,
+  const span = tool.kind === 'element' ? plazaElementSpan(tool.element) : 1,
     { x, y } = plazaAnchorPosition(plaza.size, anchorAt(point, span));
   cursor.scaling.set(span * TILE, 1, span * TILE);
   cursor.position.set(x * CELL_UNITS, FLOOR + 0.04, y * CELL_UNITS);
@@ -641,112 +841,192 @@ canvas.addEventListener('pointermove', (event) => {
   }
   last = point;
 });
-window.addEventListener('pointerup', () => (pressed = false));
-
-function pick(next: Tool, button: HTMLButtonElement): void {
-  tool = next;
-  for (const other of document.querySelectorAll('[aria-pressed]')) other.setAttribute('aria-pressed', 'false');
-  button.setAttribute('aria-pressed', 'true');
-  camera.inputs.attached.pointers!.detachControl();
-  (camera.inputs.attached.pointers as unknown as { buttons: number[] }).buttons =
-    next.kind === 'look' ? [0, 1, 2] : [1, 2];
-  camera.inputs.attachInput(camera.inputs.attached.pointers!);
-  if (next.kind === 'anchor' && !layer.checked) {
-    layer.checked = true;
-    show();
-  }
-}
-function addTool(group: string, label: string, next: Tool): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = label;
-  button.setAttribute('aria-pressed', 'false');
-  button.addEventListener('click', () => pick(next, button));
-  element(group).append(button);
-  return button;
-}
-for (const [label, surface] of [
-  ['Terre', 'earth'],
-  ['Cailloux', 'rubble'],
-  ['Pavés', 'stone-1'],
-  ['Dalles', 'stone-2'],
-] as const)
-  addTool('sols', label, { kind: 'floor', surface });
-const TINT_LABELS: Record<PlazaTint, string> = {
-  natural: 'Naturel',
-  light: 'Clair',
-  dark: 'Sombre',
-  ochre: 'Ocre',
-  brick: 'Brique',
-  moss: 'Mousse',
-  slate: 'Ardoise',
-  plum: 'Prune',
+canvas.addEventListener('pointerleave', () => {
+  aim = null;
+  cursor.setEnabled(false);
+  drawGhost();
+});
+const release = () => {
+  if (!pressed) return;
+  pressed = false;
+  remember(before);
+  drawGhost();
 };
-for (const tint of PLAZA_TINTS) {
-  const button = addTool('teintes', '', { kind: 'tint', tint });
-  button.title = TINT_LABELS[tint];
-  button.setAttribute('aria-label', TINT_LABELS[tint]);
-  button.style.background = tintedSurface(floorColours['stone-1'], tint).toHexString();
-}
-for (const [label, span] of [
-  ['Petit', 1],
-  ['Moyen', 2],
-  ['Grand', 4],
-] as const)
-  addTool('ancrages', label, { kind: 'anchor', span });
-const first = addTool('accessoires', 'Haie', { kind: 'element', element: 'bush-cube' });
-for (const [label, kind] of [
-  ['Haie arrondie', 'bush-quarter'],
-  ['Boule', 'bush-round'],
-  ['Brasero', 'brazier'],
-  ['Fontaine', 'fountain'],
-  ['Banc', 'bench'],
-  ['Puits', 'well'],
-  ['Bac bas', 'planter-low'],
-  ['Bac bas arrondi', 'planter-low-quarter'],
-  ['Bac haut', 'planter-high'],
-  ['Bac haut arrondi', 'planter-high-quarter'],
-] as const)
-  addTool('accessoires', label, { kind: 'element', element: kind });
-addTool('autres', 'Effacer', { kind: 'erase' });
-addTool('autres', 'Regarder', { kind: 'look' });
-for (const [label, make] of [
-  ['Grande place', () => trial(3)],
-  ['Placette', () => trial(2)],
-  ['Place fleurie', flowered],
-  ['Carotte', drawn],
-  ['Vide 3 × 3', () => blank(3)],
-  ['Vide 2 × 2', () => blank(2)],
-] as const) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = label;
-  button.addEventListener('click', () => {
-    plaza = make();
-    drawFloor();
+window.addEventListener('pointerup', release);
+window.addEventListener('pointercancel', release);
+window.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  if (key === 'z' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    undo();
+  }
+  if (event.ctrlKey || event.metaKey || event.repeat || pressed || mode !== 'elements') return;
+  const tile = aim && tileAt(aim);
+  if (key === 'delete' && tile !== null) {
+    const there = covering(tile);
+    if (there < 0) return;
+    before = plaza;
+    plaza = { ...plaza, anchors: plaza.anchors.filter((_, i) => i !== there) };
     show();
+    remember(before);
+    return drawGhost();
+  }
+  if (key !== 'r') return;
+  // What is about to be put down turns first, then what already stands there.
+  if (ghost && tool.kind === 'element' && turnable(tool.element)) {
+    spin = (spin + 1) % 4;
+    return drawGhost();
+  }
+  if (tile === null) return;
+  const index = covering(tile),
+    held = plaza.anchors[index]?.element;
+  if (!held || !turnable(held.kind)) return;
+  before = plaza;
+  plaza = {
+    ...plaza,
+    anchors: plaza.anchors.map((anchor, i) =>
+      i === index ? { ...anchor, element: { ...held, quarterTurns: (held.quarterTurns + 1) % 4 } } : anchor,
+    ),
+  };
+  show();
+  remember(before);
+});
+
+/** Each page takes back its last tool. */
+const lastTool: Record<PlazaMode, PlazaTool> = {
+  floor: tool,
+  elements: { kind: 'element', element: 'bush-cube' },
+  models: tool,
+};
+/** Among the models there is nothing to draw: the left button turns around the square too. */
+function chooseMode(next: PlazaMode): void {
+  mode = next;
+  tool = lastTool[next];
+  const pointers = camera.inputs.attached.pointers!;
+  pointers.detachControl();
+  (pointers as unknown as { buttons: number[] }).buttons = next === 'models' ? [0, 1, 2] : [1, 2];
+  camera.inputs.attachInput(pointers);
+  drawGhost();
+  drawHud();
+}
+const swatch = (surface: PlazaSurface, tint: PlazaTint) => tintedSurface(floorColours[surface], tint).toHexString(),
+  models = (size: PlazaSize) => [
+    { name: 'Vide', recipe: blank(size) },
+    { name: 'À fontaine', recipe: trial(size) },
+    { name: 'Fleurie', recipe: flowered(size) },
+    { name: 'Parc', recipe: park(size) },
+    ...(size === PLAZA_SIZES[6] ? [{ name: 'Parvis', recipe: parvis() }] : []),
+    ...(size === PLAZA_SIZES[0] ? [{ name: 'Carotte', recipe: drawn() }] : []),
+  ],
+  HINTS: Record<PlazaMode, () => string> = {
+    models: () => 'Choisissez un point de départ · « Annuler » rend votre place',
+    floor: () =>
+      tool.kind === 'tint'
+        ? `Teinte ${PLAZA_TINT_NAMES[tool.tint].toLowerCase()} · glissez pour peindre · clic droit : tourner la vue`
+        : 'Glissez pour peindre · clic droit : tourner la vue',
+    elements: () =>
+      tool.kind === 'erase'
+        ? 'Cliquez ou glissez sur ce qui part'
+        : 'Cliquez pour poser · R : tourner · Suppr : retirer · clic droit : tourner la vue',
+  };
+/** The bar of the game under the catalogue, with sample figures: this page has no village. */
+const sample = {
+    world: { id: 'essai', name: 'Atelier' },
+    serverTime: new Date(0).toISOString(),
+    village: {
+      id: 'essai',
+      name: 'Essai de place',
+      wood: 1240,
+      carrots: 386,
+      woodProductionPerHour: 0,
+      resources: [
+        { code: 'timber', amount: 210 },
+        { code: 'stone', amount: 645 },
+        { code: 'cut-stone', amount: 92 },
+      ],
+      population: { total: 24, housingCapacity: 30, available: 6 },
+      accomplishments: [],
+    },
+  } as unknown as VillageState,
+  nothing = () => {},
+  bar = createElement(Hud, {
+    state: sample,
+    displayedWood: sample.village.wood,
+    notifications: [],
+    onPopulation: nothing,
+    onJournal: nothing,
+    devOpen: false,
+    devActive: false,
+    onDev: nothing,
   });
-  element('departs').append(button);
+function drawHud(): void {
+  const palette = createElement(PlazaPalette, {
+    mode,
+    tool,
+    view,
+    models,
+    recipe: plaza,
+    status: message || HINTS[mode](),
+    closed: canvas.dataset.fermes !== undefined && canvas.dataset.fermes !== '0',
+    canUndo: history.length > 0,
+    swatch,
+    onMode: chooseMode,
+    onTool: (next) => {
+      if (next.kind === 'element' && turnable(next.element)) spin = 0;
+      lastTool[mode] = tool = next;
+      show();
+    },
+    onView: (next) => {
+      view = next;
+      showLight();
+      show();
+    },
+    onModel: (recipe) => {
+      const previous = plaza;
+      plaza = recipe;
+      if (previous.size !== recipe.size) frame();
+      drawFloor();
+      show();
+      remember(previous);
+    },
+    onUndo: undo,
+  });
+  hud.render(createElement(Fragment, null, palette, bar));
+}
+/** The whole square in view, whatever its size. */
+function frame(): void {
+  camera.radius = 8 + 2.4 * plaza.size.width;
+  camera.targetScreenOffset.y = camera.radius * 0.13;
 }
 function showLight(): void {
-  daylight.intensity = night.checked ? 0.3 : 0.62;
-  sun.intensity = night.checked ? 0.08 : 0.5;
-  scene.clearColor = night.checked ? new Color4(0.03, 0.05, 0.08, 1) : new Color4(0.55, 0.68, 0.74, 1);
+  // By night, the light and the image settings of the village: what is judged here is what will be seen there.
+  const night = skyLight(-1, 0),
+    image = scene.imageProcessingConfiguration;
+  daylight.diffuse = view.night ? new Color3(...night.ambientColor) : new Color3(0.92, 0.94, 0.79);
+  daylight.groundColor = view.night ? new Color3(...night.groundColor) : new Color3(0.18, 0.22, 0.14);
+  daylight.intensity = view.night ? night.ambient : 0.62;
+  sun.intensity = view.night ? night.sun : 0.5;
+  image.exposure = view.night ? 0.92 : 1;
+  image.contrast = view.night ? 1.18 : 1;
+  scene.clearColor = view.night ? new Color4(0.03, 0.05, 0.08, 1) : new Color4(0.55, 0.68, 0.74, 1);
 }
-night.addEventListener('change', showLight);
-layer.addEventListener('change', () => show());
-routesShown.addEventListener('change', () => show());
 window.addEventListener('resize', () => engine.resize());
 
 showLight();
 drawFloor();
-await loadShapes();
-pick(tool, first);
+drawHud();
+await Promise.all([loadShapes(), statues.load()]);
+// The ghost of a brazier: the game's own masonry.
+const masonry = brazierMasonry(scene, plain('brasero', '#c4c7cb'), 'brasero');
+masonry.setEnabled(false);
+shapes.set('brasero', { node: 'brasero', parts: [masonry] });
+frame();
 show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();
   if (floorStale) drawFloor();
-  fires.animate(now, night.checked, 1);
+  if (waysStale) drawWays(waysStale);
+  fires.animate(now, view.night, 1);
   for (const walker of walkers) walk(walker, Math.min(0.1, engine.getDeltaTime() / 1000));
 });
 engine.runRenderLoop(() => scene.render());

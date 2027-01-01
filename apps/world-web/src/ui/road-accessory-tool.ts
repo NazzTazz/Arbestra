@@ -1,6 +1,6 @@
 import {
   ROAD_ACCESSORIES_PER_COMMAND,
-  ROAD_ACCESSORY_PRICES,
+  roadAccessoriesPrice,
   RoadAccessorySlots,
   isQuarterRound,
   isRoadBench,
@@ -113,9 +113,8 @@ export class RoadAccessoryTool {
   }
   /** Price of the drag in progress. */
   get quote() {
-    const count = this.#drag?.places.length ?? 0,
-      price = ROAD_ACCESSORY_PRICES[this.kind];
-    return count ? { stone: count * price.stone, wood: count * price.wood } : null;
+    const count = this.#drag?.places.length ?? 0;
+    return count ? roadAccessoriesPrice(this.kind, count) : null;
   }
   /** The accessories as drawn: the village's, and what the gestures not yet answered make of them. */
   get items() {
@@ -179,10 +178,7 @@ export class RoadAccessoryTool {
         action: 'place',
         accessory: this.kind,
         places,
-        expectedQuote: {
-          stone: places.length * ROAD_ACCESSORY_PRICES[this.kind].stone,
-          wood: places.length * ROAD_ACCESSORY_PRICES[this.kind].wood,
-        },
+        expectedQuote: roadAccessoriesPrice(this.kind, places.length),
       });
   }
   /** Drops the gesture in progress; without one, takes the accessory under the pointer: its shape
