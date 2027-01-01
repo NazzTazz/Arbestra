@@ -53,6 +53,7 @@ import {
   type PlazaTint,
   type VillageState,
 } from '@arbestra/contracts';
+import { PARVIS, PARVIS_FLOOR } from './parvis';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
 import { plazaFloorGeometry, tintedSurface } from '../src/scene/plaza-floor';
@@ -264,7 +265,40 @@ function drawn(): PlazaRecipe {
   };
 }
 
-let plaza = trial(PLAZA_SIZES[0]);
+/** The square drawn for the university (parvis.ts). */
+function parvis(): PlazaRecipe {
+  const surfaces: Record<string, PlazaSurface> = { '1': 'stone-1', '2': 'stone-2', '.': 'grass' };
+  return {
+    ...blank(PLAZA_SIZES[6]),
+    floor: PARVIS_FLOOR.flatMap((row) => [...row].map((letter) => surfaces[letter]!)),
+    anchors: PARVIS.flatMap(([kind, spots]) => spots.map(([column, row, turns]) => standing(kind, column, row, turns))),
+  };
+}
+/** The drawing outlives the page: this browser keeps the last one. */
+const KEPT = 'arbestra-essai-place';
+function keptDrawing(): PlazaRecipe | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT) ?? 'null') as PlazaRecipe | null,
+      refusal = kept && plazaRecipeRefusal(kept);
+    // A way still closed is part of a drawing in progress.
+    if (!kept || (refusal && refusal !== 'PASSAGE_BLOCKED')) return null;
+    // The pages compare sizes by identity.
+    const size = PLAZA_SIZES.find(({ width, depth }) => width === kept.size.width && depth === kept.size.depth)!;
+    return { ...kept, size };
+  } catch {
+    return null;
+  }
+}
+function keepDrawing(): void {
+  const text = JSON.stringify(plaza);
+  canvas.dataset.recette = text;
+  try {
+    localStorage.setItem(KEPT, text);
+  } catch {
+    // No room, or not allowed: the drawing lasts as long as the page.
+  }
+}
+let plaza = keptDrawing() ?? trial(PLAZA_SIZES[0]);
 const renderer = new InfrastructureRenderer(scene),
   fires = new VillageBraziers(scene);
 const stage = new TransformNode('place', scene);
@@ -565,7 +599,7 @@ function show(refusal = ''): void {
       : '');
   canvas.dataset.poseMs = (performance.now() - started).toFixed(1);
   canvas.dataset.fermes = String(closing.size);
-  canvas.dataset.recette = JSON.stringify(plaza);
+  keepDrawing();
   drawHud();
 }
 
@@ -623,7 +657,7 @@ function use(point: PlazaPoint, first: boolean): void {
       tool.kind === 'floor'
         ? { ...plaza, floor: plaza.floor.with(index, tool.surface) }
         : { ...plaza, tints: plaza.tints.with(index, tool.tint) };
-    canvas.dataset.recette = JSON.stringify(plaza);
+    keepDrawing();
     // A fast stroke crosses several tiles between two images: one drawing for all.
     floorStale = true;
     return;
@@ -864,6 +898,7 @@ const swatch = (surface: PlazaSurface, tint: PlazaTint) => tintedSurface(floorCo
     { name: 'À fontaine', recipe: trial(size) },
     { name: 'Fleurie', recipe: flowered(size) },
     { name: 'Parc', recipe: park(size) },
+    ...(size === PLAZA_SIZES[6] ? [{ name: 'Parvis', recipe: parvis() }] : []),
     ...(size === PLAZA_SIZES[0] ? [{ name: 'Carotte', recipe: drawn() }] : []),
   ],
   HINTS: Record<PlazaMode, () => string> = {
@@ -913,7 +948,7 @@ function drawHud(): void {
     tool,
     view,
     models,
-    size: plaza.size,
+    recipe: plaza,
     status: message || HINTS[mode](),
     closed: canvas.dataset.fermes !== undefined && canvas.dataset.fermes !== '0',
     canUndo: history.length > 0,
@@ -961,6 +996,7 @@ await loadShapes();
 const masonry = brazierMasonry(scene, plain('brasero', '#c4c7cb'), 'brasero');
 masonry.setEnabled(false);
 shapes.set('brasero', { node: 'brasero', parts: [masonry] });
+frame();
 show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();

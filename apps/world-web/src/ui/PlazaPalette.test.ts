@@ -21,7 +21,7 @@ const show = (mode: PlazaMode, canUndo = false) =>
       tool: { kind: 'tint', tint: 'moss' },
       view: { night: true, routes: false, anchors: false },
       models: (size) => [{ name: `Vide ${size.width}`, recipe: square }],
-      size: long,
+      recipe: square,
       status: 'Glissez pour peindre',
       closed: false,
       canUndo,
@@ -55,6 +55,16 @@ it('keeps the tints beside the floors, the tabs for what stands, and the plans a
     '>5 × 7<',
     '>5 × 9<',
   ]);
+});
+
+it('keeps the bill of the square on screen, whatever the page', () => {
+  for (const mode of ['floor', 'elements', 'models'] as const) {
+    const bill = show(mode).match(/aria-label="Facture">.*?<\/section>/)![0];
+    // 45 paved cells at 4 stones, and one hedge.
+    expect(bill).toContain('Sol (estimation)');
+    expect(bill).toMatch(/Haie<small> × 1</);
+    expect(bill.match(/180/g)).toHaveLength(2);
+  }
 });
 
 it('offers to undo only what was done', () => {

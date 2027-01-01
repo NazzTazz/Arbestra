@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { PlazaElementKind } from './plazas.js';
 import {
   PLAZA_ELEMENT_PRICES,
+  plazaBill,
   ROAD_ACCESSORY_PRICES,
   roadAccessoriesPrice,
   RoadAccessorySlots,
@@ -123,5 +125,25 @@ describe('road accessories', () => {
     expect(roadAccessoriesRequestIsValid({ ...place, places: Array(257).fill(place.places[0]) })).toBe(false);
     expect(roadAccessoriesRequestIsValid({ ...place, villageId: commandId })).toBe(false);
     expect(roadAccessoriesRequestIsValid({ commandId, action: 'remove', quarters: [] })).toBe(false);
+  });
+
+  it('bills a square line by line', () => {
+    const anchor = (kind: PlazaElementKind) => ({
+        column: 0,
+        row: 0,
+        span: 1 as const,
+        element: { kind, quarterTurns: 0 },
+      }),
+      { floor, elements, total } = plazaBill({
+        // Five paved tiles of sixteen to a cell: rounded up, once. Grass, earth and rubble are free.
+        floor: ['stone-1', 'stone-2', 'stone-1', 'stone-1', 'stone-1', 'grass', 'earth', 'rubble'],
+        anchors: [anchor('bench'), anchor('brazier'), anchor('bench'), { column: 3, row: 3, span: 1 }],
+      });
+    expect(floor).toEqual({ stone: 2, wood: 0 });
+    expect(elements.map(({ kind, count }) => [kind, count])).toEqual([
+      ['bench', 2],
+      ['brazier', 1],
+    ]);
+    expect(total).toEqual({ stone: 4, wood: 1, timber: 4, 'cut-stone': 2 });
   });
 });

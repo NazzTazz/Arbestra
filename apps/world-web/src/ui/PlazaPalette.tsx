@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import {
+  plazaBill,
   plazaColumns,
   plazaRows,
+  ACCESSORY_RESOURCES,
   PLAZA_SIZES,
   PLAZA_TINTS,
   PLAZA_ELEMENT_PRICES,
@@ -10,6 +12,7 @@ import {
   type PlazaSize,
   type PlazaSurface,
   type PlazaTint,
+  type RoadAccessoriesQuote,
 } from '@arbestra/contracts';
 import { AccessoryCosts } from './AccessoryCosts';
 import { ROAD_ACCESSORY_CATALOG } from './accessory-catalog';
@@ -111,13 +114,48 @@ export function PlazaPlan({
   );
 }
 
+/** What the square on screen costs, kept up to date. */
+function PlazaInvoice({ recipe }: { recipe: PlazaRecipe }) {
+  const bill = plazaBill(recipe),
+    [open, setOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 580),
+    line = (name: string, costs: RoadAccessoriesQuote, count?: number) => (
+      <li key={name}>
+        <span>
+          {name}
+          {count !== undefined && <small> × {count}</small>}
+        </span>
+        <span className="resource-costs">
+          {ACCESSORY_RESOURCES.some((code) => costs[code]) ? <AccessoryCosts costs={costs} /> : 'Gratuit'}
+        </span>
+      </li>
+    );
+  return (
+    <section className="plaza-bill" aria-label="Facture">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <strong>Facture</strong>
+        <span className="resource-costs">
+          <AccessoryCosts costs={bill.total} />
+        </span>
+      </button>
+      {open && (
+        <ul>
+          {line('Sol (estimation)', bill.floor)}
+          {ELEMENTS.flatMap(([kind, name]) =>
+            bill.elements.filter((each) => each.kind === kind).map(({ costs, count }) => line(name, costs, count)),
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** The workshop of the squares, in the catalogue of the « Constructions » mode: same rail, tabs and cards. */
 export function PlazaPalette({
   mode,
   tool,
   view,
   models,
-  size,
+  recipe,
   status,
   closed,
   canUndo,
@@ -133,8 +171,8 @@ export function PlazaPalette({
   view: PlazaView;
   /** The starting points of a size. */
   models: (size: PlazaSize) => ReadonlyArray<{ name: string; recipe: PlazaRecipe }>;
-  /** Size of the square on screen. */
-  size: PlazaSize;
+  /** The square on screen. */
+  recipe: PlazaRecipe;
   status: string;
   /** Something closes the way between two entrances. */
   closed: boolean;
@@ -151,7 +189,7 @@ export function PlazaPalette({
     [surface, setSurface] = useState<PlazaSurface>('stone-1'),
     // Until one is chosen, the models are those of the square on screen.
     [chosen, setChosen] = useState<PlazaSize | null>(null),
-    shown = chosen ?? size;
+    shown = chosen ?? recipe.size;
   const card = (next: PlazaTool, name: string, picture: ReactNode, detail?: ReactNode) => (
     <button
       type="button"
@@ -170,6 +208,7 @@ export function PlazaPalette({
   );
   return (
     <>
+      <PlazaInvoice recipe={recipe} />
       <nav className="world-mode-bar" aria-label="Modes de l’atelier">
         {MODES.map(({ id, label, icon }) => (
           <button
@@ -290,11 +329,11 @@ export function PlazaPalette({
       )}
       {mode === 'models' && (
         <section className="construction-showroom plaza-showroom plaza-models" aria-label="Modèles de places">
-          {models(shown).map(({ name, recipe }) => (
-            <button type="button" className="showroom-model" key={name} onClick={() => onModel(recipe)}>
+          {models(shown).map(({ name, recipe: model }) => (
+            <button type="button" className="showroom-model" key={name} onClick={() => onModel(model)}>
               <strong>{name}</strong>
               <span className="building-thumbnail">
-                <PlazaPlan recipe={recipe} swatch={swatch} />
+                <PlazaPlan recipe={model} swatch={swatch} />
               </span>
             </button>
           ))}

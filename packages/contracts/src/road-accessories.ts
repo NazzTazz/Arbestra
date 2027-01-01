@@ -3,7 +3,14 @@ import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import type { BuildingAccess } from './building-access.js';
 import { wrapCoordinate, wrappedDistance } from './infrastructure.js';
-import { PLAZA_ELEMENT_WIDTHS, plazaJoinedPieces, type PlazaElementKind } from './plazas.js';
+import {
+  PLAZA_ELEMENT_WIDTHS,
+  PLAZA_TILES_PER_CELL,
+  plazaJoinedPieces,
+  type PlazaElementKind,
+  type PlazaRecipe,
+} from './plazas.js';
+import { ROAD_CELL_STONE_SURFACE } from './road-cells.js';
 
 /** Accessories beside the road cells (docs/SPEC-INFRASTRUCTURE-CASES-ET-PLACES.md §5, places decided
  * by Tristan on 31 December, after the corners of the cells).
@@ -59,11 +66,29 @@ export const PLAZA_ELEMENT_PRICES: Record<PlazaElementKind, RoadAccessoriesQuote
   well: { stone: 0, wood: 0, timber: 4, 'cut-stone': 10 },
   fountain: { stone: 0, wood: 0, 'cut-stone': 50 },
 };
+/** What a square costs, line by line. */
+export interface PlazaBill {
+  /** Proposed, not decided yet: the paving of the roads, by the tile, rounded up for the whole square. */
+  floor: RoadAccessoriesQuote;
+  elements: Array<{ kind: PlazaElementKind; count: number; costs: RoadAccessoriesQuote }>;
+  total: RoadAccessoriesQuote;
+}
+const times = (costs: RoadAccessoriesQuote, count: number) =>
+  Object.fromEntries(Object.entries(costs).map(([code, each]) => [code, each * count])) as RoadAccessoriesQuote;
+export function plazaBill({ floor, anchors }: Pick<PlazaRecipe, 'floor' | 'anchors'>): PlazaBill {
+  const paved = floor.filter((surface) => surface === 'stone-1' || surface === 'stone-2').length,
+    counts = new Map<PlazaElementKind, number>();
+  for (const { element } of anchors) if (element) counts.set(element.kind, (counts.get(element.kind) ?? 0) + 1);
+  const ground = { stone: Math.ceil((paved * ROAD_CELL_STONE_SURFACE) / PLAZA_TILES_PER_CELL ** 2), wood: 0 },
+    elements = [...counts].map(([kind, count]) => ({ kind, count, costs: times(PLAZA_ELEMENT_PRICES[kind], count) })),
+    total: RoadAccessoriesQuote = { ...ground };
+  for (const { costs } of elements)
+    for (const code of ACCESSORY_RESOURCES) if (costs[code]) total[code] = (total[code] ?? 0) + costs[code];
+  return { floor: ground, elements, total };
+}
 /** Price of `count` accessories of one kind. */
 export const roadAccessoriesPrice = (kind: RoadAccessoryKind, count: number): RoadAccessoriesQuote =>
-  Object.fromEntries(
-    Object.entries(ROAD_ACCESSORY_PRICES[kind]).map(([code, each]) => [code, each * count]),
-  ) as RoadAccessoriesQuote;
+  times(ROAD_ACCESSORY_PRICES[kind], count);
 /** Two quarters long: it has a front, and lies along the road. */
 export const isRoadBench = (kind: RoadAccessoryKind) => PLAZA_ELEMENT_WIDTHS[kind] > 1 / 4;
 export const isQuarterRound = (kind: RoadAccessoryKind) => kind.endsWith('-quarter');

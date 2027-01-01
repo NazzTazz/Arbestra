@@ -141,6 +141,51 @@
   border-color: #b7d6ff;
   background: #4c78b2;
 }
+.plaza-bill {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  box-sizing: border-box;
+  min-width: 232px;
+  max-width: calc(100% - 24px);
+  border: 1px solid var(--hud-border);
+  border-radius: 8px;
+  background: #14243af0;
+  color: #edf4ff;
+  font-size: 0.8rem;
+}
+.plaza-bill > button,
+.plaza-bill li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.plaza-bill > button {
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.plaza-bill ul {
+  margin: 0;
+  padding: 7px 12px 9px;
+  border-top: 1px solid var(--hud-border);
+  list-style: none;
+}
+.plaza-bill li {
+  padding: 2px 0;
+}
+.plaza-bill .resource-costs {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  white-space: nowrap;
+}
 @media (max-width: 580px) {
   .construction-showroom.is-wide {
     left: 110px;
