@@ -22,7 +22,7 @@ const cache = new BuildingThumbnailCache(THUMBNAIL_REVISION, async (code, level)
 });
 
 const ACCESSORIES =
-  /^infra:(bush-cube|bush-quarter|bush-round|planter-low|planter-low-quarter|planter-high|planter-high-quarter|bench)$/;
+  /^infra:(bush-cube|bush-quarter|bush-round|planter-low|planter-low-quarter|planter-high|planter-high-quarter|bench|fountain|well)$/;
 const accessoryThumbnail = (code: string) => {
   const name = ACCESSORIES.exec(code)?.[1];
   return name && `/thumbnails/${name}.png?v=1`;

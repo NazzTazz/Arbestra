@@ -23,6 +23,8 @@ import {
   type ParticleSystem,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import {
   plazaAnchorPosition,
   plazaAnchorTiles,
@@ -37,7 +39,6 @@ import {
   plazaTints,
   PLAZA_ELEMENT_WIDTHS,
   PLAZA_TILES_PER_CELL,
-  PLAZA_TINTS,
   type PlazaAnchor,
   type PlazaAnchorSpan,
   type PlazaElementKind,
@@ -55,15 +56,18 @@ import { VillageBraziers } from '../src/scene/village-braziers';
 import { buildWorkerPresentation } from '../src/scene/worker-figure';
 import { newPose, walkPose } from '../src/scene/worker-gestures';
 import { CELL_UNITS, WorldSpace } from '../src/scene/world-space';
+import '../src/styles.css';
+import { PlazaPalette, type PlazaMode, type PlazaTool, type PlazaView } from '../src/ui/PlazaPalette';
 import { accessoryKit } from './kit-accessoires';
 
 const FILES = import.meta.glob<string>('./assets/accessoires/*.glb', { query: '?url', import: 'default', eager: true });
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = element<HTMLCanvasElement>('vue'),
-  status = element<HTMLParagraphElement>('etat'),
-  layer = element<HTMLInputElement>('calque'),
-  routesShown = element<HTMLInputElement>('trajets'),
-  night = element<HTMLInputElement>('nuit');
+  hud = createRoot(element('atelier'));
+let view: PlazaView = { night: false, routes: true, anchors: false },
+  mode: PlazaMode = 'draw',
+  tool: PlazaTool = { kind: 'floor', surface: 'stone-1' },
+  message = 'Chargement…';
 const TILE = CELL_UNITS / PLAZA_TILES_PER_CELL,
   FLOOR = 0.03;
 
@@ -72,8 +76,8 @@ const engine = new Engine(canvas, true),
 const camera = new ArcRotateCamera('atelier', -Math.PI / 2 + 0.6, 0.75, 14, new Vector3(0, 0, 0), scene);
 // The left button belongs to the tools; the right one turns around the square.
 camera.attachControl(true, true, -1);
-// The panel covers the left of the view.
-camera.targetScreenOffset.x = window.innerWidth > 700 ? 1.6 : 0;
+// The catalogue covers the bottom of the view.
+camera.targetScreenOffset.y = 1.3;
 camera.lowerRadiusLimit = 4;
 camera.upperRadiusLimit = 40;
 camera.upperBetaLimit = 1.45;
@@ -382,8 +386,8 @@ function drawRoute(route: readonly PlazaPoint[]): void {
 function drawOverlay(closing: ReadonlySet<number>): void {
   overlay.dispose();
   overlay = new TransformNode('calques', scene);
-  if (routesShown.checked) for (const route of routes) drawRoute(route);
-  if (!layer.checked) return;
+  if (view.routes) for (const route of routes) drawRoute(route);
+  if (!view.anchors) return;
   plaza.anchors.forEach((anchor, index) =>
     square(anchor, closing.has(index) ? marks.closed : marks.anchor, 0.08, FLOOR + 0.02),
   );
@@ -487,7 +491,7 @@ const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>
   ANCHOR_OVERLAP: 'La place est déjà prise ici.',
   ELEMENT_TOO_LARGE: 'Cet ancrage est trop petit.',
 };
-function show(message = ''): void {
+function show(refusal = ''): void {
   const closing = new Set(plazaBlockers(plaza));
   blocked = new Set(
     plaza.anchors.flatMap((anchor, index) => (closing.has(index) ? plazaAnchorTiles(plaza.size, anchor) : [])),
@@ -495,24 +499,12 @@ function show(message = ''): void {
   routes = plazaRoutes(plaza);
   drawElements(closing);
   drawOverlay(closing);
-  status.toggleAttribute('data-ferme', closing.size > 0);
-  status.textContent =
-    message ||
-    (closing.size
-      ? 'On ne passe plus : retirez ce qui est en rouge.'
-      : 'Clic gauche : outil. Clic droit : tourner. Molette : zoomer.');
+  message = refusal || (closing.size ? 'On ne passe plus : retirez ce qui est en rouge.' : '');
   canvas.dataset.fermes = String(closing.size);
   canvas.dataset.recette = JSON.stringify(plaza);
+  drawHud();
 }
 
-type Tool =
-  | { kind: 'floor'; surface: RoadCellSurface }
-  | { kind: 'tint'; tint: PlazaTint }
-  | { kind: 'anchor'; span: PlazaAnchorSpan }
-  | { kind: 'element'; element: PlazaElementKind }
-  | { kind: 'erase' }
-  | { kind: 'look' };
-let tool: Tool = { kind: 'element', element: 'bush-cube' };
 const covering = (index: number) =>
   plaza.anchors.findIndex((anchor) => plazaAnchorTiles(plaza.size, anchor).includes(index));
 /** An anchor of this span under the pointer, whose exact place decides for the wide ones. */
@@ -534,9 +526,10 @@ function tryAnchor(anchor: PlazaAnchor): string {
   plaza = candidate;
   return '';
 }
+const turnable = (kind: PlazaElementKind) => kind === 'bench' || kind === 'well' || kind.endsWith('-quarter');
 function use(point: PlazaPoint, first: boolean): void {
   const index = tileAt(point);
-  if (index === null || tool.kind === 'look') return;
+  if (index === null || mode !== 'draw') return;
   // Two brushes: one changes the surface and keeps the tint, the other does the reverse.
   if (tool.kind === 'floor' || tool.kind === 'tint') {
     if (tool.kind === 'floor' ? plaza.floor[index] === tool.surface : plaza.tints[index] === tool.tint) return;
@@ -563,7 +556,7 @@ function use(point: PlazaPoint, first: boolean): void {
     far = Math.floor(index / side) > centre,
     held = plaza.anchors[there];
   // A quarter turns its round side outwards, a bench looks at the middle; clicking them again turns them.
-  const turns = kind === 'bench' || kind === 'well' || kind.endsWith('-quarter'),
+  const turns = turnable(kind),
     { x, y } = point,
     outwards =
       kind === 'bench'
@@ -609,19 +602,39 @@ function pointed(event: PointerEvent): PlazaPoint | null {
 }
 /** Where the stroke is, so that a fast one leaves no gap. */
 let last: PlazaPoint | null = null,
+  hovered: number | null = null,
   pressed = false;
+/** One stroke is one step back. */
+let before = plaza;
+const HISTORY = 100,
+  history: PlazaRecipe[] = [];
+function remember(previous: PlazaRecipe): void {
+  if (previous === plaza) return;
+  history.push(previous);
+  if (history.length > HISTORY) history.shift();
+  drawHud();
+}
+function undo(): void {
+  const previous = pressed ? undefined : history.pop();
+  if (!previous) return;
+  plaza = previous;
+  drawFloor();
+  show();
+}
 canvas.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || tool.kind === 'look') return;
+  if (event.button !== 0 || mode !== 'draw') return;
   const point = pointed(event);
   if (!point) return;
   pressed = true;
+  before = plaza;
   last = point;
   use(point, true);
 });
 canvas.addEventListener('pointermove', (event) => {
   const point = pointed(event),
     index = point && tileAt(point);
-  cursor.setEnabled(index !== null && tool.kind !== 'look');
+  hovered = index;
+  cursor.setEnabled(index !== null && mode === 'draw');
   if (!point || index === null) return;
   const span = tool.kind === 'anchor' ? tool.span : tool.kind === 'element' ? plazaElementSpan(tool.element) : 1,
     { x, y } = plazaAnchorPosition(plaza.size, anchorAt(point, span));
@@ -641,112 +654,114 @@ canvas.addEventListener('pointermove', (event) => {
   }
   last = point;
 });
-window.addEventListener('pointerup', () => (pressed = false));
-
-function pick(next: Tool, button: HTMLButtonElement): void {
-  tool = next;
-  for (const other of document.querySelectorAll('[aria-pressed]')) other.setAttribute('aria-pressed', 'false');
-  button.setAttribute('aria-pressed', 'true');
-  camera.inputs.attached.pointers!.detachControl();
-  (camera.inputs.attached.pointers as unknown as { buttons: number[] }).buttons =
-    next.kind === 'look' ? [0, 1, 2] : [1, 2];
-  camera.inputs.attachInput(camera.inputs.attached.pointers!);
-  if (next.kind === 'anchor' && !layer.checked) {
-    layer.checked = true;
-    show();
-  }
-}
-function addTool(group: string, label: string, next: Tool): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = label;
-  button.setAttribute('aria-pressed', 'false');
-  button.addEventListener('click', () => pick(next, button));
-  element(group).append(button);
-  return button;
-}
-for (const [label, surface] of [
-  ['Terre', 'earth'],
-  ['Cailloux', 'rubble'],
-  ['Pavés', 'stone-1'],
-  ['Dalles', 'stone-2'],
-] as const)
-  addTool('sols', label, { kind: 'floor', surface });
-const TINT_LABELS: Record<PlazaTint, string> = {
-  natural: 'Naturel',
-  light: 'Clair',
-  dark: 'Sombre',
-  ochre: 'Ocre',
-  brick: 'Brique',
-  moss: 'Mousse',
-  slate: 'Ardoise',
-  plum: 'Prune',
+const release = () => {
+  if (!pressed) return;
+  pressed = false;
+  remember(before);
 };
-for (const tint of PLAZA_TINTS) {
-  const button = addTool('teintes', '', { kind: 'tint', tint });
-  button.title = TINT_LABELS[tint];
-  button.setAttribute('aria-label', TINT_LABELS[tint]);
-  button.style.background = tintedSurface(floorColours['stone-1'], tint).toHexString();
+window.addEventListener('pointerup', release);
+window.addEventListener('pointercancel', release);
+window.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  if (key === 'z' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    undo();
+  }
+  // R turns the accessory under the pointer, as in the game.
+  if (key !== 'r' || event.ctrlKey || event.metaKey || event.repeat || pressed || mode !== 'draw' || hovered === null)
+    return;
+  const index = covering(hovered),
+    held = plaza.anchors[index]?.element;
+  if (!held || !turnable(held.kind)) return;
+  before = plaza;
+  plaza = {
+    ...plaza,
+    anchors: plaza.anchors.map((anchor, i) =>
+      i === index ? { ...anchor, element: { ...held, quarterTurns: (held.quarterTurns + 1) % 4 } } : anchor,
+    ),
+  };
+  show();
+  remember(before);
+});
+
+/** In free view the left button turns around the square too. */
+function chooseMode(next: PlazaMode): void {
+  mode = next;
+  const pointers = camera.inputs.attached.pointers!;
+  pointers.detachControl();
+  (pointers as unknown as { buttons: number[] }).buttons = next === 'look' ? [0, 1, 2] : [1, 2];
+  camera.inputs.attachInput(pointers);
+  drawHud();
 }
-for (const [label, span] of [
-  ['Petit', 1],
-  ['Moyen', 2],
-  ['Grand', 4],
-] as const)
-  addTool('ancrages', label, { kind: 'anchor', span });
-const first = addTool('accessoires', 'Haie', { kind: 'element', element: 'bush-cube' });
-for (const [label, kind] of [
-  ['Haie arrondie', 'bush-quarter'],
-  ['Boule', 'bush-round'],
-  ['Brasero', 'brazier'],
-  ['Fontaine', 'fountain'],
-  ['Banc', 'bench'],
-  ['Puits', 'well'],
-  ['Bac bas', 'planter-low'],
-  ['Bac bas arrondi', 'planter-low-quarter'],
-  ['Bac haut', 'planter-high'],
-  ['Bac haut arrondi', 'planter-high-quarter'],
-] as const)
-  addTool('accessoires', label, { kind: 'element', element: kind });
-addTool('autres', 'Effacer', { kind: 'erase' });
-addTool('autres', 'Regarder', { kind: 'look' });
-for (const [label, make] of [
-  ['Grande place', () => trial(3)],
-  ['Placette', () => trial(2)],
-  ['Place fleurie', flowered],
-  ['Carotte', drawn],
-  ['Vide 3 × 3', () => blank(3)],
-  ['Vide 2 × 2', () => blank(2)],
-] as const) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = label;
-  button.addEventListener('click', () => {
-    plaza = make();
-    drawFloor();
-    show();
-  });
-  element('departs').append(button);
+const swatch = (surface: RoadCellSurface, tint: PlazaTint) => tintedSurface(floorColours[surface], tint).toHexString(),
+  models = [
+    { name: 'Grande place', recipe: trial(3) },
+    { name: 'Place fleurie', recipe: flowered() },
+    { name: 'Carotte', recipe: drawn() },
+    { name: 'Placette', recipe: trial(2) },
+    { name: 'Vide, grande', recipe: blank(3) },
+    { name: 'Vide, petite', recipe: blank(2) },
+  ],
+  HINTS: Record<PlazaMode, () => string> = {
+    look: () => 'Glissez pour tourner · molette : zoomer',
+    models: () => 'Choisissez un point de départ · « Annuler » rend votre place',
+    draw: () =>
+      tool.kind === 'floor' || tool.kind === 'tint'
+        ? 'Glissez pour peindre · clic droit : tourner la vue'
+        : tool.kind === 'erase'
+          ? 'Cliquez ou glissez sur ce qui part'
+          : 'Cliquez pour poser · R : tourner l’accessoire visé · clic droit : tourner la vue',
+  };
+function drawHud(): void {
+  hud.render(
+    createElement(PlazaPalette, {
+      mode,
+      tool,
+      view,
+      models,
+      status: message || HINTS[mode](),
+      closed: canvas.dataset.fermes !== undefined && canvas.dataset.fermes !== '0',
+      canUndo: history.length > 0,
+      swatch,
+      onMode: chooseMode,
+      onTool: (next) => {
+        tool = next;
+        // The empty places only show on their layer.
+        if (next.kind === 'anchor') view = { ...view, anchors: true };
+        show();
+      },
+      onView: (next) => {
+        view = next;
+        showLight();
+        show();
+      },
+      onModel: (recipe) => {
+        const previous = plaza;
+        plaza = recipe;
+        drawFloor();
+        show();
+        remember(previous);
+      },
+      onUndo: undo,
+    }),
+  );
 }
 function showLight(): void {
-  daylight.intensity = night.checked ? 0.3 : 0.62;
-  sun.intensity = night.checked ? 0.08 : 0.5;
-  scene.clearColor = night.checked ? new Color4(0.03, 0.05, 0.08, 1) : new Color4(0.55, 0.68, 0.74, 1);
+  daylight.intensity = view.night ? 0.3 : 0.62;
+  sun.intensity = view.night ? 0.08 : 0.5;
+  scene.clearColor = view.night ? new Color4(0.03, 0.05, 0.08, 1) : new Color4(0.55, 0.68, 0.74, 1);
 }
-night.addEventListener('change', showLight);
-layer.addEventListener('change', () => show());
-routesShown.addEventListener('change', () => show());
 window.addEventListener('resize', () => engine.resize());
 
 showLight();
 drawFloor();
+drawHud();
 await loadShapes();
-pick(tool, first);
 show();
 scene.onBeforeRenderObservable.add(() => {
   const now = performance.now();
   if (floorStale) drawFloor();
-  fires.animate(now, night.checked, 1);
+  fires.animate(now, view.night, 1);
   for (const walker of walkers) walk(walker, Math.min(0.1, engine.getDeltaTime() / 1000));
 });
 engine.runRenderLoop(() => scene.render());

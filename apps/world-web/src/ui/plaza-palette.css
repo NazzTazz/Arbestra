@@ -1,0 +1,130 @@
+/* The workshop of the squares keeps the catalogue of « Constructions »; only what it adds is here. */
+.construction-families.plaza-domains {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.construction-showroom.plaza-showroom {
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #91b8e8b8 transparent;
+}
+.construction-showroom.plaza-models {
+  left: 158px;
+}
+.plaza-showroom .showroom-model {
+  flex-basis: 136px;
+  grid-template-columns: 96px 36px;
+}
+.plaza-showroom .showroom-model strong {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.plaza-showroom .showroom-model .resource-costs {
+  font-size: 0.74rem;
+}
+.plaza-tints {
+  flex: 0 0 190px;
+  display: grid;
+  grid-template-rows: 24px auto;
+  gap: 8px;
+  align-content: start;
+  color: #f5f8ff;
+  text-shadow: 0 1px 3px #071528;
+  font-size: 0.88rem;
+}
+.plaza-tints strong {
+  align-self: center;
+}
+.plaza-tints > div {
+  display: grid;
+  grid-template-columns: repeat(4, 40px);
+  grid-auto-rows: 40px;
+  gap: 6px;
+}
+.plaza-tints button {
+  border: 1px solid var(--hud-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.plaza-tints button[aria-pressed='true'] {
+  outline: 3px solid #fff;
+  outline-offset: -1px;
+}
+.plaza-tints button:focus-visible {
+  outline: 3px solid #b7d6ff;
+}
+.plaza-anchor {
+  display: grid;
+  place-items: center;
+}
+.plaza-anchor i {
+  border: 2px solid #b7d6ff;
+  border-radius: 6px;
+  background: #7fc4ff73;
+}
+.plaza-plan {
+  height: 98px;
+  border-radius: 4px;
+  filter: drop-shadow(0 5px 4px #26344750);
+}
+.plaza-plan .is-green {
+  fill: #426b2c;
+}
+.plaza-plan .is-bench {
+  fill: #6b4526;
+}
+.plaza-plan .is-brazier {
+  fill: #f08a2c;
+}
+.plaza-plan .is-well,
+.plaza-plan .is-fountain {
+  fill: #3f7f9f;
+}
+.plaza-plan .is-empty {
+  fill: #7fc4ff;
+}
+.plaza-showroom .showroom-model:not(:has(.resource-costs)) {
+  flex-basis: 130px;
+  grid-template-columns: 130px;
+}
+/* The strip the game keeps under its catalogue: what to do, then what to show. */
+.plaza-bar {
+  position: fixed;
+  z-index: 35;
+  inset: auto 0 0;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px;
+  background: var(--hud-main);
+  color: #edf4ff;
+  font-size: 0.82rem;
+}
+.plaza-bar > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plaza-bar .is-closed {
+  color: #ffb3a8;
+}
+.plaza-bar button {
+  padding: 3px 10px;
+  border: 1px solid var(--hud-border);
+  border-radius: 4px;
+  background: #284469;
+  color: #edf4ff;
+  cursor: pointer;
+}
+.plaza-bar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.plaza-bar button[aria-pressed='true'] {
+  background: #4c78b2;
+}
+.plaza-bar button:focus-visible {
+  outline: 2px solid #b7d6ff;
+}

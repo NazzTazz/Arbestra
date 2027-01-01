@@ -5,123 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Essai : dessiner une place</title>
     <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #1e2420;
-        color: #e8e6df;
-        font:
-          14px/1.5 system-ui,
-          sans-serif;
-      }
       #vue {
         width: 100%;
         height: 100%;
         display: block;
         touch-action: none;
       }
-      aside {
-        position: fixed;
-        left: 12px;
-        top: 12px;
-        width: 236px;
-        max-height: calc(100% - 48px);
-        overflow: auto;
-        padding: 12px 14px;
-        border-radius: 8px;
-        background: #13221ee8;
-      }
-      fieldset {
-        margin: 10px 0 0;
-        padding: 0;
-        border: 0;
-      }
-      legend {
-        padding: 0 0 4px;
-        color: #b9c4b4;
-      }
-      .outils {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      button {
-        min-height: 32px;
-        padding: 4px 10px;
-        border: 1px solid #47604f;
-        border-radius: 6px;
-        background: #22382f;
-        color: inherit;
-        font: inherit;
-        cursor: pointer;
-      }
-      button[aria-pressed='true'] {
-        border-color: #f1d48a;
-        background: #51502f;
-      }
-      #teintes {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-      }
-      #teintes button[aria-pressed='true'] {
-        box-shadow:
-          0 0 0 2px #13221e,
-          0 0 0 4px #f1d48a;
-      }
-      button:focus-visible {
-        outline: 2px solid #f1d48a;
-        outline-offset: 2px;
-      }
-      label {
-        display: block;
-      }
-      #etat {
-        min-height: 3em;
-        margin: 10px 0 0;
-      }
-      #etat[data-ferme] {
-        color: #ff9d8f;
-      }
     </style>
   </head>
   <body>
-    <canvas id="vue"></canvas>
-    <aside>
-      <strong>Dessiner une place</strong>
-      <fieldset>
-        <legend>Partir de</legend>
-        <div class="outils" id="departs"></div>
-      </fieldset>
-      <fieldset>
-        <legend>Sol, au pinceau</legend>
-        <div class="outils" id="sols"></div>
-      </fieldset>
-      <fieldset>
-        <legend>Teinte</legend>
-        <div class="outils" id="teintes"></div>
-      </fieldset>
-      <fieldset>
-        <legend>Ancrages</legend>
-        <div class="outils" id="ancrages"></div>
-      </fieldset>
-      <fieldset>
-        <legend>Accessoires</legend>
-        <div class="outils" id="accessoires"></div>
-      </fieldset>
-      <fieldset>
-        <legend>Autres</legend>
-        <div class="outils" id="autres"></div>
-      </fieldset>
-      <fieldset>
-        <legend>Afficher</legend>
-        <label><input id="calque" type="checkbox" /> Calque des ancrages</label>
-        <label><input id="trajets" type="checkbox" checked /> Trajets des villageois</label>
-        <label><input id="nuit" type="checkbox" /> Nuit</label>
-      </fieldset>
-      <p id="etat" role="status">Chargement…</p>
-    </aside>
+    <div class="game-shell">
+      <canvas id="vue"></canvas>
+      <div id="atelier"></div>
+    </div>
     <script type="module" src="./places.ts"></script>
   </body>
 </html>

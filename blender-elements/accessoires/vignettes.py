@@ -2,11 +2,12 @@
 
 blender --background --python blender-elements/accessoires/vignettes.py
 """
-import bpy, pathlib
+import bpy, gzip, pathlib, tempfile
 from mathutils import Vector
 racine = pathlib.Path(__file__).resolve().parents[2] / "apps/world-web/public"
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=str(next((racine/'accessories').glob('road-*.glb'))))
+livre=pathlib.Path(tempfile.mkdtemp())/'road.glb'; livre.write_bytes(gzip.decompress(next((racine/'accessories').glob('road-*.glb.gz')).read_bytes()))
+bpy.ops.import_scene.gltf(filepath=str(livre))
 sc=bpy.context.scene
 sc.render.engine='BLENDER_EEVEE'; sc.render.film_transparent=True; sc.view_settings.view_transform='Standard'
 sc.render.resolution_x, sc.render.resolution_y=384,240
@@ -22,4 +23,17 @@ for code, nom in {'bush-cube': 'hedge-cube-seul', 'bush-quarter': 'hedge-quart-s
     o=bpy.data.objects[nom]
     zs=[(o.matrix_world@Vector(v)).z for v in o.bound_box]; milieu=Vector((0,0,(min(zs)+max(zs))/2))
     d=Vector((1,-1.25,.85)).normalized(); c.location=milieu+d*6; c.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); c.data.ortho_scale={'bench':1.75}.get(code,1.55)
+    sc.render.filepath=str(racine/'thumbnails'/f'{code}.png'); bpy.ops.render.render(write_still=True)
+# La fontaine et le puits ne vont que sur une place : leurs modeles sont encore ceux du banc.
+banc = pathlib.Path(__file__).resolve().parents[2] / "apps/world-web/bench/assets/accessoires"
+for code, fichier, echelle in (('fountain', 'fontaine', 3.5), ('well', 'puits', 2.3)):
+    for o in bpy.data.objects:
+        if o.type=='MESH': o.hide_render=True
+    avant=set(bpy.data.objects); connus=set(bpy.data.materials)
+    bpy.ops.import_scene.gltf(filepath=str(banc/f'{fichier}.glb'))
+    for m in set(bpy.data.materials)-connus:
+        b=next(n for n in m.node_tree.nodes if n.type=='BSDF_PRINCIPLED'); b.inputs['Specular IOR Level'].default_value=0; b.inputs['Roughness'].default_value=1
+    pieces=[o for o in set(bpy.data.objects)-avant if o.type=='MESH']; print('PIECES', code, [o.name for o in pieces])
+    zs=[(o.matrix_world@Vector(v)).z for o in pieces for v in o.bound_box]; milieu=Vector((0,0,(min(zs)+max(zs))/2))
+    d=Vector((1,-1.25,.85)).normalized(); c.location=milieu+d*9; c.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); c.data.ortho_scale=echelle
     sc.render.filepath=str(racine/'thumbnails'/f'{code}.png'); bpy.ops.render.render(write_still=True)
