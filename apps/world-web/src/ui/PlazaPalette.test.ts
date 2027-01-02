@@ -40,7 +40,9 @@ it('keeps the tints beside the floors, the tabs for what stands, and the plans a
   expect(floor.match(/stone-1\/\w+/g)).toHaveLength(8);
   expect(floor).not.toContain('Végétation');
   const elements = show('elements');
-  for (const part of ['Végétation', 'Mobilier', 'Haie arrondie', 'Détruire']) expect(elements).toContain(part);
+  for (const part of ['Végétation', 'Mobilier', 'Haie arrondie', 'Détruire', 'Arrivées'])
+    expect(elements).toContain(part);
+  expect(floor).not.toContain('Arrivées');
   expect(elements).not.toContain('Petite Pierre');
   const models = show('models');
   // Its own size first; every one is offered, the short side first.

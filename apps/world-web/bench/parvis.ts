@@ -1,6 +1,7 @@
 import type { PlazaElementKind } from '@arbestra/contracts';
 
-/** A 9 x 5 square drawn by Tristan in the trial, meant for the front of the university: as they left it. */
+/** A 9 x 5 square drawn by Tristan in the trial, meant for the front of the university: as they left it, but for
+ * one bench of the row 16, turned by mistake, that they had put back like its neighbours on 2 January 2027. */
 export const PARVIS_FLOOR = [
   '111111111111111111111111111111111111',
   '111111111111111111111111111111111111',
@@ -101,7 +102,7 @@ export const PARVIS: ReadonlyArray<readonly [PlazaElementKind, readonly Spot[]]>
       [10, 16, 3],
       [13, 16, 3],
       [16, 16, 3],
-      [18, 16, 0],
+      [18, 16, 3],
       [21, 16, 3],
       [27, 16, 3],
       [30, 16, 3],
