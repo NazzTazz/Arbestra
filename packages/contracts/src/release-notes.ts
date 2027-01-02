@@ -27,10 +27,6 @@ export const RELEASE_NOTES: readonly Release[] = [
         title: 'Qui a éteint ?',
         text: 'Vos routes ne s’éclairent plus toutes seules : les braseros se posent à la main, où vous voulez. Vos anciens accessoires de carrefour ont glissé jusqu’à la place libre la plus proche. Avec tact, je vous assure.',
       },
-      {
-        title: 'Un banc à la bonne taille',
-        text: 'Il a rétréci pour aller à vos habitants, et se tourne face à la route ou dos à elle. Comptez une pierre taillée et deux bois d’œuvre. Le repos a un prix, on me l’a répété.',
-      },
     ],
   },
   {
