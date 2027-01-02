@@ -5,8 +5,10 @@ import {
   plazaClearance,
   plazaDoors,
   plazaAnchorPosition,
+  plazaBlockers,
   plazaElementOrigin,
   plazaFreeBorder,
+  plazaGround,
   plazaRecipeRefusal,
   plazaRoutes,
   plazaSeats,
@@ -16,7 +18,7 @@ import {
   type PlazaRecipe,
 } from '@arbestra/contracts';
 import { describe, expect, it } from 'vitest';
-import { benchStrip, oracleSquare, parvis as parvisModel } from '../../bench/place-models';
+import { benchStrip, frenchGarden, oracleSquare, parvis as parvisModel } from '../../bench/place-models';
 import { plazaPath, plazaPlace, PlazaStroller, type PlazaPlace } from './plaza-stroll';
 
 const SQUARE = PLAZA_SIZES[0];
@@ -381,5 +383,26 @@ describe('the benches of the squares drawn before 1 January 2027', () => {
     const seats = seatsOf(parvisModel());
     for (const seat of seatsOf(before)) expect(seats).toContain(seat);
     expect(seats.length).toBeGreaterThanOrEqual(seatsOf(before).length);
+  });
+});
+
+describe('the « jardin à la française »', () => {
+  it('is sound: each corner tile, shut in behind the round of the hedge, is only a nook', () => {
+    const garden = frenchGarden(),
+      { reached } = plazaGround(garden);
+    expect([garden.size.width, garden.size.depth, garden.anchors.length]).toEqual([5, 3, 93]);
+    // The four refusals Tristan met on 2 January 2027, before a nook was only closed.
+    expect(plazaBlockers(garden)).toEqual([]);
+    expect(plazaRecipeRefusal(garden)).toBeNull();
+    // One piece of floor, all but the four corner tiles; one comes in by the middle of each side.
+    expect([0, 19, 220, 239].map((corner) => reached[corner])).toEqual([0, 0, 0, 0]);
+    expect(reached.reduce((sum, each) => sum + each, 0)).toBe(240 - 92 - 4 - 4);
+    expect(plazaFreeBorder(garden)).toEqual([
+      [8, 9, 10, 11],
+      [119, 139],
+      [228, 229, 230, 231],
+      [100, 120],
+    ]);
+    expect(plazaRoutes(garden)).toHaveLength(8);
   });
 });

@@ -12,6 +12,7 @@ import {
   type PlazaSurface,
   type PlazaTint,
 } from '@arbestra/contracts';
+import { FRENCH_GARDEN } from './jardin-a-la-francaise';
 import { ORACLE, ORACLE_TINTS } from './place-de-l-oracle';
 import { PARVIS, PARVIS_FLOOR } from './parvis';
 
@@ -64,3 +65,8 @@ export function oracleSquare(): PlazaRecipe {
     anchors: anchorsOf(ORACLE),
   };
 }
+/** The « jardin à la française » (jardin-a-la-francaise.ts). */
+export const frenchGarden = (): PlazaRecipe => ({
+  ...blank(PLAZA_SIZES[1]),
+  anchors: FRENCH_GARDEN.map(([kind, column, row, turns]) => standing(kind, column, row, turns)),
+});
