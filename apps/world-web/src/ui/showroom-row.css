@@ -1,0 +1,77 @@
+.construction-showroom.has-chevrons {
+  gap: 0;
+  overflow: hidden;
+  padding-inline: 0;
+}
+.showroom-track {
+  /* The cards are measured from here. */
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+/* Older Safari. */
+.showroom-track::-webkit-scrollbar {
+  display: none;
+}
+.showroom-chevron {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #f5f8ff;
+  cursor: pointer;
+  opacity: 0.75;
+  user-select: none;
+  transition: opacity 0.15s;
+}
+.showroom-chevron:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+.showroom-chevron[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.2;
+}
+.showroom-chevron[hidden] {
+  visibility: hidden;
+}
+.showroom-chevron:focus-visible {
+  outline: 2px solid #4c78b2;
+  outline-offset: -3px;
+}
+.showroom-chevron svg {
+  width: 16px;
+  height: 31px;
+  filter: drop-shadow(0 1px 2px #071528);
+}
+.showroom-chevron path {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 1000px) {
+  .showroom-track {
+    gap: 8px;
+  }
+}
+/* On a phone, one whole card between the chevrons. */
+@media (max-width: 580px) {
+  .infrastructure-showroom .showroom-model {
+    flex-basis: 150px;
+    grid-template-columns: 96px 50px;
+  }
+  .infrastructure-showroom .showroom-model strong {
+    grid-column: 1 / -1;
+    white-space: nowrap;
+  }
+}
