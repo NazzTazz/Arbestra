@@ -814,6 +814,21 @@ export interface PlazaJoinedPiece {
   quarterTurns: number;
 }
 
+/** The shape and the turn that join given sides, one bit per side, worked out once: a square piece whichever
+ * way it is turned, a round one as it is turned. A square full of hedges asks for hundreds at each change. */
+const JOINED_BY_SIDES = (() => {
+  const table = new Map<number, { shape: PlazaJoinedShape; quarterTurns: number }>();
+  for (const quarter of [false, true])
+    for (let quarterTurns = 0; quarterTurns < 4; quarterTurns++)
+      for (const [shape, base] of Object.entries(PLAZA_JOINED_SHAPES) as Array<[PlazaJoinedShape, readonly number[]]>) {
+        if (shape.startsWith('quart') !== quarter) continue;
+        const sides = base.reduce((mask, side) => mask | (1 << (side + quarterTurns) % 4), 0),
+          key = quarter ? 16 * (quarterTurns + 1) + sides : sides;
+        // The first turn that fits: a straight piece is the same half a turn further.
+        if (!table.has(key)) table.set(key, { shape, quarterTurns });
+      }
+  return table;
+})();
 /** The shape of each piece of hedge or planter, inferred from its neighbours
  * like a road cell: planters in a row make one long one. The player only
  * chooses the kind. On a larger anchor, a piece stands alone. */
@@ -829,21 +844,15 @@ export function plazaJoinedPieces(recipe: Pick<PlazaRecipe, 'anchors'>): PlazaJo
     opens = (piece: (typeof pieces)[number], side: number) =>
       !piece.quarter || side === (2 + piece.turns) % 4 || side === (3 + piece.turns) % 4;
   return pieces.map((piece) => {
-    const { family, quarter, column, row, span } = piece,
-      sides = STEPS.flatMap(([dx, dy], side) => {
-        const neighbour = span === 1 ? small.get(`${column + dx}:${row + dy}`) : undefined;
-        return neighbour?.family === family && opens(piece, side) && opens(neighbour, (side + 2) % 4) ? [side] : [];
-      }).join();
-    for (const quarterTurns of quarter ? [piece.turns] : [0, 1, 2, 3])
-      for (const [shape, base] of Object.entries(PLAZA_JOINED_SHAPES) as Array<[PlazaJoinedShape, readonly number[]]>)
-        if (
-          shape.startsWith(quarter ? 'quart' : 'cube') &&
-          base
-            .map((side) => (side + quarterTurns) % 4)
-            .sort()
-            .join() === sides
-        )
-          return { family, shape, column, row, quarterTurns };
-    throw new Error(`No shape joins the sides ${sides}`);
+    const { family, quarter, column, row, span } = piece;
+    let sides = 0;
+    if (span === 1)
+      STEPS.forEach(([dx, dy], side) => {
+        const neighbour = small.get(`${column + dx}:${row + dy}`);
+        if (neighbour?.family === family && opens(piece, side) && opens(neighbour, (side + 2) % 4)) sides |= 1 << side;
+      });
+    const joined = JOINED_BY_SIDES.get(quarter ? 16 * ((piece.turns % 4) + 1) + sides : sides);
+    if (!joined) throw new Error(`No shape joins the sides ${sides.toString(2)}`);
+    return { family, shape: joined.shape, column, row, quarterTurns: joined.quarterTurns };
   });
 }

@@ -9,7 +9,9 @@ import {
   plazaElementOrigin,
   plazaFreeBorder,
   plazaGround,
+  plazaJoinedPieces,
   plazaRecipeRefusal,
+  plazaRouteSteps,
   plazaRoutes,
   plazaSeats,
   type PlazaAnchor,
@@ -18,7 +20,7 @@ import {
   type PlazaRecipe,
 } from '@arbestra/contracts';
 import { describe, expect, it } from 'vitest';
-import { benchStrip, frenchGarden, oracleSquare, parvis as parvisModel } from '../../bench/place-models';
+import { benchStrip, frenchGarden, maze, oracleSquare, parvis as parvisModel } from '../../bench/place-models';
 import { plazaPath, plazaPlace, PlazaStroller, type PlazaPlace } from './plaza-stroll';
 
 const SQUARE = PLAZA_SIZES[0];
@@ -445,5 +447,105 @@ describe('the « jardin à la française »', () => {
     expect(plazaDoors(park)).toEqual([null, null, null, { x: -2.5, y: 0.125 }]);
     expect(plazaGround(park).reached.reduce((sum, each) => sum + each, 0)).toBe(240 - 92 - 4 - 4 - 11);
     expect(plazaRoutes(park)).toEqual([]);
+  });
+});
+
+describe('the maze drawn by a tester: corridors one tile wide, two ways in of a single tile', () => {
+  const drawing = maze(),
+    { size } = drawing,
+    covered = new Set(drawing.anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor))),
+    clearance = (point: PlazaPoint) => plazaClearance(size, point, covered),
+    [south, north] = [
+      { x: 1.875, y: -2.5 },
+      { x: -0.875, y: 2.5 },
+    ];
+
+  it('is sound, and only lets one in where it is open', () => {
+    expect([size.width, size.depth, drawing.anchors.length]).toEqual([5, 5, 219]);
+    expect(plazaBlockers(drawing)).toEqual([]);
+    expect(plazaRecipeRefusal(drawing)).toBeNull();
+    // One piece of floor: every tile left free, by either of the two openings.
+    expect(plazaGround(drawing).reached.reduce((sum, each) => sum + each, 0)).toBe(400 - 219);
+    expect(plazaFreeBorder(drawing)).toEqual([[17], [], [386], []]);
+    // No side has its middle free. The arrival of each open side comes in by its opening, never in a hedge; the
+    // two sides closed from end to end have none, and no two arrivals share a tile.
+    expect(plazaDoors(drawing)).toEqual([south, null, north, null]);
+    for (const door of [south, north]) expect(clearance(door)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+    // Every hedge takes a shape the models have: straight pieces, corners, ends and tees.
+    const shapes = new Map<string, number>();
+    for (const { shape } of plazaJoinedPieces(drawing)) shapes.set(shape, (shapes.get(shape) ?? 0) + 1);
+    expect(Object.fromEntries(shapes)).toEqual({ 'cube-angle': 8, 'cube-bout': 26, 'cube-droit': 159, 'cube-t': 26 });
+  });
+
+  it('goes from one opening to the other along the corridors, and works two ways out, no more', () => {
+    const routes = plazaRoutes(drawing),
+      { reached, tileAt } = plazaGround(drawing);
+    // A hot path when a player fills a square with hedges: one way each way between the two doors.
+    expect([...plazaRouteSteps(drawing)]).toHaveLength(2);
+    expect(routes.map(({ from, to }) => `${from}>${to}`)).toEqual(['0>2', '2>0']);
+    for (const { from, points } of routes) {
+      expect([points[0], points.at(-1)]).toEqual(from ? [north, south] : [south, north]);
+      let length = 0;
+      points.forEach((point, index) => {
+        // Never in a hedge, nor closer than a villager is wide: at each point, and all along each step.
+        expect(clearance(point)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+        if (!index) return;
+        const last = points[index - 1]!;
+        length += Math.hypot(point.x - last.x, point.y - last.y);
+        for (let t = 0.1; t < 1; t += 0.1)
+          expect(
+            clearance({ x: last.x + (point.x - last.x) * t, y: last.y + (point.y - last.y) * t }),
+          ).toBeGreaterThanOrEqual(PLAZA_WALKER_RADIUS);
+        // In the corridors: on floor one walks on, but for the two points that stand on the outline.
+        if (index < points.length - 1) expect(reached[tileAt(point)]).toBe(1);
+      });
+      // Forty-two tiles by the shortest corridors, ten cells and a half: the corners are rounded, not cut.
+      expect(length).toBeGreaterThan(9.5);
+      expect(length).toBeLessThanOrEqual(10.5);
+    }
+  });
+
+  it('is walked through from door to door: nobody steps in to turn round on the doorstep', () => {
+    const place = plazaPlace(drawing, undefined, plazaRoutes(drawing)),
+      all = crowd(place),
+      cameIn = all.map(() => -1),
+      since = all.map(() => 0),
+      doorOf = (each: PlazaStroller) =>
+        place.doors.findIndex((door) => door && Math.hypot(door.x - each.x, door.y - each.y) < 0.01);
+    let crossed = 0,
+      shortest = Infinity,
+      closest = Infinity,
+      reads = 0,
+      most = 0;
+    // No bench, no water, and no room to stand anywhere: a villager has nothing to do there but to go through.
+    expect([place.seats.length, place.views.length, place.halts.length]).toEqual([0, 0, 0]);
+    const read = place.ground.clearance;
+    place.ground.clearance = (point) => {
+      reads++;
+      return read(point);
+    };
+    for (let frame = 0; frame < 18_000; frame++)
+      all.forEach((each, index) => {
+        const was = each.visible,
+          before = reads;
+        each.update(1 / 30);
+        most = Math.max(most, reads - before);
+        if (!was && each.visible) {
+          cameIn[index] = doorOf(each);
+          since[index] = frame;
+        }
+        if (was && !each.visible) {
+          // Out by the other door, after a walk of half a minute or so.
+          expect(doorOf(each)).toBe(cameIn[index] ? 0 : 2);
+          shortest = Math.min(shortest, (frame - since[index]!) / 30);
+          crossed++;
+        }
+        if (each.visible) closest = Math.min(closest, clearance(each));
+      });
+    expect(crossed).toBeGreaterThan(60);
+    expect(shortest).toBeGreaterThan(20);
+    expect(closest).toBeGreaterThanOrEqual(PLAZA_WALKER_RADIUS);
+    // The ground is read when one sets off, a bounded number of times, never on the way.
+    expect(most).toBeLessThan(6000);
   });
 });

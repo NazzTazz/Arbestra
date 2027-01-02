@@ -58,7 +58,7 @@ import {
   type PlazaTint,
   type VillageState,
 } from '@arbestra/contracts';
-import { benchStrip, blank, frenchGarden, oracleSquare, parvis, standing } from './place-models';
+import { benchStrip, blank, frenchGarden, maze, oracleSquare, parvis, standing } from './place-models';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
 import { OracleStatues } from '../src/scene/oracle-statue';
@@ -1190,6 +1190,7 @@ const swatch = (surface: PlazaSurface, tint: PlazaTint) => tintedSurface(floorCo
     { name: 'Parc', recipe: park(size) },
     ...(size === PLAZA_SIZES[6] ? [{ name: 'Parvis', recipe: parvis() }] : []),
     ...(size === PLAZA_SIZES[1] ? [{ name: 'Jardin à la française', recipe: frenchGarden() }] : []),
+    ...(size === PLAZA_SIZES[4] ? [{ name: 'Labyrinthe', recipe: maze() }] : []),
     ...(size === PLAZA_SIZES[0]
       ? [
           { name: 'Place de l’Oracle', recipe: oracleSquare() },

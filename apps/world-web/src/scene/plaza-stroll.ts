@@ -351,6 +351,10 @@ export class PlazaStroller {
       this.#leaving = true;
       this.#follow(through.route);
     } else this.#next();
+    // Nowhere to stop and no other door to walk to: they would turn round on the doorstep. Nobody comes in
+    // for that.
+    if (this.#leaving && this.#path.length === 2 && apart(this.#path[0]!, this.#path[1]!) < 1e-3)
+      this.#goAway(4 + this.#draw() * 8);
   }
   /** Towards a bench, the water or anywhere, then out; they wait where they are when nothing can be reached. */
   #next(): void {
@@ -380,15 +384,18 @@ export class PlazaStroller {
         this.#follow(seat ? [...path, seat.stand] : path);
         return;
       }
-    const doors = this.#doors();
-    while (doors.length) {
-      const [side] = doors.splice(Math.floor(this.#draw() * doors.length), 1),
-        path = pathTo(this.#door(side!));
-      if (!path) continue;
-      this.#leaving = true;
-      this.#follow(path);
-      return;
-    }
+    // Out by any door but the one they stand in, which is only the last resort.
+    const doors = this.#doors(),
+      apartFrom = (side: number) => apart(this.#door(side), here) > 1e-3;
+    for (const among of [doors.filter(apartFrom), doors.filter((side) => !apartFrom(side))])
+      while (among.length) {
+        const [side] = among.splice(Math.floor(this.#draw() * among.length), 1),
+          path = pathTo(this.#door(side!));
+        if (!path) continue;
+        this.#leaving = true;
+        this.#follow(path);
+        return;
+      }
     this.#halts = 1;
     this.#look(2);
   }

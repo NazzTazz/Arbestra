@@ -13,6 +13,7 @@ import {
   type PlazaTint,
 } from '@arbestra/contracts';
 import { FRENCH_GARDEN } from './jardin-a-la-francaise';
+import { MAZE } from './labyrinthe';
 import { ORACLE, ORACLE_TINTS } from './place-de-l-oracle';
 import { PARVIS, PARVIS_FLOOR } from './parvis';
 
@@ -69,4 +70,9 @@ export function oracleSquare(): PlazaRecipe {
 export const frenchGarden = (): PlazaRecipe => ({
   ...blank(PLAZA_SIZES[1]),
   anchors: FRENCH_GARDEN.map(([kind, column, row, turns]) => standing(kind, column, row, turns)),
+});
+/** The maze (labyrinthe.ts). */
+export const maze = (): PlazaRecipe => ({
+  ...blank(PLAZA_SIZES[4]),
+  anchors: MAZE.map(([column, row, turns]) => standing('bush-cube', column, row, turns)),
 });
