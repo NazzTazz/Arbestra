@@ -44,7 +44,7 @@ test('les accessoires défilent par deux chevrons, sans barre', async ({ page, i
     }).toPass({ timeout: 20_000 });
     await expect(on).toBeFocused();
     await expect(back).toBeEnabled();
-    await expect(row.getByRole('button', { name: 'Banc' })).toBeInViewport({ ratio: 0.9 });
+    await expect(track.getByRole('button').last()).toBeInViewport({ ratio: 0.9 });
     await page.screenshot({ path: info.outputPath(`fin-${size.width}.png`) });
   }
 
