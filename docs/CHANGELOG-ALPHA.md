@@ -2,7 +2,20 @@
 
 Résumé orienté joueur et testeur de chaque version `alpha-*` déployée, de la plus récente à la plus ancienne. Chaque version couvre les commits depuis le tag alpha précédent ; la première (alpha-2026.10.16.1) regroupe l'historique antérieur, soit le socle de l'alpha.
 
-Mis à jour le 31 décembre 2026.
+Mis à jour le 2 janvier 2027.
+
+## alpha-2027.01.02.1 — 2 janvier 2027
+
+- **Accessoires au bord des routes** : haie, haie arrondie, buisson rond, bacs à fleurs bas et hauts, banc et brasero se posent sur quatre emplacements par côté de case de route. L'herbe devant une porte reste libre. Un banc prend deux emplacements, face ou dos à la route.
+- **Raccords** : haies et bacs voisins se soudent ; la pièce arrondie fait un quart de rond.
+- **Déplacer, tourner, retirer** : clic droit pour prendre un accessoire, R pour le tourner, Suppr pour le retirer. Le déplacement est gratuit, le retrait ne rembourse rien.
+- **Prix** : haie et buisson, 1 bois ; bac bas, 2 pierres ; bac haut, 4 pierres ; brasero, 2 pierres et 1 bois ; banc, 1 pierre taillée et 2 bois d'œuvre. L'arrondi coûte le prix de la pièce droite.
+- **Refus** : emplacement absent ou pris, convoi en cours sur le passage, bâtiment qui serait enfermé. Un tronçon de route sans bâtiment peut être enfermé.
+- **Braseros automatiques supprimés** : les routes ne s'éclairent plus seules.
+- **Anciens accessoires de coin** : déplacés à l'emplacement libre le plus proche, sans frais, jamais devant une porte.
+- **Onglet resté ouvert pendant une mise à jour** : le jeu propose de recharger, au lieu de redemander le village sans fin.
+- **Connu** : les habitants ne contournent pas les accessoires, les convois si. Un bâtiment construit après coup peut avoir sa porte face à une haie. Seul le village propriétaire voit ses accessoires.
+- *Technique :* migrations 097 et 098.
 
 ## alpha-2027.01.01.1 — 1er janvier 2027
 

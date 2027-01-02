@@ -12,6 +12,24 @@ import type { Release } from './releases.js';
  */
 export const RELEASE_NOTES: readonly Release[] = [
   {
+    id: 'alpha-2027.01.02.1',
+    date: '2027-01-02',
+    items: [
+      {
+        title: 'Vos routes s’habillent',
+        text: 'Haies, bacs à fleurs, buissons et bancs se posent au bord de vos routes. Les haies voisines se soudent toutes seules. Je n’y suis pour rien : elles s’entendent bien.',
+      },
+      {
+        title: 'Rien n’est vissé',
+        text: 'Un clic droit soulève un accessoire, R le tourne, Suppr le retire. Le déplacer ne coûte rien. Le retirer ne rend rien non plus : j’ai vérifié deux fois.',
+      },
+      {
+        title: 'Qui a éteint ?',
+        text: 'Vos routes ne s’éclairent plus toutes seules : les braseros se posent à la main, où vous voulez. Vos anciens accessoires de carrefour ont glissé jusqu’à la place libre la plus proche. Avec tact, je vous assure.',
+      },
+    ],
+  },
+  {
     id: 'alpha-2027.01.01.1',
     date: '2027-01-01',
     items: [

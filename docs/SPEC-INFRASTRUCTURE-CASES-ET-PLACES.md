@@ -195,6 +195,7 @@ Remplace les ancrages aux coins de case (§5.1, §5.2) et les braseros automatiq
 - un bâtiment construit après coup peut avoir sa porte face à une haie déjà posée ;
 - seul le village propriétaire voit ses accessoires ;
 - le contrôle « bâtiment enfermé » a deux limites acceptées : une enceinte de plus de 4 096 quarts de case (256 cases) n'est pas refusée, et il ne regarde que les accessoires du village qui pose, pas ceux de ses voisins.
+- **décidé par Tristan le 2 janvier 2027**, à la recette sur staging : le refus reste réservé aux bâtiments. Un tronçon de route qui ne dessert aucun bâtiment peut être enfermé.
 
 ## 6. Embellissements et places
 
