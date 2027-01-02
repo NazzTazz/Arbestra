@@ -50,7 +50,6 @@ import {
   type PlazaAnchor,
   type PlazaArrival,
   type PlazaElementKind,
-  type PlazaJoinedFamily,
   type PlazaPoint,
   type PlazaRecipe,
   type PlazaRoute,
@@ -72,6 +71,7 @@ import { CELL_UNITS, WorldSpace } from '../src/scene/world-space';
 import '../src/styles.css';
 import { Hud } from '../src/ui/Hud';
 import { PLAZA_TINT_NAMES, PlazaPalette, type PlazaMode, type PlazaTool, type PlazaView } from '../src/ui/PlazaPalette';
+import { joinedModel } from './joined-models';
 import { accessoryKit } from './kit-accessoires';
 
 const FILES = import.meta.glob<string>('./assets/accessoires/*.glb', { query: '?url', import: 'default', eager: true });
@@ -408,15 +408,32 @@ function keep(key: string, make: () => { dispose: () => void }): void {
   standingBefore.delete(key);
   standingNow.set(key, known ?? make());
 }
-function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean): void {
+function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean, mirrored = false): void {
   const source = shapes.get(shape);
   if (!source) return console.warn(`Forme absente du banc : ${shape}`);
-  keep([shape, anchor.column, anchor.row, anchor.span, anchor.depth, quarterTurns, red].join(), () =>
-    made(source, shape, anchor, quarterTurns, red),
+  keep([shape, anchor.column, anchor.row, anchor.span, anchor.depth, quarterTurns, red, mirrored].join(), () =>
+    made(source, shape, anchor, quarterTurns, red, mirrored),
   );
 }
-function made(source: { parts: Mesh[] }, shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean) {
-  const root = holder(plazaElementOrigin(plaza.size, anchor), quarterTurns);
+function made(
+  source: { parts: Mesh[] },
+  shape: string,
+  anchor: PlazaAnchor,
+  quarterTurns: number,
+  red: boolean,
+  mirrored: boolean,
+) {
+  const root = holder(plazaElementOrigin(plaza.size, anchor), quarterTurns),
+    top = root.parent!;
+  if (mirrored) {
+    // Across the diagonal through the round corner of the piece: x and z change places. A half turn, the
+    // one the holder adds, leaves that line where it is.
+    const mirror = new TransformNode('miroir', scene);
+    mirror.parent = top;
+    mirror.rotation.y = Math.PI / 2;
+    mirror.scaling.x = -1;
+    root.parent = mirror;
+  }
   for (const part of source.parts) {
     const copy = part.clone(shape, root);
     copy.position.setAll(0);
@@ -426,7 +443,7 @@ function made(source: { parts: Mesh[] }, shape: string, anchor: PlazaAnchor, qua
     copy.setEnabled(true);
     if (red) copy.material = reddened(part.material);
   }
-  return root.parent!;
+  return top;
 }
 /** The statue, already in the frame of the game. */
 function statue(anchor: PlazaAnchor, quarterTurns: number, paint?: (material: Material | null) => Material | null) {
@@ -435,12 +452,6 @@ function statue(anchor: PlazaAnchor, quarterTurns: number, paint?: (material: Ma
   root.position.set(x * CELL_UNITS, FLOOR, y * CELL_UNITS);
   return root;
 }
-const FAMILIES: Record<PlazaJoinedFamily, (shape: string) => string> = {
-  // The mirrored end of a hedge is not exported by the bench yet: close enough for a trial.
-  hedge: (shape) => `buisson-${shape.replace('bout-b', 'bout-a')}-pres`,
-  'planter-low': (shape) => `bac-bas-${shape}-pres`,
-  'planter-high': (shape) => `bac-haut-${shape}-pres`,
-};
 let drawnSize: PlazaSize | null = null;
 let paintedBraziers: Array<{ mesh: AbstractMesh; material: Material | null }> = [];
 function drawElements(): void {
@@ -454,7 +465,8 @@ function drawElements(): void {
     const { anchor, index } = at.get(`${column}:${row}`)!,
       // Half a turn leaves a straight piece the same: one in two, so that the flowers do not repeat.
       half = shape === 'cube-droit' && (column + row) % 2 ? 2 : 0;
-    stand(FAMILIES[family](shape), anchor, quarterTurns + half, closing.has(index));
+    const { node, mirrored } = joinedModel(family, shape);
+    stand(node, anchor, quarterTurns + half, closing.has(index), mirrored);
   }
   for (const { mesh, material } of paintedBraziers) if (!mesh.isDisposed()) mesh.material = material;
   paintedBraziers = [];
