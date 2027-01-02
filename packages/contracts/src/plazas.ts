@@ -10,9 +10,10 @@ import { ROAD_CELL_SURFACES } from './road-cells.js';
  * go from +x towards +y.
  *
  * The author puts anchors anywhere. No entrance is set: one comes in by any tile of the border left free, and
- * what stands there closes it. One free tile at least stays on the border, and villagers must be able to walk
- * between all of them. An anchor counts as full even when empty: whoever takes a shared square may fill it
- * without ever closing it. */
+ * what stands there closes it. One free tile at least stays on the border. A nook shut off behind what stands
+ * there is only closed, as if it were full; shutting off a whole part of the square, a cell of floor or more,
+ * is refused. An anchor counts as full even when empty: whoever takes a shared square may fill it without
+ * ever closing it. */
 /** Cells along x and y. Odd sides only; the long side lies along x, and the square is turned when it is put
  * down. */
 export const PLAZA_SIZES = [
@@ -239,34 +240,63 @@ const covering = ({ size, anchors }: Pick<PlazaRecipe, 'size' | 'anchors'>) =>
     size,
     anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor)),
   );
-/** The border tiles left free, side by side as `plazaBorder`: one comes in by any of them. */
-export function plazaFreeBorder(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): number[][] {
-  const { tiles } = covering(recipe);
-  return plazaBorder(recipe.size).map((side) => side.filter((each) => !tiles[each]));
-}
-/** One free tile at least on the border, and a way between all of them. */
-function borderJoined(cover: Cover, border: readonly number[]): boolean {
-  let seen: Uint8Array | undefined;
+/** Tiles of free floor from which a piece shut off from the rest is a whole part of the square, and refused:
+ * one cell. Anything smaller is a nook, only closed. Set by Tristan's rule of 2 January 2027; the figure is
+ * to be confirmed. */
+export const PLAZA_NOOK_TILES = PLAZA_TILES_PER_CELL ** 2;
+/** The pieces of free floor that touch the border, the largest first, then as they come along the border:
+ * the first one is the square one walks in, the others are shut off from it. */
+function borderPieces(cover: Cover, border: readonly number[]): Array<{ tiles: Uint8Array; size: number }> {
+  const seen = new Uint8Array(cover.tiles.length),
+    pieces: Array<{ tiles: Uint8Array; size: number }> = [];
   for (const each of border) {
-    if (cover.tiles[each]) continue;
-    if (!seen) seen = reachedFrom(cover, each);
-    else if (!seen[each]) return false;
+    if (cover.tiles[each] || seen[each]) continue;
+    const tiles = reachedFrom(cover, each);
+    let size = 0;
+    for (let index = 0; index < tiles.length; index++)
+      if (tiles[index]) {
+        seen[index] = 1;
+        size++;
+      }
+    pieces.push({ tiles, size });
   }
-  return !!seen;
+  // Stable: of two pieces as large, the first along the border.
+  return pieces.sort((a, b) => b.size - a.size);
 }
-/** Indices of the anchors that cut a piece of the border off the rest, or close its last free tile: put down in
- * order, each one that would is counted here and left out, so that taking them
- * all away opens the square again. An editor shows them in red.
- * Expects anchors that stand inside the square. */
+/** One free tile at least on the border, and nothing shut off from the largest piece but nooks. */
+function sound(cover: Cover, border: readonly number[]): boolean {
+  const [main, ...others] = borderPieces(cover, border);
+  return !!main && others.every(({ size }) => size < PLAZA_NOOK_TILES);
+}
+/** The floor one walks on from the border: its largest piece. Nooks and shut-in lawns are no part of it. */
+function openFloor(cover: Cover): Uint8Array {
+  return borderPieces(cover, plazaBorder(cover.size).flat())[0]?.tiles ?? new Uint8Array(cover.tiles.length);
+}
+/** A cover where the nooks count as full: for the entrances and the routes, they are closed. */
+function closedCover(size: Extent, covered: readonly number[]): { cover: Cover; covered: number[] } {
+  const [, ...nooks] = borderPieces(coverOf(size, covered), plazaBorder(size).flat()),
+    closed = [...covered];
+  for (const { tiles } of nooks) tiles.forEach((free, index) => free && closed.push(index));
+  return { cover: coverOf(size, closed), covered: closed };
+}
+/** The border tiles by which one comes in, side by side as `plazaBorder`: those left free, but for the nooks. */
+export function plazaFreeBorder(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): number[][] {
+  const open = openFloor(covering(recipe));
+  return plazaBorder(recipe.size).map((side) => side.filter((each) => open[each]));
+}
+/** Indices of the anchors that shut a whole part of the square off, a cell of floor or more, or close the last
+ * free tile of its border: put down in order, each one that would is counted here and left out, so that
+ * taking them all away opens the square again. An editor shows them in red. What only closes a nook is not
+ * counted. Expects anchors that stand inside the square. */
 export function plazaBlockers(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): number[] {
   const border = plazaBorder(recipe.size).flat();
-  if (borderJoined(covering(recipe), border)) return [];
+  if (sound(covering(recipe), border)) return [];
   const cover = coverOf(recipe.size),
     blockers: number[] = [];
   recipe.anchors.forEach((anchor, index) => {
     const tiles = plazaAnchorTiles(recipe.size, anchor);
     for (const each of tiles) cover.tiles[each] = 1;
-    if (borderJoined(cover, border)) return;
+    if (sound(cover, border)) return;
     for (const each of tiles) cover.tiles[each] = 0;
     blockers.push(index);
   });
@@ -376,13 +406,17 @@ function doorIn(cover: Cover, arrival: PlazaArrival): PlazaPoint | null {
   });
   return best === null ? null : plazaArrivalPoint(cover.size, { side: arrival.side, offset: best });
 }
-/** Where one comes in from each arrival, or null by a closed side. Something put down on an arrival sends it to
- * the next opening. */
+/** Where one comes in from each arrival, or null by a closed side. Something put down on an arrival, or a nook
+ * there, sends it to the next opening. */
 export function plazaDoors(
   recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
   arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
 ): Array<PlazaPoint | null> {
-  const cover = covering(recipe);
+  const { size } = recipe,
+    { cover } = closedCover(
+      size,
+      recipe.anchors.flatMap((anchor) => plazaAnchorTiles(size, anchor)),
+    );
   return arrivals.map((arrival) => doorIn(cover, arrival));
 }
 
@@ -582,7 +616,7 @@ export interface PlazaRoute {
  * everyone then keeps to their right, so a way to the opposite side and the way back part there. A way to the
  * next side is one line, walked both ways. Each way is worked out as if it went towards +x, so a symmetrical
  * square gets symmetrical routes.
- * The anchors that close the way are left out: a route then runs into them. */
+ * The anchors that shut a part of the square off are left out: a route then runs into them. */
 export const plazaRoutes = (
   recipe: Pick<PlazaRecipe, 'size' | 'anchors'>,
   arrivals: readonly PlazaArrival[] = plazaDefaultArrivals(),
@@ -595,9 +629,12 @@ export function* plazaRouteSteps(
 ): Generator<PlazaRoute, void, void> {
   const { size } = recipe,
     blockers = new Set(plazaBlockers(recipe)),
-    covered = recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
+    // The nooks count as full: nobody goes in or through.
+    { cover: whole, covered } = closedCover(
+      size,
+      recipe.anchors.flatMap((anchor, index) => (blockers.has(index) ? [] : plazaAnchorTiles(size, anchor))),
+    ),
     sides = arrivals.slice(0, PLAZA_ARRIVALS_MOST).map(({ side }) => side),
-    whole = coverOf(size, covered),
     doors = sides.map((_, index) => doorIn(whole, arrivals[index]!)),
     frames: Array<Frame | undefined> = [],
     way = (from: number, to: number): PlazaRoute => {
@@ -622,7 +659,8 @@ export function* plazaRouteSteps(
     }
 }
 
-/** Where villagers walk in a square: every tile within reach of its border, all anchors counted as full. */
+/** Where villagers walk in a square: the largest piece of floor within reach of its border, all anchors counted
+ * as full. Nobody walks in a nook shut off from it. */
 export interface PlazaGround {
   size: PlazaSize;
   /** 1 on each tile within reach. */
@@ -634,9 +672,7 @@ export interface PlazaGround {
 export function plazaGround(recipe: Pick<PlazaRecipe, 'size' | 'anchors'>): PlazaGround {
   const { size } = recipe,
     cover = covering(recipe),
-    reached = new Uint8Array(cover.tiles.length);
-  for (const each of plazaBorder(size).flat())
-    if (!cover.tiles[each] && !reached[each]) reachedFrom(cover, each, reached);
+    reached = openFloor(cover);
   return {
     size,
     reached,

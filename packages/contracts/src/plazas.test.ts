@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PLAZA_ARRIVALS_MOST,
+  PLAZA_NOOK_TILES,
   PLAZA_SIZES,
   PLAZA_WALKER_RADIUS,
   plazaAnchorPosition,
@@ -108,25 +109,60 @@ describe('squares', () => {
     expect(plazaRecipeRefusal({ ...recipe(SQUARE), model: 'place.glb' })).toBe('RECIPE_MALFORMED');
   });
 
-  it('names the anchor that cuts a piece of the border off, empty or not, and nothing before it', () => {
+  it('only closes a nook shut off behind what stands there: no way in, nobody walks there', () => {
     // A hedge around four tiles of the side −y, one tile inside, closed by its last bush.
     const ring = [3, 4, 5, 6, 7, 8].map((column) => put('bush-cube', column, 1)),
-      left = put('bush-cube', 3, 0),
-      right = put('bush-cube', 8, 0);
-    expect(plazaBlockers(recipe(SQUARE, ...ring, left))).toEqual([]);
-    expect(plazaBlockers(recipe(SQUARE, ...ring, left, right))).toEqual([7]);
-    // With both ends first, the last gap is closed before the corner is filled.
-    expect(plazaBlockers(recipe(SQUARE, right, left, ...ring))).toEqual([6]);
-    expect(plazaBlockers(recipe(SQUARE, ...ring, left, empty(8, 0)))).toEqual([7]);
-    expect(plazaRecipeRefusal(recipe(SQUARE, ...ring, left, right))).toBe('PASSAGE_BLOCKED');
-    // Two bushes touching by a corner leave no way between them.
-    const diagonal = [...ring.slice(0, 5), left, put('bush-cube', 8, 0)];
-    expect(plazaBlockers(recipe(SQUARE, ...diagonal))).toEqual([6]);
-    // Once its border is filled too, nothing is cut off any more. One tile left free there would be: by the
-    // bush that closed the hedge, then by each piece that shuts that tile in.
-    const filled = [4, 5, 6, 7].map((column) => put('bush-cube', column, 0));
-    expect(plazaBlockers(recipe(SQUARE, ...ring, left, right, ...filled))).toEqual([]);
-    expect(plazaBlockers(recipe(SQUARE, ...ring, left, right, ...filled.slice(1)))).toEqual([7, 8, 9, 10]);
+      nook = recipe(SQUARE, ...ring, put('bush-cube', 3, 0), put('bush-cube', 8, 0)),
+      shut = [4, 5, 6, 7];
+    expect(plazaBlockers(nook)).toEqual([]);
+    expect(plazaRecipeRefusal(nook)).toBeNull();
+    // Its tiles of the border let nobody in, and are no part of the floor one walks on.
+    expect(plazaFreeBorder(nook)[NORTH]).toEqual([0, 1, 2, 9, 10, 11]);
+    const { reached } = plazaGround(nook);
+    expect(shut.map((tile) => reached[tile])).toEqual([0, 0, 0, 0]);
+    expect(reached.reduce((sum, each) => sum + each, 0)).toBe(144 - 8 - 4);
+    expect(plazaAmenities(nook).strollCells).toBe((144 - 8 - 4) / 16);
+    // The arrival in front of it comes in by the nearest tile that is open, to the right of whoever comes in.
+    expect(plazaDoors(nook)[NORTH]).toEqual({ x: 0.875, y: -1.5 });
+    // No route goes into it, or brushes past as if it were floor.
+    const closed = new Set([...nook.anchors.flatMap((anchor) => plazaAnchorTiles(SQUARE, anchor)), ...shut]);
+    for (const { points } of plazaRoutes(nook))
+      for (const point of points) expect(plazaClearance(SQUARE, point, closed)).toBeGreaterThan(PLAZA_WALKER_RADIUS);
+    // An empty anchor closes a nook as a full one does.
+    expect(plazaFreeBorder(recipe(SQUARE, ...ring, put('bush-cube', 3, 0), empty(8, 0)))[NORTH]).toEqual([
+      0, 1, 2, 9, 10, 11,
+    ]);
+  });
+
+  it('refuses a piece of a whole cell shut off from the rest, and names what closed it', () => {
+    expect(PLAZA_NOOK_TILES).toBe(16);
+    /** Bushes around the first tiles of the corner, along `columns` and `rows` of them. */
+    const around = (columns: number, rows: number) => [
+      ...Array.from({ length: columns }, (_, column) => put('bush-cube', column, rows)),
+      ...Array.from({ length: rows }, (_, row) => put('bush-cube', columns, row)),
+    ];
+    // Five tiles by three: fifteen, one short of a cell. Tolerated, and closed.
+    const fifteen = recipe(SQUARE, ...around(5, 3));
+    expect(plazaBlockers(fifteen)).toEqual([]);
+    expect(plazaRecipeRefusal(fifteen)).toBeNull();
+    expect(plazaFreeBorder(fifteen).map((side) => side.length)).toEqual([6, 12, 12, 8]);
+    expect(plazaGround(fifteen).reached.reduce((sum, each) => sum + each, 0)).toBe(144 - 8 - 15);
+    // Four by four: a cell of floor. Refused, by the bush put down last.
+    const sixteen = around(4, 4);
+    expect(plazaBlockers(recipe(SQUARE, ...sixteen))).toEqual([7]);
+    expect(plazaRecipeRefusal(recipe(SQUARE, ...sixteen))).toBe('PASSAGE_BLOCKED');
+    // Wherever that one comes in the order, among things that have nothing to do with it.
+    const [first, ...others] = sixteen,
+      mixed = [put('well', 8, 8), ...others.slice(0, 4), put('brazier', 10, 2), ...others.slice(4), first!];
+    expect(plazaBlockers(recipe(SQUARE, ...mixed, put('bush-round', 6, 9)))).toEqual([9]);
+    expect(plazaBlockers(recipe(SQUARE, ...mixed.slice(0, 9)))).toEqual([]);
+    // One tile of that piece filled, and it is a nook again.
+    expect(plazaBlockers(recipe(SQUARE, ...sixteen, put('brazier', 1, 1)))).toEqual([]);
+    // The larger piece is the square, whichever side of the hedge the arrivals are on.
+    const large = around(9, 9);
+    expect(plazaBlockers(recipe(SQUARE, ...large))).toEqual([17]);
+    expect(plazaGround(recipe(SQUARE, ...large)).reached[0]).toBe(1);
+    expect(plazaGround(recipe(SQUARE, ...large)).reached[143]).toBe(0);
   });
 
   it('names the piece that parts the square in two, wherever it was put down', () => {
@@ -302,9 +338,13 @@ describe('squares', () => {
     const filled = recipe(SQUARE, put('planter-low', 0, 0), along, up);
     expect(plazaRecipeRefusal(filled)).toBeNull();
     expect(plazaSeats(filled)).toHaveLength(4);
-    // Left free, that tile of the border is shut in: the bench that closes it is named, as anything else would be.
-    expect(plazaBlockers(recipe(SQUARE, along, up))).toEqual([1]);
-    expect(plazaRecipeRefusal(recipe(SQUARE, along, up))).toBe('PASSAGE_BLOCKED');
+    // Left free, that tile is a nook: closed, and nothing is wrong. Both benches look at the square.
+    const bare = recipe(SQUARE, along, up);
+    expect(plazaBlockers(bare)).toEqual([]);
+    expect(plazaRecipeRefusal(bare)).toBeNull();
+    expect(plazaSeats(bare)).toHaveLength(4);
+    expect(plazaGround(bare).reached[0]).toBe(0);
+    expect(plazaFreeBorder(bare).map((side) => side.length)).toEqual([9, 12, 12, 9]);
     // Or one of the two takes the corner: then only the other one has room in front of it.
     const corner = recipe(SQUARE, strip(0, 0, 1), up);
     expect(plazaRecipeRefusal(corner)).toBeNull();

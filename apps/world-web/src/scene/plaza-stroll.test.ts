@@ -134,7 +134,7 @@ describe('villagers in a square', () => {
     expect(gone).toBeGreaterThan(6);
   });
 
-  it('get up when their bench goes, and wait when the last free tile of the border closes', () => {
+  it('get up when their bench goes, and are gone from floor that nothing reaches any more', () => {
     const all = crowd(plazaPlace(park));
     const sitting = () => all.find((each) => each.phase === 'sit');
     for (let i = 0; i < 20_000 && !sitting(); i++) for (const each of all) each.update(1 / 30);
@@ -147,9 +147,42 @@ describe('villagers in a square', () => {
       anchors: [...park.anchors, ...Array.from({ length: 10 }, (_, i) => put('bush-cube', i + 1, 0))],
     });
     expect(shut.doors).toEqual([null, null, null, null]);
+    // Whoever was seated stays on their bench; nobody else is left standing in a square one cannot leave.
+    const seated = all.filter(({ phase }) => phase === 'sit').length;
     for (const each of all) each.settle(shut);
     for (let i = 0; i < 300; i++) for (const each of all) each.update(1 / 30);
-    expect(all.filter(({ visible }) => visible).every(({ phase }) => phase === 'look')).toBe(true);
+    expect(all.filter(({ visible }) => visible).length).toBeLessThanOrEqual(seated);
+    expect(all.filter(({ visible }) => visible).every(({ seat }) => seat === null)).toBe(true);
+  });
+
+  it('are gone from a nook that closes on them, and keep strolling in the rest of the square', () => {
+    const bare = { size: SQUARE, anchors: [] as PlazaAnchor[] },
+      all = crowd(plazaPlace(bare));
+    // Until one stands looking around in the corner of the first three tiles by three.
+    const inCorner = () =>
+      all.find((each) => each.visible && each.phase === 'look' && each.x < -0.75 && each.y < -0.75);
+    for (let i = 0; i < 60_000 && !inCorner(); i++) for (const each of all) each.update(1 / 30);
+    const one = inCorner()!,
+      // Nine tiles of floor shut off by a hedge: a nook, and a sound square.
+      nook = plazaPlace({
+        size: SQUARE,
+        anchors: [
+          ...[0, 1, 2].map((column) => put('bush-cube', column, 3)),
+          ...[0, 1, 2].map((row) => put('bush-cube', 3, row)),
+        ],
+      });
+    expect(one).toBeDefined();
+    expect(nook.ground.reached[nook.ground.tileAt(one)]).toBe(0);
+    const elsewhere = all.filter((each) => each !== one && each.visible && each.phase === 'walk' && each.x > 0);
+    for (const each of all) each.settle(nook);
+    expect(one.visible).toBe(false);
+    for (const each of elsewhere) expect(each.visible).toBe(true);
+    // Back in by a door, never into the nook again.
+    for (let i = 0; i < 9000; i++)
+      for (const each of all) {
+        each.update(1 / 30);
+        if (each.visible && each.phase === 'look') expect(each.x > -0.75 || each.y > -0.75).toBe(true);
+      }
   });
 
   it('also cross a square with several doors by its routes, both ways', () => {

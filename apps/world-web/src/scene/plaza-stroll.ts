@@ -210,16 +210,19 @@ export class PlazaStroller {
       null;
     // Seated, or on the last step to the bench.
     if (this.seat && (this.phase !== 'walk' || this.#leg === this.#path.length - 1)) return;
+    const { ground } = place,
+      /** Inside what was put down on them, or in a nook it has just shut off. */
+      caught = () => ground.clearance(this) === 0 || !ground.reached[ground.tileAt(this)];
     if (!kept && this.phase === 'look') {
-      if (place.ground.clearance(this) > 0) return;
+      if (!caught()) return;
     } else if (kept && this.phase !== 'walk') {
       // The bench is gone from under them: on their feet where they stood to sit down.
       this.x = kept.stand.x;
       this.y = kept.stand.y;
     }
     this.seat = null;
-    // Caught inside what was put down on them: in again by a door.
-    if (place.ground.clearance(this) === 0) this.#goAway(0.5);
+    // In again by a door.
+    if (caught()) this.#goAway(0.5);
     else this.#next();
   }
 

@@ -37,6 +37,7 @@ import {
   plazaElementOrigin,
   plazaElementShape,
   plazaElementSpan,
+  plazaFreeBorder,
   plazaJoinedPieces,
   plazaRecipeRefusal,
   plazaRouteSteps,
@@ -584,9 +585,10 @@ function drawArrival(whole: Ink, shut: Ink, arrival: PlazaArrival, index: number
   drawDisc(door ? whole : shut, from, index === heldArrival ? 0.13 : 0.1);
   if (door) drawRoute(whole, door.x === point.x && door.y === point.y ? [from, door] : [from, outside(door), door]);
 }
-/** The free border, where one comes in: a band along each stretch of it. */
+/** The free border, where one comes in: a band along each stretch of it. None along a nook, which is closed. */
 function drawFreeBorder(): void {
-  const covered = new Set(plaza.anchors.flatMap((anchor) => plazaAnchorTiles(plaza.size, anchor)));
+  const open = new Set(plazaFreeBorder(plaza).flat()),
+    covered = { has: (tile: number) => !open.has(tile) };
   plazaBorder(plaza.size).forEach((tiles, side) => {
     const out = OUTWARDS[side]!,
       // A corner is on two sides: the long ones show it.
@@ -678,7 +680,7 @@ function walk({ body, limbs, waist, stroll }: Walker, seconds: number): void {
 const REFUSALS: Partial<Record<NonNullable<ReturnType<typeof plazaRecipeRefusal>>, string>> = {
   ANCHOR_OUTSIDE: 'Cela dépasse de la place.',
   ANCHOR_OVERLAP: 'La place est déjà prise ici.',
-  ELEMENT_TOO_LARGE: 'Cet ancrage est trop petit.',
+  ELEMENT_TOO_LARGE: 'Cet emplacement est trop petit pour cet accessoire.',
 };
 /** Whether the routes are to be worked out again: once per image, however many pieces a stroke puts down. */
 let waysStale = false;
@@ -741,6 +743,16 @@ function stepWays(): void {
   canvas.dataset.trajets = String(routes.length);
   underWay = null;
 }
+/** Why something is red, and what to do about it: nothing when the square is sound. */
+function closure(): string {
+  if (!closing.size) return '';
+  // Nothing left free on the border: what is red closed its last tile.
+  if (plazaFreeBorder(plaza).every((side) => !side.length))
+    return 'Plus rien ne permet d’entrer sur la place. Laissez au moins un carreau libre au bord.';
+  return closing.size > 1
+    ? 'Les accessoires en rouge enferment une partie de la place. Déplacez-les ou laissez un passage.'
+    : 'L’accessoire en rouge enferme une partie de la place. Déplacez-le ou laissez un passage.';
+}
 function show(refusal = ''): void {
   const started = performance.now();
   closing = new Set(plazaBlockers(plaza));
@@ -749,11 +761,7 @@ function show(refusal = ''): void {
   );
   drawElements();
   waysStale = true;
-  message =
-    refusal ||
-    (closing.size
-      ? 'Un morceau de la place est coupé du reste, ou plus rien n’y entre : retirez ce qui est en rouge.'
-      : '');
+  message = refusal || closure();
   canvas.dataset.poseMs = (performance.now() - started).toFixed(1);
   canvas.dataset.fermes = String(closing.size);
   keepDrawing();
