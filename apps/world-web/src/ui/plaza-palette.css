@@ -1,8 +1,6 @@
 /* The workshop of the squares keeps the catalogue of « Constructions »; only what it adds is here. */
-.construction-showroom.plaza-showroom {
+.plaza-showroom .showroom-track {
   gap: 10px;
-  scrollbar-width: thin;
-  scrollbar-color: #91b8e8b8 transparent;
 }
 /* Without a block between the modes and the cards. */
 .construction-showroom.is-wide {

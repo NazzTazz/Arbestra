@@ -7,6 +7,13 @@ const EDGES: ReadonlyArray<{ edge: PanEdge; label: string; path: string }> = [
   { edge: 'left', label: 'Défiler vers la gauche', path: 'M15 4L6 20L15 36' },
   { edge: 'right', label: 'Défiler vers la droite', path: 'M6 4L15 20L6 36' },
 ];
+
+export const Chevron = ({ edge }: { edge: PanEdge }) => (
+  <svg viewBox={edge === 'up' || edge === 'down' ? '0 0 40 21' : '0 0 21 40'} aria-hidden="true">
+    <path d={EDGES.find((each) => each.edge === edge)!.path} />
+  </svg>
+);
+
 /** A mouse on its way to a button crosses the chevron without moving the map. */
 const HOVER_DELAY_MS = 200;
 
@@ -33,7 +40,7 @@ export function RegionEdges({ onPan }: { onPan: (edge: PanEdge | null) => void }
   }, []);
   return (
     <>
-      {EDGES.map(({ edge, label, path }) => (
+      {EDGES.map(({ edge, label }) => (
         <button
           key={edge}
           type="button"
@@ -57,9 +64,7 @@ export function RegionEdges({ onPan }: { onPan: (edge: PanEdge | null) => void }
           onBlur={stop}
           onContextMenu={(event) => event.preventDefault()}
         >
-          <svg viewBox={edge === 'up' || edge === 'down' ? '0 0 40 21' : '0 0 21 40'} aria-hidden="true">
-            <path d={path} />
-          </svg>
+          <Chevron edge={edge} />
         </button>
       ))}
     </>

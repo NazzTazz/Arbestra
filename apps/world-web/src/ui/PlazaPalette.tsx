@@ -17,6 +17,7 @@ import {
 import { AccessoryCosts } from './AccessoryCosts';
 import { ROAD_ACCESSORY_CATALOG } from './accessory-catalog';
 import { InfrastructureThumbnail } from './InfrastructureThumbnail';
+import { ShowroomRow } from './ShowroomRow';
 import './plaza-palette.css';
 
 /** What the left button does on the square. */
@@ -306,7 +307,7 @@ export function PlazaPalette({
         ))}
       </div>
       {mode === 'floor' && (
-        <section className="construction-showroom plaza-showroom" aria-label="Sols">
+        <ShowroomRow className="plaza-showroom" label="Sols">
           {FLOORS.map(([code, name]) =>
             card(
               { kind: 'floor', surface: code },
@@ -314,10 +315,10 @@ export function PlazaPalette({
               code === 'grass' ? <GrassSample /> : <InfrastructureThumbnail code={code} />,
             ),
           )}
-        </section>
+        </ShowroomRow>
       )}
       {mode === 'elements' && (
-        <section className="construction-showroom plaza-showroom is-wide" aria-label={family}>
+        <ShowroomRow key={family} className="plaza-showroom is-wide" label={family}>
           {ELEMENTS.filter(([kind]) => GREEN.test(kind) === (family === 'Végétation')).map(([kind, name]) =>
             card(
               { kind: 'element', element: kind },
@@ -326,10 +327,10 @@ export function PlazaPalette({
               <AccessoryCosts costs={PLAZA_ELEMENT_PRICES[kind]} />,
             ),
           )}
-        </section>
+        </ShowroomRow>
       )}
       {mode === 'models' && (
-        <section className="construction-showroom plaza-showroom plaza-models" aria-label="Modèles de places">
+        <ShowroomRow className="plaza-showroom plaza-models" label="Modèles de places">
           {models(shown).map(({ name, recipe: model }) => (
             <button type="button" className="showroom-model" key={name} onClick={() => onModel(model)}>
               <strong>{name}</strong>
@@ -338,7 +339,7 @@ export function PlazaPalette({
               </span>
             </button>
           ))}
-        </section>
+        </ShowroomRow>
       )}
     </>
   );

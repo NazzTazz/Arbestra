@@ -26,6 +26,7 @@ export function RoadVariantMenu({
     backgroundPosition: string;
   } | null>(null);
   useLayoutEffect(() => {
+    // The row of cards scrolls inside it: its scroll events are only seen on the way down.
     const showroom = anchor.closest('.construction-showroom');
     const place = () => {
       const item = anchor.getBoundingClientRect(),
@@ -42,10 +43,10 @@ export function RoadVariantMenu({
     };
     place();
     window.addEventListener('resize', place);
-    showroom?.addEventListener('scroll', place);
+    showroom?.addEventListener('scroll', place, true);
     return () => {
       window.removeEventListener('resize', place);
-      showroom?.removeEventListener('scroll', place);
+      showroom?.removeEventListener('scroll', place, true);
     };
   }, [anchor]);
   useEffect(() => {

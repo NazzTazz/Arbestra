@@ -27,6 +27,7 @@ import { RoadCellGesture, skippedLabel } from './road-cell-gesture';
 import { RoadAccessoryTool } from './road-accessory-tool';
 import { AccessoryCosts } from './AccessoryCosts';
 import { ROAD_ACCESSORY_CATALOG } from './accessory-catalog';
+import { ShowroomRow } from './ShowroomRow';
 import './harvest-feedback.css';
 /** Road cells commands of the V2 village session; null while V2 is not ready. */
 export interface RoadCellsApi {
@@ -298,7 +299,7 @@ export function InfrastructureTools({
           </button>
         ))}
       </nav>
-      <section className="construction-showroom infrastructure-showroom" aria-label={`Infrastructure · ${family}`}>
+      <ShowroomRow key={family} className="infrastructure-showroom" label={`Infrastructure · ${family}`}>
         {family === 'Voirie'
           ? materials.map(([code, name]) => (
               <button
@@ -348,7 +349,7 @@ export function InfrastructureTools({
             <span className="resource-costs">Atelier Infrastructure</span>
           </button>
         )}
-      </section>
+      </ShowroomRow>
       {active && menu && (
         <RoadVariantMenu
           anchor={menu.anchor}
