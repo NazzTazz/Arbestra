@@ -332,6 +332,47 @@ describe('squares', () => {
     expect(plazaJoinedPieces(recipe(SQUARE, ...turned)).map((p) => p.shape)).toEqual(['quart-seul', 'cube-seul']);
   });
 
+  it('ends a hedge with a round piece by either of its flat sides, and joins two round pieces', () => {
+    const shapes = (...anchors: PlazaAnchor[]) =>
+      plazaJoinedPieces(recipe(SQUARE, ...anchors)).map((p) => [p.shape, p.quarterTurns]);
+    // The four ends of the beds of Tristan's « jardin à la française » (ticket 209): a hedge to the west or to
+    // the east, nothing on the other flat side. Two of them join by their second flat side.
+    expect(shapes(put('bush-cube', 5, 8), put('bush-quarter', 6, 8, 0))[1]).toEqual(['quart-bout-a', 0]);
+    expect(shapes(put('bush-cube', 5, 3), put('bush-quarter', 6, 3, 3))[1]).toEqual(['quart-bout-b', 3]);
+    expect(shapes(put('bush-cube', 7, 8), put('bush-quarter', 6, 8, 1))[1]).toEqual(['quart-bout-b', 1]);
+    expect(shapes(put('bush-cube', 7, 3), put('bush-quarter', 6, 3, 2))[1]).toEqual(['quart-bout-a', 2]);
+    // Whatever the turn: its first flat side, then the second one, a quarter turn further.
+    for (const turns of [0, 1, 2, 3]) {
+      const [dx, dy] = [
+        [-1, 0],
+        [0, -1],
+        [1, 0],
+        [0, 1],
+      ][turns]!;
+      for (const [cube, shape] of [
+        [put('bush-cube', 5 + dx!, 5 + dy!), 'quart-bout-a'],
+        [put('bush-cube', 5 - dy!, 5 + dx!), 'quart-bout-b'],
+      ] as const)
+        expect(shapes(cube, put('bush-quarter', 5, 5, turns))).toEqual([
+          ['cube-bout', expect.any(Number)],
+          [shape, turns],
+        ]);
+    }
+    // Two round pieces side by side make a half round: one end of each kind.
+    expect(shapes(put('bush-quarter', 9, 3, 2), put('bush-quarter', 10, 3, 3))).toEqual([
+      ['quart-bout-a', 2],
+      ['quart-bout-b', 3],
+    ]);
+    // Back to back by their round sides, they stand alone.
+    expect(shapes(put('bush-quarter', 9, 3, 3), put('bush-quarter', 10, 3, 2)).map(([shape]) => shape)).toEqual([
+      'quart-seul',
+      'quart-seul',
+    ]);
+    // And the same for planters, each family on its own.
+    expect(shapes(put('planter-low', 5, 8), put('planter-low-quarter', 6, 8, 0))[1]).toEqual(['quart-bout-a', 0]);
+    expect(shapes(put('planter-high', 5, 3), put('planter-high-quarter', 6, 3, 3))[1]).toEqual(['quart-bout-b', 3]);
+  });
+
   it('makes one long planter of a row, never joined to a hedge or to the other profile', () => {
     const shapes = (...anchors: PlazaAnchor[]) =>
       plazaJoinedPieces(recipe(SQUARE, ...anchors)).map((p) => [p.family, p.shape, p.quarterTurns]);
