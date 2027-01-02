@@ -405,4 +405,45 @@ describe('the « jardin à la française »', () => {
     ]);
     expect(plazaRoutes(garden)).toHaveLength(8);
   });
+
+  it('is refused once its four ways in are closed: its corner tiles are no way in', () => {
+    // As Tristan closed it on 2 January 2027: twelve bushes in the openings of its four sides.
+    const garden = frenchGarden(),
+      plugs = [
+        [8, 11],
+        [9, 11],
+        [10, 11],
+        [11, 11],
+        [19, 6],
+        [19, 5],
+        [11, 0],
+        [10, 0],
+        [9, 0],
+        [8, 0],
+        [0, 5],
+        [0, 6],
+      ].map(
+        ([column, row]): PlazaAnchor => ({
+          column: column!,
+          row: row!,
+          span: 1,
+          element: { kind: 'bush-cube', quarterTurns: 0 },
+        }),
+      ),
+      closed = { ...garden, anchors: [...garden.anchors, ...plugs] };
+    // The last of the twelve closed the last opening.
+    expect(plazaBlockers(closed)).toEqual([93 + 11]);
+    expect(plazaRecipeRefusal(closed)).toBe('PASSAGE_BLOCKED');
+    expect(plazaFreeBorder(closed)).toEqual([[], [], [], []]);
+    expect(plazaDoors(closed)).toEqual([null, null, null, null]);
+    expect(plazaGround(closed).reached.every((each) => !each)).toBe(true);
+    expect(plazaPlace(closed).seats).toEqual([]);
+    // With the last bush left out, a park with a single way in, one tile wide.
+    const park = { ...garden, anchors: [...garden.anchors, ...plugs.slice(0, 11)] };
+    expect(plazaRecipeRefusal(park)).toBeNull();
+    expect(plazaFreeBorder(park)).toEqual([[], [], [], [120]]);
+    expect(plazaDoors(park)).toEqual([null, null, null, { x: -2.5, y: 0.125 }]);
+    expect(plazaGround(park).reached.reduce((sum, each) => sum + each, 0)).toBe(240 - 92 - 4 - 4 - 11);
+    expect(plazaRoutes(park)).toEqual([]);
+  });
 });

@@ -165,6 +165,33 @@ describe('squares', () => {
     expect(plazaGround(recipe(SQUARE, ...large)).reached[143]).toBe(0);
   });
 
+  it('never takes a nook for a way in: a square closed all around but for its corner tiles is refused', () => {
+    // A hedge along the whole border but its four corner tiles: each of them free, alone, and leading nowhere.
+    const hedge = [
+        ...[0, 11].flatMap((row) => Array.from({ length: 10 }, (_, i) => put('bush-cube', i + 1, row))),
+        ...[0, 11].flatMap((column) => Array.from({ length: 10 }, (_, i) => put('bush-cube', column, i + 1))),
+      ],
+      closed = recipe(SQUARE, ...hedge);
+    expect(hedge).toHaveLength(40);
+    // The bush that closed the last opening is the one named.
+    expect(plazaBlockers(closed)).toEqual([39]);
+    expect(plazaRecipeRefusal(closed)).toBe('PASSAGE_BLOCKED');
+    expect(plazaFreeBorder(closed)).toEqual([[], [], [], []]);
+    expect(plazaDoors(closed)).toEqual([null, null, null, null]);
+    expect(plazaGround(closed).reached.every((each) => !each)).toBe(true);
+    expect(plazaSeats(recipe(SQUARE, ...hedge, put('bench', 5, 5)))).toEqual([]);
+    // One tile left open in the middle of a side: a park with a single way in, which no corner is.
+    const gate = hedge.findIndex(({ column, row }) => column === 11 && row === 5),
+      park = recipe(SQUARE, ...hedge.filter((_, index) => index !== gate));
+    expect(plazaRecipeRefusal(park)).toBeNull();
+    expect(plazaFreeBorder(park)).toEqual([[], [71], [], []]);
+    expect(plazaDoors(park)).toEqual([null, { x: 1.5, y: -0.125 }, null, null]);
+    expect(plazaGround(park).reached.reduce((sum, each) => sum + each, 0)).toBe(100 + 1);
+    expect(plazaRoutes(park)).toEqual([]);
+    // Open beside a corner instead, and that corner is part of the square again.
+    expect(plazaFreeBorder(recipe(SQUARE, ...hedge.slice(0, 39)))).toEqual([[], [131, 143], [143], []]);
+  });
+
   it('names the piece that parts the square in two, wherever it was put down', () => {
     const wall = Array.from({ length: 12 }, (_, column) => put('bush-cube', column, 5)),
       [first, ...others] = wall;

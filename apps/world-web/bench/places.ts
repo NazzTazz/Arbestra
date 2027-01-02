@@ -758,9 +758,9 @@ function stepWays(): void {
 /** Why something is red, and what to do about it: nothing when the square is sound. */
 function closure(): string {
   if (!closing.size) return '';
-  // Nothing left free on the border: what is red closed its last tile.
+  // No way in left: what is red closed the last one. A corner tile shut in alone is none.
   if (plazaFreeBorder(plaza).every((side) => !side.length))
-    return 'Plus rien ne permet d’entrer sur la place. Laissez au moins un carreau libre au bord.';
+    return 'Cette place n’a plus d’entrée. Ouvrez un passage sur un bord.';
   return closing.size > 1
     ? 'Les accessoires en rouge enferment une partie de la place. Déplacez-les ou laissez un passage.'
     : 'L’accessoire en rouge enferme une partie de la place. Déplacez-le ou laissez un passage.';
