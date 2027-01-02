@@ -16,7 +16,7 @@ import {
   type PlazaRecipe,
 } from '@arbestra/contracts';
 import { describe, expect, it } from 'vitest';
-import { benchStrip, parvis as parvisModel } from '../../bench/place-models';
+import { benchStrip, oracleSquare, parvis as parvisModel } from '../../bench/place-models';
 import { plazaPath, plazaPlace, PlazaStroller, type PlazaPlace } from './plaza-stroll';
 
 const SQUARE = PLAZA_SIZES[0];
@@ -283,6 +283,54 @@ describe('the benches of the squares drawn before 1 January 2027', () => {
       expect(plazaElementOrigin(SQUARE, benchStrip(bench(4, 6, turns)))).toEqual(
         plazaAnchorPosition(SQUARE, bench(4, 6, turns)),
       );
+  });
+
+  it('leave the square of the Oracle sound, its eight benches around the statue', () => {
+    const oracle = oracleSquare(),
+      benches = oracle.anchors.filter(({ element }) => element?.kind === 'bench');
+    expect(plazaRecipeRefusal(oracle)).toBeNull();
+    expect(oracle.anchors.map(({ element }) => element!.kind)).toEqual([
+      'oracle_statue',
+      ...Array.from({ length: 8 }, () => 'bench'),
+      ...Array.from({ length: 4 }, () => 'brazier'),
+      ...Array.from({ length: 4 }, () => 'planter-low'),
+    ]);
+    // Two per side, each on the strip along its back: the outer row or column of the square it was drawn on.
+    expect(benches.map(({ column, row, span, depth }) => [column, row, span, depth])).toEqual([
+      [3, 1, 2, 1],
+      [7, 1, 2, 1],
+      [1, 3, 1, 2],
+      [1, 7, 1, 2],
+      [3, 10, 2, 1],
+      [7, 10, 2, 1],
+      [10, 7, 1, 2],
+      [10, 3, 1, 2],
+    ]);
+    // Drawn on squares of two tiles, it gave the same sixteen seats.
+    const drawnOnSquares = onSquares(oracle);
+    expect(drawnOnSquares.anchors.slice(1, 9).map(({ column, row, span }) => [column, row, span])).toEqual([
+      [3, 1, 2],
+      [7, 1, 2],
+      [1, 3, 2],
+      [1, 7, 2],
+      [3, 9, 2],
+      [7, 9, 2],
+      [9, 7, 2],
+      [9, 3, 2],
+    ]);
+    expect(plazaRecipeRefusal(drawnOnSquares)).toBeNull();
+    expect(plazaSeats(oracle)).toHaveLength(16);
+    expect(seatsOf(oracle)).toEqual(seatsOf(drawnOnSquares));
+    expect(plazaFreeBorder(oracle).map((side) => side.length)).toEqual([12, 12, 12, 12]);
+    expect(plazaRoutes(oracle)).toHaveLength(8);
+    // Its floor: small stone, a frame and a square in the natural tint on a light ground.
+    expect(new Set(oracle.floor)).toEqual(new Set(['stone-1']));
+    expect(oracle.tints.filter((tint) => tint === 'natural')).toHaveLength(28 + 16);
+    expect([oracle.tints[0], oracle.tints[2 * 12 + 2], oracle.tints[5 * 12 + 5]]).toEqual([
+      'light',
+      'natural',
+      'natural',
+    ]);
   });
 
   it('keep the seats of the square of the university', () => {

@@ -10,7 +10,9 @@ import {
   type PlazaRecipe,
   type PlazaSize,
   type PlazaSurface,
+  type PlazaTint,
 } from '@arbestra/contracts';
+import { ORACLE, ORACLE_TINTS } from './place-de-l-oracle';
 import { PARVIS, PARVIS_FLOOR } from './parvis';
 
 /** The squares drawn by hand that the trial offers as models, and how their benches are read. No scene here:
@@ -51,5 +53,14 @@ export function parvis(): PlazaRecipe {
     ...blank(PLAZA_SIZES[6]),
     floor: PARVIS_FLOOR.flatMap((row) => [...row].map((letter) => surfaces[letter]!)),
     anchors: anchorsOf(PARVIS),
+  };
+}
+/** The square of the Oracle (place-de-l-oracle.ts). */
+export function oracleSquare(): PlazaRecipe {
+  const tints: Record<string, PlazaTint> = { '0': 'light', '1': 'natural' };
+  return {
+    ...blank(PLAZA_SIZES[0]),
+    tints: ORACLE_TINTS.flatMap((row) => [...row].map((letter) => tints[letter]!)),
+    anchors: anchorsOf(ORACLE),
   };
 }
