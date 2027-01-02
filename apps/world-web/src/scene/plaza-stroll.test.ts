@@ -4,19 +4,19 @@ import {
   plazaAnchorTiles,
   plazaClearance,
   plazaDoors,
-  plazaElementSpan,
-  plazaFloor,
+  plazaAnchorPosition,
+  plazaElementOrigin,
   plazaFreeBorder,
   plazaRecipeRefusal,
   plazaRoutes,
-  plazaTints,
+  plazaSeats,
   type PlazaAnchor,
   type PlazaElementKind,
   type PlazaPoint,
   type PlazaRecipe,
 } from '@arbestra/contracts';
 import { describe, expect, it } from 'vitest';
-import { PARVIS } from '../../bench/parvis';
+import { benchStrip, parvis as parvisModel } from '../../bench/place-models';
 import { plazaPath, plazaPlace, PlazaStroller, type PlazaPlace } from './plaza-stroll';
 
 const SQUARE = PLAZA_SIZES[0];
@@ -173,16 +173,8 @@ describe('villagers in a square', () => {
 });
 
 describe('the square drawn for the university', () => {
-  const size = PLAZA_SIZES[6],
-    anchors: PlazaAnchor[] = PARVIS.flatMap(([kind, spots]) =>
-      spots.map(([column, row, quarterTurns]) => ({
-        column,
-        row,
-        span: plazaElementSpan(kind),
-        element: { kind, quarterTurns },
-      })),
-    ),
-    parvis: PlazaRecipe = { size, floor: plazaFloor(size, 'stone-1'), tints: plazaTints(size), anchors };
+  const parvis = parvisModel(),
+    { size, anchors } = parvis;
   /** The one-tile gaps in the row of planters along each long side, by their column. */
   const GAPS = [3, 6, 9, 12, 15, 20, 23, 26, 29, 32];
   /** The columns where a way goes through the row of planters of the side −y. */
@@ -246,5 +238,60 @@ describe('the square drawn for the university', () => {
       shifted = { ...parvis, anchors: [...anchors, ...onArrival] };
     expect(plazaRecipeRefusal(shifted)).toBeNull();
     expect(across(shifted)[0]).toEqual({ x: 0.375, y: -2.5 });
+  });
+});
+
+describe('the benches of the squares drawn before 1 January 2027', () => {
+  const seatsOf = (recipe: PlazaRecipe) =>
+    plazaSeats(recipe)
+      .map(({ x, y, quarterTurns }) => [x, y, quarterTurns].map((value) => Math.round(value * 1e6) / 1e6).join())
+      .sort();
+  /** As it was drawn: each bench back on the square of two tiles its strip is the back of. */
+  const onSquares = (recipe: PlazaRecipe): PlazaRecipe => ({
+    ...recipe,
+    anchors: recipe.anchors.map((anchor) => {
+      if (anchor.element?.kind !== 'bench') return anchor;
+      const turns = anchor.element.quarterTurns;
+      return {
+        column: anchor.column - (turns === 2 ? 1 : 0),
+        row: anchor.row - (turns === 3 ? 1 : 0),
+        span: 2,
+        element: anchor.element,
+      };
+    }),
+  });
+
+  it('take the strip along their back, and stay where they were', () => {
+    const bench = (column: number, row: number, quarterTurns: number): PlazaAnchor => ({
+      column,
+      row,
+      span: 2,
+      element: { kind: 'bench', quarterTurns },
+    });
+    expect([0, 1, 2, 3].map((turns) => benchStrip(bench(4, 6, turns)))).toEqual([
+      { column: 4, row: 6, span: 1, depth: 2, element: { kind: 'bench', quarterTurns: 0 } },
+      { column: 4, row: 6, span: 2, depth: 1, element: { kind: 'bench', quarterTurns: 1 } },
+      { column: 5, row: 6, span: 1, depth: 2, element: { kind: 'bench', quarterTurns: 2 } },
+      { column: 4, row: 7, span: 2, depth: 1, element: { kind: 'bench', quarterTurns: 3 } },
+    ]);
+    // Nothing else changes, a strip least of all.
+    const well: PlazaAnchor = { column: 4, row: 6, span: 2, element: { kind: 'well', quarterTurns: 1 } };
+    expect(benchStrip(well)).toBe(well);
+    const strip = benchStrip(bench(4, 6, 3));
+    expect(benchStrip(strip)).toBe(strip);
+    for (const turns of [0, 1, 2, 3])
+      expect(plazaElementOrigin(SQUARE, benchStrip(bench(4, 6, turns)))).toEqual(
+        plazaAnchorPosition(SQUARE, bench(4, 6, turns)),
+      );
+  });
+
+  it('keep the seats of the square of the university', () => {
+    expect(plazaRecipeRefusal(parvisModel())).toBeNull();
+    const before = onSquares(parvisModel());
+    expect(before.anchors.map(benchStrip)).toEqual(parvisModel().anchors);
+    // Every seat there was is still there; a strip leaves the tile in front of a bench free, so more can be reached.
+    const seats = seatsOf(parvisModel());
+    for (const seat of seatsOf(before)) expect(seats).toContain(seat);
+    expect(seats.length).toBeGreaterThanOrEqual(seatsOf(before).length);
   });
 });

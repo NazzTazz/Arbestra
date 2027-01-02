@@ -61,9 +61,24 @@ export const PLAZA_ELEMENT_WIDTHS = {
 } as const;
 export type PlazaElementKind = keyof typeof PLAZA_ELEMENT_WIDTHS;
 export const PLAZA_ELEMENT_KINDS = Object.keys(PLAZA_ELEMENT_WIDTHS) as PlazaElementKind[];
-/** The smallest anchor that takes an element: the one made under it when it is put on bare floor. */
-export const plazaElementSpan = (kind: PlazaElementKind): PlazaAnchorSpan =>
-  PLAZA_ANCHOR_SPANS.find((span) => PLAZA_ELEMENT_WIDTHS[kind] <= span / PLAZA_TILES_PER_CELL)!;
+/** Depth, in cells, of what is not as deep as it is wide: a bench takes a strip, as it does beside a road, so
+ * that two of them meet in a corner. Its model is 0.29 cell long and 0.11 deep. */
+export const PLAZA_ELEMENT_DEPTHS: Partial<Record<PlazaElementKind, number>> = { bench: 0.25 };
+const spanFor = (cells: number): PlazaAnchorSpan =>
+  PLAZA_ANCHOR_SPANS.find((span) => cells <= span / PLAZA_TILES_PER_CELL)!;
+/** The side of the smallest square anchor that takes an element, whichever way it is turned. */
+export const plazaElementSpan = (kind: PlazaElementKind): PlazaAnchorSpan => spanFor(PLAZA_ELEMENT_WIDTHS[kind]);
+/** The smallest anchor that takes an element turned that way: the one made under it when it is put on bare
+ * floor. A square, or a strip for a bench: before any turn it faces +x, its long side along y. */
+export function plazaElementShape(
+  kind: PlazaElementKind,
+  quarterTurns = 0,
+): { span: PlazaAnchorSpan; depth?: PlazaAnchorSpan } {
+  const long = plazaElementSpan(kind),
+    deep = PLAZA_ELEMENT_DEPTHS[kind];
+  if (deep === undefined) return { span: long };
+  return quarterTurns % 2 ? { span: long, depth: spanFor(deep) } : { span: spanFor(deep), depth: long };
+}
 
 export const plazaColumns = ({ width }: Extent) => width * PLAZA_TILES_PER_CELL;
 export const plazaRows = ({ depth }: Extent) => depth * PLAZA_TILES_PER_CELL;
@@ -83,12 +98,28 @@ export const PlazaAnchorSchema = Type.Object(
   {
     column: tile(Math.max(...PLAZA_SIZES.map(plazaColumns))),
     row: tile(Math.max(...PLAZA_SIZES.map(plazaRows))),
+    /** Tiles along x, and along y too when `depth` is not given. */
     span: Type.Union(PLAZA_ANCHOR_SPANS.map((value) => Type.Literal(value))),
+    /** Tiles along y of an anchor that is not square: only the strip of two tiles by one. */
+    depth: Type.Optional(Type.Union(PLAZA_ANCHOR_SPANS.map((value) => Type.Literal(value)))),
     element: Type.Optional(PlazaElementSchema),
   },
   { additionalProperties: false },
 );
 export type PlazaAnchor = Static<typeof PlazaAnchorSchema>;
+/** Tiles of an anchor along y. */
+export const plazaAnchorDepth = ({ span, depth }: Pick<PlazaAnchor, 'span' | 'depth'>): PlazaAnchorSpan =>
+  depth ?? span;
+/** Whether an element turned that way holds on an anchor. */
+export function plazaElementFits(
+  anchor: Pick<PlazaAnchor, 'span' | 'depth'>,
+  { kind, quarterTurns }: PlazaElement,
+): boolean {
+  const wide = PLAZA_ELEMENT_WIDTHS[kind],
+    deep = PLAZA_ELEMENT_DEPTHS[kind] ?? wide,
+    [alongX, alongY] = quarterTurns % 2 ? [wide, deep] : [deep, wide];
+  return alongX <= anchor.span / PLAZA_TILES_PER_CELL && alongY <= plazaAnchorDepth(anchor) / PLAZA_TILES_PER_CELL;
+}
 export const PlazaRecipeSchema = Type.Object(
   {
     size: Type.Union(
@@ -115,14 +146,36 @@ export const plazaTints = (size: PlazaSize, tint: PlazaTint = 'natural'): PlazaT
 
 /** Centre of an anchor, in cells from the centre of the square. */
 export function plazaAnchorPosition(size: PlazaSize, anchor: PlazaAnchor): { x: number; y: number } {
-  const along = (index: number, cells: number) => (index + anchor.span / 2) / PLAZA_TILES_PER_CELL - cells / 2;
-  return { x: along(anchor.column, size.width), y: along(anchor.row, size.depth) };
+  const along = (index: number, tiles: number, cells: number) => (index + tiles / 2) / PLAZA_TILES_PER_CELL - cells / 2;
+  return {
+    x: along(anchor.column, anchor.span, size.width),
+    y: along(anchor.row, plazaAnchorDepth(anchor), size.depth),
+  };
+}
+/** Tiles of an anchor along the way its element faces. */
+const facingTiles = (anchor: PlazaAnchor, quarterTurns: number) =>
+  quarterTurns % 2 ? plazaAnchorDepth(anchor) : anchor.span;
+/** How far behind its own origin the back of a bench lies, in cells: its model was made for a square of half a
+ * cell, its back along the edge (`mobilier.py`). */
+const BENCH_BACK = 0.25;
+/** Where the model of an element stands: the centre of its anchor. A bench on its strip keeps its back along
+ * the edge too, so its origin lies half a tile in front of the strip; on a square it is where it always was. */
+export function plazaElementOrigin(
+  size: PlazaSize,
+  anchor: PlazaAnchor,
+  element: PlazaElement | undefined = anchor.element,
+): PlazaPoint {
+  const middle = plazaAnchorPosition(size, anchor);
+  if (element?.kind !== 'bench') return middle;
+  const forward = Math.max(0, BENCH_BACK - facingTiles(anchor, element.quarterTurns) / 2 / PLAZA_TILES_PER_CELL),
+    step = turned({ x: forward, y: 0 }, element.quarterTurns);
+  return { x: middle.x + step.x, y: middle.y + step.y };
 }
 /** The tiles an anchor covers, as indices of the floor. */
 export function plazaAnchorTiles(size: PlazaSize, anchor: PlazaAnchor): number[] {
   const columns = plazaColumns(size),
     tiles: number[] = [];
-  for (let row = anchor.row; row < anchor.row + anchor.span; row++)
+  for (let row = anchor.row; row < anchor.row + plazaAnchorDepth(anchor); row++)
     for (let column = anchor.column; column < anchor.column + anchor.span; column++) tiles.push(row * columns + column);
   return tiles;
 }
@@ -602,8 +655,8 @@ export interface PlazaSeat extends PlazaPoint {
   stand: PlazaPoint;
   front: PlazaPoint;
 }
-/** Of a bench that faces +x, from the centre of its anchor: how far back one sits, how far the two are from its
- * middle, and where they stand first (`mobilier.py`, 2.5 units a cell). */
+/** Of a bench that faces +x, from its origin (`plazaElementOrigin`): how far back one sits, how far the two are
+ * from its middle, and where they stand first (`mobilier.py`, 2.5 units a cell). */
 const SEAT_BACK = 0.17,
   SEAT_ASIDE = 0.076,
   SEAT_STAND = 0.03;
@@ -615,14 +668,16 @@ export function plazaSeats(
   return recipe.anchors.flatMap((anchor) => {
     const { element } = anchor;
     if (element?.kind !== 'bench') return [];
-    const middle = plazaAnchorPosition(recipe.size, anchor),
-      from = (x: number, y: number): PlazaPoint => {
+    const origin = plazaElementOrigin(recipe.size, anchor),
+      middle = plazaAnchorPosition(recipe.size, anchor),
+      from = (x: number, y: number, base = origin): PlazaPoint => {
         const point = turned({ x, y }, element.quarterTurns);
-        return { x: middle.x + point.x, y: middle.y + point.y };
+        return { x: base.x + point.x, y: base.y + point.y };
       },
-      away = (anchor.span + 1) / 2 / PLAZA_TILES_PER_CELL;
+      // The middle of the tile in front of the anchor.
+      away = (facingTiles(anchor, element.quarterTurns) + 1) / 2 / PLAZA_TILES_PER_CELL;
     return [-SEAT_ASIDE, SEAT_ASIDE].flatMap((aside) => {
-      const front = from(away, aside);
+      const front = from(away, aside, middle);
       if (
         Math.abs(front.x) >= recipe.size.width / 2 ||
         Math.abs(front.y) >= recipe.size.depth / 2 ||
@@ -671,12 +726,14 @@ export function plazaRecipeRefusal(value: unknown): PlazaRefusalCode | null {
     taken = new Set<number>();
   if (value.floor.length !== count || value.tints.length !== count) return 'RECIPE_MALFORMED';
   for (const anchor of value.anchors) {
-    if (anchor.column + anchor.span > plazaColumns(size) || anchor.row + anchor.span > plazaRows(size))
+    const deep = plazaAnchorDepth(anchor);
+    // A square, or the strip of two tiles by one.
+    if (deep !== anchor.span && anchor.span * deep !== 2) return 'RECIPE_MALFORMED';
+    if (anchor.column + anchor.span > plazaColumns(size) || anchor.row + deep > plazaRows(size))
       return 'ANCHOR_OUTSIDE';
     const tiles = plazaAnchorTiles(size, anchor);
     if (tiles.some((each) => taken.has(each))) return 'ANCHOR_OVERLAP';
-    if (anchor.element && PLAZA_ELEMENT_WIDTHS[anchor.element.kind] > anchor.span / PLAZA_TILES_PER_CELL)
-      return 'ELEMENT_TOO_LARGE';
+    if (anchor.element && !plazaElementFits(anchor, anchor.element)) return 'ELEMENT_TOO_LARGE';
     for (const each of tiles) taken.add(each);
   }
   return plazaBlockers({ size, anchors: value.anchors }).length ? 'PASSAGE_BLOCKED' : null;
@@ -720,8 +777,11 @@ export interface PlazaJoinedPiece {
  * like a road cell: planters in a row make one long one. The player only
  * chooses the kind. On a larger anchor, a piece stands alone. */
 export function plazaJoinedPieces(recipe: Pick<PlazaRecipe, 'anchors'>): PlazaJoinedPiece[] {
-  const pieces = recipe.anchors.flatMap(({ column, row, span, element }) => {
-      const joining = element && JOINING[element.kind];
+  const pieces = recipe.anchors.flatMap((anchor) => {
+      const { column, row, element } = anchor,
+        joining = element && JOINING[element.kind],
+        // Its longest side: only a piece on a single tile joins its neighbours.
+        span = Math.max(anchor.span, plazaAnchorDepth(anchor));
       return joining ? [{ ...joining, column, row, span, turns: element.quarterTurns }] : [];
     }),
     small = new Map(pieces.filter(({ span }) => span === 1).map((piece) => [`${piece.column}:${piece.row}`, piece])),

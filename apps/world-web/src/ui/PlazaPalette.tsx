@@ -102,15 +102,15 @@ export function PlazaPlan({
           fill={swatch(surface, recipe.tints[index]!)}
         />
       ))}
-      {recipe.anchors.map(({ column, row, span, element }) => (
+      {recipe.anchors.map(({ column, row, span, depth = span, element }) => (
         <rect
           key={`${column}:${row}`}
           className={element ? (GREEN.test(element.kind) ? 'is-green' : `is-${element.kind}`) : 'is-empty'}
           x={column + 0.08}
-          y={rows - row - span + 0.08}
+          y={rows - row - depth + 0.08}
           width={span - 0.16}
-          height={span - 0.16}
-          rx={span * 0.2}
+          height={depth - 0.16}
+          rx={Math.min(span, depth) * 0.2}
         />
       ))}
     </svg>

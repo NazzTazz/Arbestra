@@ -26,27 +26,27 @@ import '@babylonjs/loaders/glTF';
 import { createElement, Fragment } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
+  plazaAnchorDepth,
   plazaAnchorPosition,
   plazaAnchorTiles,
   plazaArrivalPoint,
   plazaBlockers,
   plazaBorder,
   plazaDefaultArrivals,
+  plazaElementFits,
+  plazaElementOrigin,
+  plazaElementShape,
   plazaElementSpan,
-  plazaFloor,
   plazaJoinedPieces,
   plazaRecipeRefusal,
   plazaRouteSteps,
   plazaColumns,
   plazaRows,
-  plazaTints,
   PLAZA_ARRIVALS_MOST,
-  PLAZA_ELEMENT_WIDTHS,
   PLAZA_SIZES,
   PLAZA_SURFACES,
   PLAZA_TILES_PER_CELL,
   type PlazaAnchor,
-  type PlazaAnchorSpan,
   type PlazaArrival,
   type PlazaElementKind,
   type PlazaJoinedFamily,
@@ -58,7 +58,7 @@ import {
   type PlazaTint,
   type VillageState,
 } from '@arbestra/contracts';
-import { PARVIS, PARVIS_FLOOR } from './parvis';
+import { benchStrip, blank, parvis, standing } from './place-models';
 import { demolitionTintedMaterial } from '../src/scene/demolition-tint';
 import { InfrastructureRenderer } from '../src/scene/infrastructure-renderer';
 import { OracleStatues } from '../src/scene/oracle-statue';
@@ -169,18 +169,6 @@ async function loadShapes(): Promise<void> {
   fountainMarks = containers.at(-1)!.transformNodes.filter((node) => /^(eclat|jet)-/.test(node.name));
 }
 
-const blank = (size: PlazaSize): PlazaRecipe => ({
-  size,
-  floor: plazaFloor(size, 'stone-1'),
-  tints: plazaTints(size),
-  anchors: [],
-});
-const standing = (kind: PlazaElementKind, column: number, row: number, quarterTurns = 0): PlazaAnchor => ({
-  column,
-  row,
-  span: plazaElementSpan(kind),
-  element: { kind, quarterTurns },
-});
 /** The four corners: quarter turns of a round piece there, and the way to the inside. */
 function corners(size: PlazaSize) {
   const column = plazaColumns(size) - 1,
@@ -275,20 +263,13 @@ function drawn(): PlazaRecipe {
   };
 }
 
-/** The square drawn for the university (parvis.ts). */
-function parvis(): PlazaRecipe {
-  const surfaces: Record<string, PlazaSurface> = { '1': 'stone-1', '2': 'stone-2', '.': 'grass' };
-  return {
-    ...blank(PLAZA_SIZES[6]),
-    floor: PARVIS_FLOOR.flatMap((row) => [...row].map((letter) => surfaces[letter]!)),
-    anchors: PARVIS.flatMap(([kind, spots]) => spots.map(([column, row, turns]) => standing(kind, column, row, turns))),
-  };
-}
 /** The drawing outlives the page: this browser keeps the last one. */
 const KEPT = 'arbestra-essai-place';
 function keptDrawing(): PlazaRecipe | null {
   try {
-    const kept = JSON.parse(localStorage.getItem(KEPT) ?? 'null') as PlazaRecipe | null,
+    const read = JSON.parse(localStorage.getItem(KEPT) ?? 'null') as PlazaRecipe | null,
+      // A drawing kept before 1 January 2027 has its benches on squares.
+      kept = read && { ...read, anchors: read.anchors.map(benchStrip) },
       refusal = kept && plazaRecipeRefusal(kept);
     // A way still closed is part of a drawing in progress.
     if (!kept || (refusal && refusal !== 'PASSAGE_BLOCKED')) return null;
@@ -404,10 +385,10 @@ function drawFloor(): void {
   canvas.dataset.solMs = (performance.now() - started).toFixed(1);
 }
 
-/** Stands on an anchor. The glTF frame is the game's turned by half a turn: two more quarters here. */
-function holder(anchor: PlazaAnchor, quarterTurns: number): TransformNode {
+/** Stands where an element does (`plazaElementOrigin`). The glTF frame is the game's turned by half a turn: two
+ * more quarters here. */
+function holder({ x, y }: PlazaPoint, quarterTurns: number): TransformNode {
   const node = new TransformNode('emplacement', scene),
-    { x, y } = plazaAnchorPosition(plaza.size, anchor),
     root = new TransformNode('gltf', scene);
   node.parent = stage;
   node.position.set(x * CELL_UNITS, FLOOR, y * CELL_UNITS);
@@ -429,12 +410,12 @@ function keep(key: string, make: () => { dispose: () => void }): void {
 function stand(shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean): void {
   const source = shapes.get(shape);
   if (!source) return console.warn(`Forme absente du banc : ${shape}`);
-  keep([shape, anchor.column, anchor.row, anchor.span, quarterTurns, red].join(), () =>
+  keep([shape, anchor.column, anchor.row, anchor.span, anchor.depth, quarterTurns, red].join(), () =>
     made(source, shape, anchor, quarterTurns, red),
   );
 }
 function made(source: { parts: Mesh[] }, shape: string, anchor: PlazaAnchor, quarterTurns: number, red: boolean) {
-  const root = holder(anchor, quarterTurns);
+  const root = holder(plazaElementOrigin(plaza.size, anchor), quarterTurns);
   for (const part of source.parts) {
     const copy = part.clone(shape, root);
     copy.position.setAll(0);
@@ -504,7 +485,7 @@ function drawElements(): void {
     for (const part of ['fontaine-pierre', 'fontaine-eau-bassin', 'fontaine-eau-chute'])
       stand(part, anchor, held.quarterTurns, red);
     keep(['eau', anchor.column, anchor.row].join(), () => {
-      const root = holder(anchor, held.quarterTurns),
+      const root = holder(plazaElementOrigin(plaza.size, anchor), held.quarterTurns),
         systems = fountainMarks.map((point) => {
           const node = new TransformNode(point.name, scene);
           node.parent = root;
@@ -525,7 +506,7 @@ function drawElements(): void {
 function square(anchor: PlazaAnchor, material: StandardMaterial, inset: number, height: number): Mesh {
   const mesh = MeshBuilder.CreateGround(
       'repere',
-      { width: anchor.span * TILE - inset, height: anchor.span * TILE - inset },
+      { width: anchor.span * TILE - inset, height: plazaAnchorDepth(anchor) * TILE - inset },
       scene,
     ),
     { x, y } = plazaAnchorPosition(plaza.size, anchor);
@@ -781,10 +762,15 @@ function show(refusal = ''): void {
 
 const covering = (index: number) =>
   plaza.anchors.findIndex((anchor) => plazaAnchorTiles(plaza.size, anchor).includes(index));
-/** An anchor of this span under the pointer, whose exact place decides for the wide ones. */
-function anchorAt(point: PlazaPoint, span: PlazaAnchorSpan): PlazaAnchor {
-  const start = (v: number, cells: number) => Math.round((v + cells / 2) * PLAZA_TILES_PER_CELL - span / 2);
-  return { column: start(point.x, plaza.size.width), row: start(point.y, plaza.size.depth), span };
+/** An anchor of this shape under the pointer, whose exact place decides for the wide ones. */
+function anchorAt(point: PlazaPoint, shape: Pick<PlazaAnchor, 'span' | 'depth'>): PlazaAnchor {
+  const start = (v: number, cells: number, tiles: number) =>
+    Math.round((v + cells / 2) * PLAZA_TILES_PER_CELL - tiles / 2);
+  return {
+    column: start(point.x, plaza.size.width, shape.span),
+    row: start(point.y, plaza.size.depth, plazaAnchorDepth(shape)),
+    ...shape,
+  };
 }
 const refusalOf = (anchor: PlazaAnchor) =>
   anchor.column < 0 ||
@@ -823,6 +809,21 @@ function facing(kind: PlazaElementKind, { x, y }: PlazaPoint): number {
         : 2;
   return turnable(kind) ? (alone + spin) % 4 : alone;
 }
+/** Turns what stands on an anchor by a quarter. A bench takes its strip along: the new one starts on the same
+ * tile, and must be free. Says why when it cannot. */
+function turn(index: number): string {
+  const anchor = plaza.anchors[index]!,
+    element = { ...anchor.element!, quarterTurns: (anchor.element!.quarterTurns + 1) % 4 },
+    turned: PlazaAnchor = plazaElementFits(anchor, element)
+      ? { ...anchor, element }
+      : { column: anchor.column, row: anchor.row, ...plazaElementShape(element.kind, element.quarterTurns), element },
+    anchors = plaza.anchors.with(index, turned),
+    refusal = plazaRecipeRefusal({ ...plaza, anchors });
+  // A closed way is shown, not refused.
+  if (refusal && refusal !== 'PASSAGE_BLOCKED') return REFUSALS[refusal] ?? refusal;
+  plaza = { ...plaza, anchors };
+  return '';
+}
 function use(point: PlazaPoint, first: boolean): void {
   const index = tileAt(point);
   if (index === null || mode === 'models' || tool.kind === 'arrival') return;
@@ -846,17 +847,12 @@ function use(point: PlazaPoint, first: boolean): void {
   }
   const kind = tool.element,
     held = plaza.anchors[there],
-    quarters = facing(kind, point);
-  if (!held)
-    return show(tryAnchor({ ...anchorAt(point, plazaElementSpan(kind)), element: { kind, quarterTurns: quarters } }));
-  if (PLAZA_ELEMENT_WIDTHS[kind] > held.span / PLAZA_TILES_PER_CELL)
-    return show(first ? REFUSALS.ELEMENT_TOO_LARGE : '');
-  if (held.element?.kind === kind && !(first && turnable(kind))) return;
-  const quarterTurns = held.element?.kind === kind ? (held.element.quarterTurns + 1) % 4 : quarters;
-  plaza = {
-    ...plaza,
-    anchors: plaza.anchors.map((anchor, i) => (i === there ? { ...anchor, element: { kind, quarterTurns } } : anchor)),
-  };
+    element = { kind, quarterTurns: facing(kind, point) };
+  if (!held) return show(tryAnchor({ ...anchorAt(point, plazaElementShape(kind, element.quarterTurns)), element }));
+  // A click on the same element turns it.
+  if (held.element?.kind === kind) return first && turnable(kind) ? show(turn(there)) : undefined;
+  if (!plazaElementFits(held, element)) return show(first ? REFUSALS.ELEMENT_TOO_LARGE : '');
+  plaza = { ...plaza, anchors: plaza.anchors.with(there, { ...held, element }) };
   show();
 }
 
@@ -911,14 +907,16 @@ function drawGhost(): void {
     kind = tool.kind === 'element' ? tool.element : null;
   let anchor: PlazaAnchor | null = null,
     red = false;
+  const quarterTurns = aim && kind ? facing(kind, aim) : 0;
   if (aim && index !== null && kind && mode === 'elements' && !pressed) {
     const held = plaza.anchors[covering(index)],
-      fits = !held || PLAZA_ELEMENT_WIDTHS[kind] <= held.span / PLAZA_TILES_PER_CELL;
-    if (held?.element?.kind !== kind) anchor = held && fits ? held : anchorAt(aim, plazaElementSpan(kind));
+      fits = !held || plazaElementFits(held, { kind, quarterTurns });
+    // On bare floor, the anchor it would make: a strip for a bench, turned as it is.
+    if (held?.element?.kind !== kind)
+      anchor = held && fits ? held : anchorAt(aim, plazaElementShape(kind, quarterTurns));
     red = !fits;
   }
-  const quarterTurns = aim && kind ? facing(kind, aim) : 0,
-    key = anchor ? `${kind}:${anchor.column}:${anchor.row}:${anchor.span}:${quarterTurns}:${red}` : '';
+  const key = anchor ? [kind, anchor.column, anchor.row, anchor.span, anchor.depth, quarterTurns, red].join(':') : '';
   canvas.dataset.fantome = key;
   if (ghostOf?.plaza === plaza && ghostOf.key === key) return;
   ghostOf = { plaza, key };
@@ -930,7 +928,7 @@ function drawGhost(): void {
     ghost = statue(anchor, quarterTurns, (material) => veiled(material, red));
     return;
   }
-  const root = holder(anchor, quarterTurns);
+  const root = holder(plazaElementOrigin(plaza.size, anchor, { kind, quarterTurns }), quarterTurns);
   ghost = root.parent as TransformNode;
   ghost.parent = null;
   for (const part of shapes.get(GHOSTS[kind])?.parts ?? []) {
@@ -945,6 +943,16 @@ function drawGhost(): void {
     copy.isPickable = false;
     copy.material = veiled(part.material, red);
   }
+}
+/** The tiles a click would take: the strip of a bench as it is turned, not a square. */
+function drawCursor(): void {
+  cursor.setEnabled(!!aim && mode !== 'models');
+  if (!aim) return;
+  const shape =
+      tool.kind === 'element' ? plazaElementShape(tool.element, facing(tool.element, aim)) : { span: 1 as const },
+    { x, y } = plazaAnchorPosition(plaza.size, anchorAt(aim, shape));
+  cursor.scaling.set(shape.span * TILE, 1, plazaAnchorDepth(shape) * TILE);
+  cursor.position.set(x * CELL_UNITS, FLOOR + 0.04, y * CELL_UNITS);
 }
 /** Where the stroke is, so that a fast one leaves no gap. */
 let last: PlazaPoint | null = null,
@@ -1068,14 +1076,10 @@ canvas.addEventListener('pointermove', (event) => {
     index = point && tileAt(point);
   aim = index === null ? null : point;
   drawGhost();
-  cursor.setEnabled(index !== null && mode !== 'models');
+  drawCursor();
   if (!point || index === null) return;
-  const span = tool.kind === 'element' ? plazaElementSpan(tool.element) : 1,
-    { x, y } = plazaAnchorPosition(plaza.size, anchorAt(point, span));
-  cursor.scaling.set(span * TILE, 1, span * TILE);
-  cursor.position.set(x * CELL_UNITS, FLOOR + 0.04, y * CELL_UNITS);
-  // Dragging repeats a small tool on each new tile, never a fountain.
-  if (!pressed || !last || span > 1) return;
+  // Dragging repeats a small tool on each new tile, never a fountain or a bench.
+  if (!pressed || !last || (tool.kind === 'element' && plazaElementSpan(tool.element) > 1)) return;
   const from = last,
     steps = Math.ceil(Math.hypot(point.x - from.x, point.y - from.y) * PLAZA_TILES_PER_CELL * 2);
   let done = tileAt(from);
@@ -1129,6 +1133,7 @@ window.addEventListener('keydown', (event) => {
   // What is about to be put down turns first, then what already stands there.
   if (ghost && tool.kind === 'element' && turnable(tool.element)) {
     spin = (spin + 1) % 4;
+    drawCursor();
     return drawGhost();
   }
   if (tile === null) return;
@@ -1136,15 +1141,7 @@ window.addEventListener('keydown', (event) => {
     standingThere = plaza.anchors[index]?.element;
   if (!standingThere || !turnable(standingThere.kind)) return;
   before = drawing();
-  plaza = {
-    ...plaza,
-    anchors: plaza.anchors.map((anchor, i) =>
-      i === index
-        ? { ...anchor, element: { ...standingThere, quarterTurns: (standingThere.quarterTurns + 1) % 4 } }
-        : anchor,
-    ),
-  };
-  show();
+  show(turn(index));
   remember(before);
 });
 

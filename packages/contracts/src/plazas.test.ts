@@ -9,6 +9,8 @@ import {
   plazaBorder,
   plazaClearance,
   plazaDoors,
+  plazaElementOrigin,
+  plazaElementShape,
   plazaElementSpan,
   plazaFloor,
   plazaFreeBorder,
@@ -271,6 +273,113 @@ describe('squares', () => {
     const fence = [3, 4, 5, 6, 7, 8].flatMap((i) => [put('bush-cube', 7, i), put('bush-cube', 0, i)]),
       ends = [1, 2, 3, 4, 5, 6].flatMap((i) => [put('bush-cube', i, 3), put('bush-cube', i, 8)]);
     expect(plazaSeats(recipe(SQUARE, facingEast, ...fence, ...ends))).toEqual([]);
+  });
+
+  it('lets a bench take a strip of two tiles by one, so that two of them meet in a corner', () => {
+    const strip = (column: number, row: number, quarterTurns: number): PlazaAnchor => ({
+      column,
+      row,
+      ...plazaElementShape('bench', quarterTurns),
+      element: { kind: 'bench', quarterTurns },
+    });
+    // Before any turn it faces +x, its long side along y; a fountain is as deep as it is wide.
+    expect([0, 1, 2, 3].map((turns) => plazaElementShape('bench', turns))).toEqual([
+      { span: 1, depth: 2 },
+      { span: 2, depth: 1 },
+      { span: 1, depth: 2 },
+      { span: 2, depth: 1 },
+    ]);
+    expect(plazaElementShape('fountain', 1)).toEqual({ span: 4 });
+    // One along the side −y that looks at +y, one along the side −x that looks at +x: they touch by a corner.
+    const along = strip(1, 0, 1),
+      up = strip(0, 1, 0);
+    expect(plazaAnchorTiles(SQUARE, along)).toEqual([1, 2]);
+    expect(plazaAnchorTiles(SQUARE, up)).toEqual([12, 24]);
+    expect(plazaAnchorPosition(SQUARE, along)).toEqual({ x: -1, y: -1.375 });
+    // On their squares of two tiles, the same two benches would share a tile.
+    expect(plazaRecipeRefusal(recipe(SQUARE, put('bench', 1, 0, 1), put('bench', 0, 1, 0)))).toBe('ANCHOR_OVERLAP');
+    // With the corner tile filled, the square is sound and all four seats can be reached.
+    const filled = recipe(SQUARE, put('planter-low', 0, 0), along, up);
+    expect(plazaRecipeRefusal(filled)).toBeNull();
+    expect(plazaSeats(filled)).toHaveLength(4);
+    // Left free, that tile of the border is shut in: the bench that closes it is named, as anything else would be.
+    expect(plazaBlockers(recipe(SQUARE, along, up))).toEqual([1]);
+    expect(plazaRecipeRefusal(recipe(SQUARE, along, up))).toBe('PASSAGE_BLOCKED');
+    // Or one of the two takes the corner: then only the other one has room in front of it.
+    const corner = recipe(SQUARE, strip(0, 0, 1), up);
+    expect(plazaRecipeRefusal(corner)).toBeNull();
+    expect(plazaSeats(corner).map(({ quarterTurns }) => quarterTurns)).toEqual([0, 0]);
+    // Two benches on the same strip, or on one tile of it.
+    expect(plazaRecipeRefusal(recipe(SQUARE, along, strip(1, 0, 3)))).toBe('ANCHOR_OVERLAP');
+    expect(plazaRecipeRefusal(recipe(SQUARE, along, strip(2, 0, 1)))).toBe('ANCHOR_OVERLAP');
+    expect(plazaRecipeRefusal(recipe(SQUARE, along, strip(3, 0, 1)))).toBeNull();
+    // A strip stays in the square, and a bench lies along it, never across.
+    expect(plazaRecipeRefusal(recipe(SQUARE, strip(11, 0, 1)))).toBe('ANCHOR_OUTSIDE');
+    expect(plazaRecipeRefusal(recipe(SQUARE, strip(0, 11, 0)))).toBe('ANCHOR_OUTSIDE');
+    expect(plazaRecipeRefusal(recipe(SQUARE, strip(10, 11, 1), strip(11, 9, 2)))).toBeNull();
+    expect(plazaRecipeRefusal(recipe(SQUARE, { ...along, element: { kind: 'bench', quarterTurns: 0 } }))).toBe(
+      'ELEMENT_TOO_LARGE',
+    );
+    // No other anchor is longer than it is deep; a square may still say its depth.
+    expect(plazaRecipeRefusal(recipe(SQUARE, { column: 0, row: 0, span: 4, depth: 1 }))).toBe('RECIPE_MALFORMED');
+    expect(plazaRecipeRefusal(recipe(SQUARE, { column: 0, row: 0, span: 1, depth: 4 }))).toBe('RECIPE_MALFORMED');
+    expect(plazaRecipeRefusal(recipe(SQUARE, { column: 0, row: 0, span: 2, depth: 2 }))).toBeNull();
+    // A strip closes the border like anything else, and its hedge never joins its neighbours.
+    expect(plazaBlockers(recipe(SQUARE, ...Array.from({ length: 6 }, (_, i) => strip(i * 2, 5, 1))))).toEqual([5]);
+    const hedge = { ...along, element: { kind: 'bush-cube' as const, quarterTurns: 0 } };
+    expect(plazaJoinedPieces(recipe(SQUARE, hedge, put('bush-cube', 3, 0))).map((piece) => piece.shape)).toEqual([
+      'cube-seul',
+      'cube-seul',
+    ]);
+  });
+
+  it('seats two on a strip whichever way it is turned, where they sat on a square', () => {
+    for (const quarterTurns of [0, 1, 2, 3]) {
+      // The strip along the back of the square of two tiles that starts on tile 5, 5.
+      const square: PlazaAnchor = { column: 5, row: 5, span: 2, element: { kind: 'bench', quarterTurns } },
+        strip: PlazaAnchor = {
+          column: quarterTurns === 2 ? 6 : 5,
+          row: quarterTurns === 3 ? 6 : 5,
+          ...plazaElementShape('bench', quarterTurns),
+          element: { kind: 'bench', quarterTurns },
+        },
+        tiles = plazaAnchorTiles(SQUARE, strip),
+        ground = plazaGround(recipe(SQUARE, strip)),
+        before = plazaSeats(recipe(SQUARE, square)),
+        seats = plazaSeats(recipe(SQUARE, strip)),
+        origin = plazaElementOrigin(SQUARE, strip),
+        middle = plazaAnchorPosition(SQUARE, square);
+      // The model does not move: its back was already along that edge.
+      expect([origin.x, origin.y]).toEqual([middle.x, middle.y]);
+      expect(plazaElementOrigin(SQUARE, square)).toEqual(middle);
+      expect(seats).toHaveLength(2);
+      seats.forEach((seat, index) => {
+        const was = before[index]!;
+        expect(seat.quarterTurns).toBe(quarterTurns);
+        for (const [now, then] of [
+          [seat, was],
+          [seat.stand, was.stand],
+        ] as const) {
+          expect(now.x).toBeCloseTo(then.x, 12);
+          expect(now.y).toBeCloseTo(then.y, 12);
+        }
+        // One sits on the strip, stands just off it, and comes from the tile in front: one tile nearer than
+        // when the bench kept a whole square.
+        expect(tiles).toContain(ground.tileAt(seat));
+        expect(tiles).not.toContain(ground.tileAt(seat.stand));
+        expect(tiles).not.toContain(ground.tileAt(seat.front));
+        expect(Math.hypot(seat.front.x - was.front.x, seat.front.y - was.front.y)).toBeCloseTo(0.25, 12);
+        expect(Math.hypot(seat.front.x - seat.x, seat.front.y - seat.y)).toBeCloseTo(0.125 + 0.17, 12);
+      });
+    }
+    // Something on the tile in front of the strip, and nobody sits there.
+    const blocked = recipe(
+      SQUARE,
+      { column: 5, row: 5, span: 1, depth: 2, element: { kind: 'bench', quarterTurns: 0 } },
+      put('bush-cube', 6, 5),
+      put('bush-cube', 6, 6),
+    );
+    expect(plazaSeats(blocked)).toEqual([]);
   });
 
   it('opens the square again once every blocker is taken away, whatever the filling', () => {
