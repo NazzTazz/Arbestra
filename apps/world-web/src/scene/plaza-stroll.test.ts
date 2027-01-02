@@ -335,6 +335,13 @@ describe('the benches of the squares drawn before 1 January 2027', () => {
 
   it('keep the seats of the square of the university', () => {
     expect(plazaRecipeRefusal(parvisModel())).toBeNull();
+    // Ten benches along each row of planters, their backs to it: one of them was once turned by mistake.
+    const rows = (row: number) =>
+      parvisModel()
+        .anchors.filter((anchor) => anchor.element?.kind === 'bench' && anchor.row === row && anchor.depth === 1)
+        .map((anchor) => anchor.element!.quarterTurns);
+    expect(rows(2)).toEqual(Array.from({ length: 10 }, () => 1));
+    expect(rows(17)).toEqual(Array.from({ length: 10 }, () => 3));
     const before = onSquares(parvisModel());
     expect(before.anchors.map(benchStrip)).toEqual(parvisModel().anchors);
     // Every seat there was is still there; a strip leaves the tile in front of a bench free, so more can be reached.
